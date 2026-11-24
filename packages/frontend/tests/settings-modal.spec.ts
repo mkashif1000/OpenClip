@@ -11,7 +11,6 @@ async function enterWorkspace(page: Page, advanced = false) {
   // Returning visitors skip the landing page, so the CTA may not be there.
   const open = page.getByRole('button', { name: 'Open workspace', exact: true });
   await open.click({ timeout: 5000 }).catch(() => {});
-  if (advanced) await page.getByRole('button', { name: 'Advanced mode', exact: true }).click();
 }
 
 async function openSettings(page: Page) {

@@ -39,7 +39,6 @@ for (const width of [320, 390, 768, 1440]) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-    await page.getByRole('button', { name: 'Advanced mode', exact: true }).click();
     // Small screens start with the project drawer closed.
     await expect(page.getByRole('heading', { name: 'Set up your clips', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose video', exact: true })).toBeVisible();

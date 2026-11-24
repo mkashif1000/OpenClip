@@ -48,6 +48,10 @@ interface RemotionPreviewProps {
   titleFontName?: string;
   /** Force a multi-source split layout (gameplay / split-2v / split-2h / split-3 / split-4). */
   splitLayout?: SplitLayout;
+  /** Frame around a boxed video; defaults to the project's export settings. */
+  frame?: import('@viral-clipper/shared/rendering/frames').FrameOptions;
+  /** Source video width / height (split layouts fit crops with it). */
+  sourceAspect?: number;
   /** Per-region source crops for split layouts (normalized [0,1], region order). */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>;
   /** Clip-relative window (seconds) the split layout applies in. */
@@ -88,6 +92,8 @@ export function RemotionPreview({
   titleFontName,
   splitLayout,
   regionCrops,
+  sourceAspect,
+  frame,
   splitRange,
   titleWordColors,
   boxed,
@@ -146,12 +152,13 @@ export function RemotionPreview({
     titleAccentColor: title.accent_color ?? '#FF4D4D',
     titleWordColors: titleWordColors ?? clip?.edits?.titleColors,
     // Boxed layout (centered rounded inset) — only meaningful for ClipComposition.
-    ...(boxed ? { boxed: true, boxRadiusPx, boxWidthPct, boxHeightPct, boxYPct } : {}),
+    ...(boxed ? { boxed: true, boxRadiusPx, boxWidthPct, boxHeightPct, boxYPct,
+      frame: frame ?? { style: exp.frame ?? 'none', name: exp.frame_name, handle: exp.frame_handle, verified: exp.frame_verified, bg: exp.frame_bg } } : {}),
     // Pass through B-roll overlays so the live preview shows what the export
     // will actually render at each broll span.
     ...(brolls && brolls.length ? { brolls } : {}),
     // MultiSplitComposition needs the layout name to pick its regions.
-    ...(splitLayout ? { layout: splitLayout } : {}),
+    ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
     ...(splitLayout && splitRange ? { splitStartSec: splitRange.start, splitEndSec: splitRange.end } : {}),
     // Subtitle style

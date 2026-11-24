@@ -6,7 +6,7 @@
  * saved values. "Reset to Default" clears the entry and reverts to the
  * template's built-in defaults.
  */
-import type { SubtitleStyle, TitleStyle, CaptionPreset } from '@/types';
+import type { SubtitleStyle, TitleStyle, CaptionPreset, ExportSettings } from '@/types';
 
 export interface TemplateOverride {
   layoutRange?: { start: number; end: number } | null;
@@ -16,6 +16,8 @@ export interface TemplateOverride {
   preset: CaptionPreset;
   /** Boxed-layout geometry (% of frame) + corner radius (output px). */
   box: { radius: number; width: number; height: number; y: number };
+  /** Frame around a boxed video (post card, blur, color). */
+  frame?: Pick<ExportSettings, 'frame' | 'frame_name' | 'frame_handle' | 'frame_verified' | 'frame_bg'>;
   /** Per-region source crops for split layouts (normalized [0,1], region order). */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>;
 }

@@ -13,7 +13,7 @@ export function AdvancedSubtitleGallery({ value, onApply }: Props) {
   return (
     <section className="space-y-3" aria-labelledby="advanced-subtitle-heading">
       <div className="flex items-start justify-between gap-3">
-        <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-white" /><h3 id="advanced-subtitle-heading" className="text-sm font-semibold text-text">Advanced subtitle looks</h3></div><p className="mt-1 text-[11px] leading-5 text-text-muted">20 authored treatments mixing font families, scale, motion, glow, markers, outlines, and timing-aware emphasis.</p></div>
+        <div><div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-text" /><h3 id="advanced-subtitle-heading" className="text-sm font-semibold text-text">Advanced subtitle looks</h3></div><p className="mt-1 text-[11px] leading-5 text-text-muted">20 authored treatments mixing font families, scale, motion, glow, markers, outlines, and timing-aware emphasis.</p></div>
         <span className="shrink-0 rounded-full border border-white/10 bg-white/[.04] px-2 py-1 text-[9px] font-mono text-text-dim">DUO TYPE</span>
       </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">

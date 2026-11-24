@@ -14,7 +14,7 @@ import { TemplateEditor } from '@/components/styles/TemplateEditor';
 import { useState, useEffect, useRef } from 'react';
 import {
   Save, RotateCcw, ArrowDownToLine, Trash2, FileDown, Upload, Check,
-  Mic, Captions, Palette,
+  Palette,
   Pencil, CopyPlus, Copy, ClipboardPaste,
 } from 'lucide-react';
 import { ExportFormatPanel } from '@/components/styles/ExportFormatPanel';
@@ -231,6 +231,10 @@ export function StyleTab() {
         height: draft.export.box_height ?? 52,
         y: draft.export.box_y ?? 20,
       },
+      frame: {
+        frame: draft.export.frame, frame_name: draft.export.frame_name, frame_handle: draft.export.frame_handle,
+        frame_verified: draft.export.frame_verified, frame_bg: draft.export.frame_bg,
+      },
       ...(regionCrops && regionCrops.length ? { regionCrops } : {}),
     });
 
@@ -246,10 +250,9 @@ export function StyleTab() {
       {/* ─── Hero ─────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-end justify-between gap-4 animate-rise">
         <div className="min-w-0">
-          <h2 className="text-2xl font-semibold text-text tracking-tight mb-1.5">Templates</h2>
+          <h2 className="font-display text-3xl text-text mb-1.5">Templates</h2>
           <p className="text-sm text-text-muted max-w-2xl">
-            Start from a premade preset or roll your own. Applying a template overwrites
-            the project styles + layout for every clip — tune them per-clip in Edit afterwards.
+            Pick a look, tweak it, then apply it to every clip. You can still change any single clip in Edit.
           </p>
         </div>
         <div className="flex gap-2 shrink-0">
@@ -268,51 +271,23 @@ export function StyleTab() {
         </div>
       </div>
 
-      {/* ─── Podcast section (compact tiles) ──────────────────────────── */}
-      <section className="rounded-2xl glass p-5 animate-rise hairline-top" style={{ animationDelay: '40ms' }}>
-        <div className="flex items-center gap-2.5 mb-4">
-          <div className="w-8 h-8 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center">
-            <Mic className="w-4 h-4 text-text/90" strokeWidth={1.75} />
-          </div>
+      {([
+        { key: 'social', title: 'Social frames', text: 'Your video inside a designed frame — post cards, blurred background, color.' },
+        { key: 'podcast', title: 'Podcast layouts', text: 'Title and captions arranged for interviews and two-person shows.' },
+        { key: 'creator', title: 'Caption styles', text: 'Full-screen video with a signature caption look.' },
+      ] as const).map((group) => (
+        <section key={group.key} aria-labelledby={`tpl-${group.key}`} className="space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-text tracking-tight">Podcast</h3>
-            <p className="text-[11px] text-text-dim">Templates tuned for short-form podcast clips. Click to preview &amp; customize.</p>
+            <h3 id={`tpl-${group.key}`} className="text-base font-semibold text-text">{group.title}</h3>
+            <p className="text-xs text-text-muted">{group.text}</p>
           </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          {PODCAST_TEMPLATES.filter((t) => (t.category ?? 'podcast') === 'podcast').map((tpl, i) => (
-            <TemplateGalleryCard
-              key={tpl.id}
-              template={tpl}
-              onClick={() => setPicked(tpl)}
-              style={{ animationDelay: `${80 + i * 40}ms` }}
-            />
-          ))}
-        </div>
-      </section>
-
-      {/* ─── Creator caption styles ───────────────────────────────────── */}
-      <section className="rounded-2xl glass p-5 animate-rise hairline-top" style={{ animationDelay: '80ms' }}>
-        <div className="flex items-center gap-2.5 mb-4">
-          <div className="w-8 h-8 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center">
-            <Captions className="w-4 h-4 text-text/90" strokeWidth={1.75} />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+            {PODCAST_TEMPLATES.filter((t) => (t.category ?? 'podcast') === group.key).map((tpl) => (
+              <TemplateGalleryCard key={tpl.id} template={tpl} onClick={() => setPicked(tpl)} />
+            ))}
           </div>
-          <div>
-            <h3 className="text-sm font-semibold text-text tracking-tight">Creator Styles</h3>
-            <p className="text-[11px] text-text-dim">Proven caption looks for talking-head content. Click to preview &amp; customize.</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {PODCAST_TEMPLATES.filter((t) => t.category === 'creator').map((tpl, i) => (
-            <TemplateGalleryCard
-              key={tpl.id}
-              template={tpl}
-              onClick={() => setPicked(tpl)}
-              style={{ animationDelay: `${100 + i * 30}ms` }}
-            />
-          ))}
-        </div>
-      </section>
+        </section>
+      ))}
 
       {/* ─── Build Your Own ───────────────────────────────────────────── */}
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-rise" style={{ animationDelay: '180ms' }}>

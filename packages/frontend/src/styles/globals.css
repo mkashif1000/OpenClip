@@ -1,73 +1,63 @@
 @import "tailwindcss";
 
 @theme {
-  /* Monochrome black/white palette with glass-friendly tokens.
-     Existing utilities (bg-surface, text-text-muted, …) automatically pick
-     up the new values so the whole app re-skins without per-component edits. */
+  /* "Night studio": violet-ink surfaces like a dimmed edit bay, warm white
+     text, and two signal colors taken from the product itself — caption
+     yellow (the karaoke highlight) for primary actions and tally red for
+     record / cut states. Existing utilities (bg-surface, text-text-muted,
+     bg-white CTAs…) pick these up, so the whole app re-skins at once. */
 
-  /* Surfaces — layered near-blacks for depth */
-  --color-background: #08080a;
-  --color-surface: #0c0c10;
-  --color-panel: #131318;
-  --color-panel-light: #1c1c22;
-  --color-input: #0a0a0e;
+  --color-background: #121019;
+  --color-surface: #15131f;
+  --color-panel: #1f1c2c;
+  --color-panel-light: #2a2639;
+  --color-input: #100e18;
 
-  /* Borders — white at low opacity so they read as hairlines on glass */
-  --color-border: rgba(255, 255, 255, 0.07);
-  --color-border-light: rgba(255, 255, 255, 0.14);
+  --color-border: rgba(243, 241, 234, 0.08);
+  --color-border-light: rgba(243, 241, 234, 0.16);
 
-  /* Text — pure white at varying opacities for hierarchy */
-  --color-text: #fafafa;
-  --color-text-muted: rgba(255, 255, 255, 0.62);
-  --color-text-dim: rgba(255, 255, 255, 0.38);
+  --color-text: #f3f1ea;
+  --color-text-muted: rgba(243, 241, 234, 0.66);
+  --color-text-dim: rgba(243, 241, 234, 0.42);
 
-  /* Accent — white IS the accent in a true black/white scheme.
-     Primary CTAs become white-on-near-black, secondary surfaces use
-     low-opacity white tints. */
-  --color-accent: #ffffff;
-  --color-accent-hover: #f0f0f4;
-  --color-accent-soft: rgba(255, 255, 255, 0.16);
-  --color-accent-blue: #ffffff;        /* kept name for compat — same accent */
-  --color-accent-blue-hover: #f0f0f4;
+  --color-accent: #ffd43b;
+  --color-accent-hover: #ffe170;
+  --color-accent-soft: rgba(255, 212, 59, 0.16);
+  --color-accent-blue: #ffd43b;
+  --color-accent-blue-hover: #ffe170;
+  --color-tally: #ff5a4e;
 
-  /* Status — kept but muted so monochrome stays dominant */
-  --color-success: #4ade80;
-  --color-warning: #fbbf24;
-  --color-error: #f87171;
-  --color-info: rgba(255, 255, 255, 0.72);
+  --color-success: #5ee0a0;
+  --color-warning: #ffb347;
+  --color-error: #ff6b61;
+  --color-info: rgba(243, 241, 234, 0.72);
 
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Archivo", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Archivo", "Archivo Black", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
 
-  /* Glass + depth shadows tuned for the dark palette */
-  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.45), 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-pop: 0 18px 60px rgba(0, 0, 0, 0.6);
-  --shadow-glow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 1px 2px rgba(6, 4, 14, 0.5), 0 6px 18px rgba(6, 4, 14, 0.35);
+  --shadow-pop: 0 24px 70px rgba(6, 4, 14, 0.65);
+  --shadow-glow: 0 0 0 1px rgba(255, 212, 59, 0.25), 0 12px 40px rgba(6, 4, 14, 0.5);
 }
 
 /* ─── Glass utilities (Tailwind 4 custom utilities) ─────────────────────────
    Use as `glass`, `glass-strong`, etc. Composes with normal Tailwind. */
 @utility glass {
-  background: rgba(255, 255, 255, 0.035);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 36px rgba(0, 0, 0, 0.35);
+  background: #1b1827;
+  border: 1px solid rgba(243, 241, 234, 0.07);
+  box-shadow: 0 1px 0 rgba(243, 241, 234, 0.03) inset;
 }
 
 @utility glass-strong {
-  background: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 18px 50px rgba(0, 0, 0, 0.45);
+  background: #24203a;
+  border: 1px solid rgba(243, 241, 234, 0.12);
+  box-shadow: 0 18px 50px rgba(6, 4, 14, 0.5);
 }
 
 @utility glass-subtle {
-  background: rgba(255, 255, 255, 0.02);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(243, 241, 234, 0.025);
+  border: 1px solid rgba(243, 241, 234, 0.06);
 }
 
 /* Animated linear gradient hairline — used along the top of glass cards. */
@@ -114,11 +104,7 @@ body {
   background-color: var(--color-background);
   /* Layered depth: faint top vignette + ambient floor glow.
      No color — pure luminance gradients so the monochrome reads as polished. */
-  background-image:
-    radial-gradient(1200px 600px at 18% -10%, rgba(255, 255, 255, 0.045), transparent 70%),
-    radial-gradient(900px 500px at 95% 110%, rgba(255, 255, 255, 0.025), transparent 70%);
-  background-repeat: no-repeat;
-  background-attachment: fixed;
+  font-variation-settings: "wdth" 100;
   color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -474,4 +460,21 @@ button:active:not(:disabled),
 @media (max-width: 767px) {
   .template-stage { height: 400px; flex: none; }
   .template-preview { max-height: 270px; }
+}
+
+
+/* ─── Primary actions use caption yellow ─────────────────────────────────
+   Most CTAs across the app are written as `bg-white text-black`. In this
+   theme "white" buttons become caption-yellow, the product's signature. */
+.bg-white.text-black { background-color: var(--color-accent); color: #1a1408; }
+.bg-white.text-black:hover { background-color: var(--color-accent-hover); }
+button.bg-white:disabled { opacity: .45; }
+
+/* Display type: wide, heavy Archivo — the look of burned-in captions. */
+.font-display { font-family: var(--font-display); font-variation-settings: "wdth" 125; font-weight: 800; letter-spacing: -0.01em; }
+
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

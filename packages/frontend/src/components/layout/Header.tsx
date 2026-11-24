@@ -1,92 +1,105 @@
-import { Settings, FolderOpen, ChevronDown, Upload, Film, Copy, Play } from 'lucide-react';
+import { Settings, FolderOpen, Check } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
+import { useClipStore } from '@/stores/clipStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useProcessingStore } from '@/stores/processingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { BrandLogo } from '@/components/brand/BrandLogo';
-import { WorkspaceModeSwitch } from './WorkspaceModeSwitch';
 import { cn } from '@/lib/cn';
 import type { TabId } from '@/types';
 
-const tabs: { id: TabId; label: string; icon: any }[] = [
-  { id: 'import', label: 'Import', icon: Upload },
-  { id: 'edit', label: 'Edit', icon: Film },
-  { id: 'style', label: 'Templates', icon: Copy },
-  { id: 'process', label: 'Export', icon: Play },
+/** The workspace is a pipeline, so the tabs are numbered steps. */
+const STEPS: { id: TabId; label: string }[] = [
+  { id: 'import', label: 'Import' },
+  { id: 'edit', label: 'Edit' },
+  { id: 'style', label: 'Templates' },
+  { id: 'process', label: 'Export' },
 ];
 
 export function Header() {
   const project = useProjectStore((s) => s.currentProject);
+  const clipCount = useClipStore((s) => s.clips.length);
+  const rendered = useProcessingStore((s) => Object.keys(s.outputBlobs).length);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const activeTab = useUIStore((s) => s.activeTab);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const setLandingPage = useUIStore((s) => s.setLandingPage);
+  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
+  const sidebarOpen = useUIStore((s) => !s.sidebarCollapsed);
+
+  // A step is "done" when its output exists; it never blocks navigation.
+  const done: Record<TabId, boolean> = {
+    import: clipCount > 0,
+    edit: false,
+    style: false,
+    process: rendered > 0,
+  };
 
   return (
-    <header className="mx-auto max-w-7xl min-h-[68px] lg:h-[68px] bg-[#121212]/80 backdrop-blur-xl border border-white/5 grid grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-3 sm:px-4 lg:py-0 rounded-2xl shrink-0 shadow-lg relative z-20">
-      {/* ─── Brand ─────────────────────────────────────────────────────── */}
+    <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface px-3 py-2 sm:px-5">
       <button
         type="button"
         onClick={() => setLandingPage(true)}
-        className="justify-self-start shrink-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 focus-visible:ring-offset-4 focus-visible:ring-offset-[#121212]"
-        title="Return to Landing Page"
+        className="shrink-0 rounded-lg"
+        title="Back to the home page"
         aria-label="OpenClip home"
       >
         <BrandLogo />
       </button>
 
-      {/* ─── Tabs ──────────────────────────────────────────────────────── */}
-      <nav aria-label="Workspace" className="order-last col-span-2 lg:order-none lg:col-span-1 w-full lg:w-auto flex items-center justify-center p-1.5 bg-[#080808]/80 rounded-2xl border border-white/[0.03] shadow-inner">
-        {tabs.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id;
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        aria-expanded={sidebarOpen}
+        className={cn(
+          'flex min-h-9 min-w-0 max-w-[14rem] shrink items-center gap-2 rounded-lg border px-2.5 text-sm',
+          sidebarOpen ? 'border-accent/50 bg-accent-soft text-text' : 'border-border-light text-text-muted hover:text-text',
+        )}
+        title="Your projects"
+        aria-label={`Projects${project ? `: ${project.name}` : ''}`}
+      >
+        <FolderOpen className="h-4 w-4 shrink-0" />
+        <span className="truncate">{project?.name ?? 'Projects'}</span>
+      </button>
+
+      <nav aria-label="Workspace" className="order-last flex w-full min-w-0 items-center gap-1 md:order-none md:mx-auto md:w-auto">
+        {STEPS.map(({ id, label }, i) => {
+          const active = activeTab === id;
           return (
             <button
               key={id}
+              type="button"
               onClick={() => setActiveTab(id)}
+              aria-current={active ? 'page' : undefined}
               className={cn(
-                "relative flex items-center gap-1.5 px-2 sm:px-4 py-2 text-[11px] sm:text-[13px] font-medium transition-all rounded-xl",
-                isActive 
-                  ? "text-white bg-white/[0.08]" 
-                  : "text-text-muted hover:text-white hover:bg-white/[0.04]"
+                'group flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-medium sm:gap-2 sm:px-3 sm:text-sm md:flex-none',
+                active ? 'bg-panel-light text-text' : 'text-text-muted hover:bg-panel hover:text-text',
               )}
             >
-              <Icon className="hidden sm:block w-[15px] h-[15px]" />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'hidden h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold min-[400px]:flex',
+                  active ? 'bg-accent text-[#1a1408]' : done[id] ? 'bg-success/20 text-success' : 'bg-panel-light text-text-dim',
+                )}
+              >
+                {done[id] && !active ? <Check className="h-3 w-3" /> : i + 1}
+              </span>
               {label}
-              {isActive && (
-                <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-8 h-[3px] bg-white rounded-t-full shadow-[0_-2px_12px_2px_rgba(255,255,255,0.7)]" />
-              )}
             </button>
           );
         })}
       </nav>
 
-      {/* ─── Right cluster: project + destination mode + settings ──────── */}
-      <div className="flex min-w-0 items-center justify-self-end gap-1.5 sm:gap-2">
-        {project && (
-          <div className="hidden xl:flex items-center gap-3 bg-[#080808]/80 border border-white/[0.03] rounded-[14px] pl-2 pr-3 py-1.5 cursor-pointer hover:bg-white/[0.04] transition-colors">
-            <div className="p-1.5 rounded-[10px] bg-white/[0.06]">
-              <FolderOpen className="w-[15px] h-[15px] text-text-muted" />
-            </div>
-            <div className="flex flex-col pr-2 min-w-[80px]">
-              <span className="text-[8px] text-text-muted font-bold tracking-[0.1em] uppercase leading-none mb-0.5">
-                Active Project
-              </span>
-              <span className="text-[13px] text-white font-medium leading-none truncate max-w-[120px]">
-                {project.name}
-              </span>
-            </div>
-            <ChevronDown className="w-4 h-4 text-text-muted" />
-          </div>
-        )}
-        <WorkspaceModeSwitch />
-        <button
-          onClick={openSettings}
-          className="flex h-9 w-9 shrink-0 items-center justify-center bg-black/20 border border-white/[.07] rounded-xl hover:bg-white/[0.04] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
-          title="Settings"
-          aria-label="Open settings"
-        >
-          <Settings className="w-[18px] h-[18px] text-text-muted" />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={openSettings}
+        className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-light text-text-muted hover:text-text md:ml-0"
+        title="Settings and API keys"
+        aria-label="Open settings"
+      >
+        <Settings className="h-4 w-4" />
+      </button>
     </header>
   );
 }

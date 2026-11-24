@@ -34,15 +34,27 @@ const detection = (x, score = 0.96, side = 85) => ({
 const two = () => [detection(125), detection(540)];
 const pair = () => policy.selectAutoSplitFaces(two(), 768, 432);
 
-test('strict two-face selection rejects uncertain, tiny, duplicate, partial and third faces', () => {
+test('two-face selection ignores faint extras but rejects uncertain, tiny, overlapping or a confident third face', () => {
   assert.ok(pair());
-  for (const detections of [[], [detection(125)], [detection(125), detection(540, .84)],
-    [detection(125), detection(540, .96, 20)], [detection(125), detection(130)],
-    [detection(-5), detection(540)], [...two(), detection(350, .41, 12)],
+  // A faint, tiny background report no longer cancels a clear two-shot.
+  assert.ok(policy.selectAutoSplitFaces([...two(), detection(350, .41, 12)], 768, 432));
+  for (const detections of [[], [detection(125)], [detection(125), detection(540, .5)],
+    [detection(125), detection(540, .96, 10)], [detection(125), detection(130)],
+    [detection(-40), detection(540)], [...two(), detection(330, .9)],
     [detection(125), { boundingBox: detection(540).boundingBox }],
     [detection(125), detection(540, NaN)]]) {
     assert.equal(policy.selectAutoSplitFaces(detections, 768, 432), null);
   }
+});
+
+test('close-up two-shots and small wide-shot faces both produce crops', () => {
+  const close = policy.selectAutoSplitFaces([detection(90, .95, 170), detection(500, .95, 170)], 768, 432);
+  assert.ok(close, 'large faces are accepted');
+  const crops = policy.buildAutoSplitCrops(close, 1920, 1080, 1080, 1920);
+  assert.ok(crops, 'crop is capped to the frame instead of rejected');
+  crops.forEach((c) => assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 + 1e-9 && c.y + c.h <= 1 + 1e-9));
+  const wide = policy.selectAutoSplitFaces([detection(200, .8, 30), detection(520, .8, 30)], 768, 432);
+  assert.ok(wide && policy.buildAutoSplitCrops(wide, 1920, 1080, 1080, 1920), 'small faces in a wide shot split');
 });
 
 test('both crops stay bounded, match pane aspect and exclude the other face', () => {
@@ -113,10 +125,10 @@ async function analyze({ count = 60, times, facesAt = () => two(), cutAt = Infin
   return { frames, progress };
 }
 
-test('exact-frame analyzer splits sustained shots, never single-face or one-frame flashes', async () => {
+test('exact-frame analyzer splits a sustained shot edge to edge, never single-face or one-frame flashes', async () => {
   const { frames, progress } = await analyze();
-  assert.deepEqual(Array.from(frames, (frame, i) => frame ? i : null).filter(i => i !== null),
-    Array.from({ length: 56 }, (_, i) => i + 2));
+  // The clip starts and ends on shot boundaries, so no guard frames are trimmed.
+  assert.ok(frames.every(Boolean));
   assert.equal(frames[20].sourceTimestampUs, Math.round(20 / 30 * 1e6));
   assert.equal(progress.at(-1), 60);
   const single = await analyze({ facesAt: () => [detection(125)] });
@@ -125,20 +137,22 @@ test('exact-frame analyzer splits sustained shots, never single-face or one-fram
   assert.ok(flash.frames.every(frame => frame === null));
 });
 
-test('a single unverified normal frame is never bridged or carried forward', async () => {
+test('a short detection dropout inside one shot is bridged with interpolated crops', async () => {
   const { frames } = await analyze({ facesAt: i => i === 30 ? [detection(125)] : two() });
-  assert.ok(frames[27] && frames[33]);
-  for (let i = 28; i <= 32; i++) assert.equal(frames[i], null, `normal-frame guard at ${i}`);
+  for (let i = 25; i <= 35; i++) assert.ok(frames[i], `bridged at ${i}`);
+  assert.equal(frames[30].sourceTimestampUs, Math.round(30 / 30 * 1e6));
+  // A long gap (> 0.4 s) is not bridged.
+  const long = await analyze({ facesAt: i => i >= 20 && i < 40 ? [detection(125)] : two() });
+  for (let i = 20; i < 40; i++) assert.equal(long.frames[i], null);
 });
 
-test('scene cuts and silence cuts get separate guarded split runs', async () => {
-  const scene = await analyze({ cutAt: 30 });
+test('scene cuts and silence cuts switch on the exact frame', async () => {
+  const scene = await analyze({ cutAt: 30, facesAt: i => i < 30 ? two() : [detection(125)] });
+  assert.ok(scene.frames[29], 'split holds through the last frame before the cut');
+  assert.equal(scene.frames[30], null, 'and ends exactly on the cut');
   const times = Float64Array.from({ length: 60 }, (_, i) => i / 30 + (i >= 30 ? 4 : 0));
   const edited = await analyze({ times });
-  for (const { frames } of [scene, edited]) {
-    assert.ok(frames[27] && frames[32]);
-    for (let i = 28; i <= 31; i++) assert.equal(frames[i], null);
-  }
+  assert.ok(edited.frames[29] && edited.frames[30]);
   assert.equal(edited.frames[32].sourceTimestampUs, Math.round(times[32] * 1e6));
 });
 
@@ -161,6 +175,8 @@ function renderer() {
       drawSubtitleOverlay: (_ctx, _entries, _time, _start, style) => subtitles.push(style),
     },
     '@viral-clipper/shared/rendering/geometry': geometry,
+    '@viral-clipper/shared/rendering/scale': { scaleSubtitleConfig: style => style, scaleTitleConfig: style => style },
+    '@viral-clipper/shared/rendering/frames': { drawPostFrame() {}, drawPostMediaBorder() {}, frameBackground: () => '#000', isPostFrame: () => false },
   });
   const ctx = new Proxy({ drawImage: (...args) => images.push(args), fillRect: (...args) => fills.push(args) }, {
     get: (target, key) => target[key] ?? (() => {}),
@@ -270,7 +286,7 @@ test('verified inset geometry supports all four corners', () => {
   }
 });
 
-test('screen-share-only analysis and mode switches have independently guarded runs', async () => {
+test('screen-share runs, mid-shot mode switches are guarded, one-frame misses are bridged', async () => {
   const candidate = screenPolicy.analyzeScreenShareFrame(screenPixels());
   assert.ok(candidate);
   const only = await analyze({ autoSplitFaces: false, autoSplitScreenShare: true,
@@ -285,7 +301,7 @@ test('screen-share-only analysis and mode switches have independently guarded ru
   assert.equal(changed.frames[32].kind, undefined);
   const miss = await analyze({ autoSplitFaces: false, autoSplitScreenShare: true,
     screenAt: i => i === 30 ? null : candidate });
-  for (let i = 28; i < 33; i++) assert.equal(miss.frames[i], null);
+  for (let i = 28; i < 33; i++) assert.equal(miss.frames[i].kind, 'screen-share');
 });
 
 test('screen-share renderer accepts the tight document and centers captions on its actual 60/40 seam', () => {

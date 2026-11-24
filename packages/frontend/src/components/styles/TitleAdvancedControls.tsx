@@ -5,7 +5,7 @@ export function TitleAdvancedControls({ style: s, onChange: change }: { style: T
   return <>
     <Group title="Position & spacing">
       <Num label="Title horizontal position" value={s.position_x ?? 50} min={0} max={100} unit="%" onChange={(v) => change({ position_x: v })} />
-      <select aria-label="Title alignment" value={s.text_align ?? 'center'} onChange={(e) => change({ text_align: e.target.value as TitleStyle['text_align'] })} className="w-full p-2.5 rounded-lg bg-[#232326] border border-white/10 text-xs"><option value="left">Align left</option><option value="center">Align center</option><option value="right">Align right</option></select>
+      <select aria-label="Title alignment" value={s.text_align ?? 'center'} onChange={(e) => change({ text_align: e.target.value as TitleStyle['text_align'] })} className="w-full p-2.5 rounded-lg bg-panel-light border border-white/10 text-xs"><option value="left">Align left</option><option value="center">Align center</option><option value="right">Align right</option></select>
       <Num label="Title letter spacing" value={s.letter_spacing ?? 0} min={-2} max={12} step={0.5} unit="px" onChange={(v) => change({ letter_spacing: v })} />
       <Num label="Title line spacing" value={s.line_height ?? 1.3} min={0.8} max={2} step={0.05} unit="×" onChange={(v) => change({ line_height: v })} />
       <Num label="Title rotation" value={s.rotation ?? 0} min={-30} max={30} unit="°" onChange={(v) => change({ rotation: v })} />

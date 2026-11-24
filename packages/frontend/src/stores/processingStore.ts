@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { RenderProgress } from '@/services/renderService';
 import type { StyleConfig, PIPConfig, Template } from '@/types';
+import { pickLookExport } from '@/types';
 import type { LayoutType } from '@/services/canvasRenderer';
 import { renderClip, cancelRender, downloadBlob, getClipFilename } from '@/services/renderService';
 import { getPodcastStyleConfig } from '@/data/premadeTemplates';
@@ -123,14 +124,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // geometry so each clip's boxed layout is correct, while keeping global
       // encode settings (format/B-roll/face-tracking/silence) from the project.
       const boxStyles = podcastStyles ?? template?.styles;
-      const boxGeom = boxStyles
-        ? {
-            box_width: boxStyles.export.box_width,
-            box_height: boxStyles.export.box_height,
-            box_y: boxStyles.export.box_y,
-            box_radius: boxStyles.export.box_radius,
-          }
-        : {};
+      const boxGeom = boxStyles ? pickLookExport(boxStyles.export) : {};
 
       const styleConfig: StyleConfig = {
         subtitle: { ...base.subtitle, ...(override?.subtitle || {}) },

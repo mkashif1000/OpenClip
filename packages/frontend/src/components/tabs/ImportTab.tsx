@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Film, FileText, Loader2, Check, ArrowRight, Play, Wand2,
   Download, RotateCcw, HardDrive, Eye, LayoutTemplate, Music,
-  Cpu, Cloud, Sparkles, Image, SlidersHorizontal
+  Cpu, Cloud, Sparkles, Image
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -29,7 +29,6 @@ export function ImportTab() {
   const { currentProject } = useProjectStore();
   const { clips, loadJsonClips } = useClipStore();
   const setActiveTab = useUIStore((s) => s.setActiveTab);
-  const workspaceMode = useUIStore((s) => s.workspaceMode);
   const [previewTrack, setPreviewTrack] = useState<MusicTrack | null>(null);
   const [logoConfig, setLogoConfig] = useState<LogoConfig | null>(currentProject?.logo_config || null);
   const [musicBlobUrl, setMusicBlobUrl] = useState<string | null>(null);
@@ -93,39 +92,23 @@ export function ImportTab() {
       {/* ─── Hero ─────────────────────────────────────────────────────── */}
       <div className="advanced-import-heading">
         <div>
-          <p className="advanced-import-eyebrow"><SlidersHorizontal aria-hidden="true" /> Advanced workspace</p>
           <h2>Set up your clips</h2>
           <p className="advanced-import-intro">
-            Start with a recording. Add subtitles, find your best moments, and make them yours.
+            Add a recording, get its transcript, then let AI pick the moments worth posting.
           </p>
         </div>
         <div className="advanced-import-local">
           <HardDrive aria-hidden="true" />
-          <span>Local-first workspace</span>
+          <span>Saved in this browser</span>
         </div>
       </div>
-
-      {workspaceMode === 'quick' && (
-        <div className="mb-6 rounded-2xl border border-white/10 bg-white/[.035] p-4 shadow-soft animate-rise">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[.16em] text-text-dim">Quick workflow</p>
-              <p className="mt-1 text-sm font-semibold text-text">Import once, then let OpenClip guide the rest.</p>
-              <p className="mt-1 text-xs text-text-muted">Upload your video, add subtitles, select clips, and export — advanced controls stay available in Studio mode.</p>
-            </div>
-            <button onClick={() => setActiveTab(hasClips ? 'process' : 'import')} className="shrink-0 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-black hover:bg-accent-hover">
-              {hasClips ? 'Go to export' : 'Follow the steps'} <ArrowRight className="ml-1 inline h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
 
       <ProgressStrip
         steps={[
           { num: 1, label: 'Video', done: hasVideo, active: currentStep === 'video' },
           { num: 2, label: 'Subtitles', done: hasSrt, active: currentStep === 'srt' },
           { num: 3, label: 'Clips', done: hasClips, active: currentStep === 'json' },
-          { num: 4, label: 'Process', done: false, active: currentStep === 'ready' },
+          { num: 4, label: 'Export', done: false, active: currentStep === 'ready' },
         ]}
       />
 
@@ -327,7 +310,7 @@ function StepCard({
           {done ? <Check strokeWidth={2} /> : <Icon strokeWidth={1.75} />}
         </span>
         <div className="advanced-step-copy">
-          <p className="advanced-step-kicker">Step {String(step).padStart(2, '0')}</p>
+          <p className="advanced-step-kicker">Step {step}</p>
           <h3 id={`advanced-step-${step}`}>{title}</h3>
           <p>{description}</p>
         </div>

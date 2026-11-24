@@ -12,7 +12,6 @@ import { safeImport } from '@/lib/chunkReload';
 // and the editor never downloads the landing page. Big win on phones and slow
 // connections.
 const LandingPage = lazy(() => safeImport(() => import('@/components/landing/LandingPage'), 'landing').then((m) => ({ default: m.LandingPage })));
-const QuickModeWorkspace = lazy(() => safeImport(() => import('@/components/quick/QuickModeWorkspace'), 'quick').then((m) => ({ default: m.QuickModeWorkspace })));
 const ImportTab = lazy(() => safeImport(() => import('@/components/tabs/ImportTab'), 'import').then((m) => ({ default: m.ImportTab })));
 const EditTab = lazy(() => safeImport(() => import('@/components/tabs/EditTab'), 'edit').then((m) => ({ default: m.EditTab })));
 const StyleTab = lazy(() => safeImport(() => import('@/components/tabs/StyleTab'), 'style').then((m) => ({ default: m.StyleTab })));
@@ -29,7 +28,6 @@ function Loading() {
 export function AppShell() {
   const activeTab = useUIStore((s) => s.activeTab);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
-  const workspaceMode = useUIStore((s) => s.workspaceMode);
   const isLandingPage = useUIStore((s) => s.isLandingPage);
   const setLandingPage = useUIStore((s) => s.setLandingPage);
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -101,7 +99,7 @@ export function AppShell() {
 
   if (isLandingPage) {
     return (
-      <div className="min-h-screen bg-[#070709] text-text relative">
+      <div className="min-h-screen bg-surface text-text relative">
         <Suspense fallback={<Loading />}>
           <LandingPage onOpenWorkspace={() => setLandingPage(false)} />
         </Suspense>
@@ -111,34 +109,14 @@ export function AppShell() {
     );
   }
 
-  if (workspaceMode === 'quick') {
-    return (
-      <Suspense fallback={<div className="min-h-screen bg-[#080808]"><Loading /></div>}>
-        <QuickModeWorkspace />
-      </Suspense>
-    );
-  }
-
   return (
-    <div className="h-screen flex flex-col bg-[#080808] relative overflow-hidden">
-      {/* Ambient light bloom — purely cosmetic, fixed behind everything. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 opacity-70"
-        style={{
-          background:
-            'radial-gradient(800px 380px at 14% 8%, rgba(255,255,255,0.06), transparent 70%),' +
-            'radial-gradient(700px 380px at 90% 95%, rgba(255,255,255,0.04), transparent 70%)',
-        }}
-      />
-      <div className="px-3 pt-3 pb-2 sm:px-6 sm:pt-4">
-        <Header />
-      </div>
+    <div className="h-[100dvh] flex flex-col bg-background relative overflow-hidden">
+      <Header />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
-        <div className="flex-1 flex flex-col overflow-hidden bg-surface rounded-tl-2xl border-t border-l border-border relative z-0">
+        <main className="flex-1 flex flex-col overflow-hidden bg-surface relative z-0">
           <div className="flex-1 overflow-auto">
-            <div key={activeTab} className="animate-rise h-full">
+            <div key={activeTab} className="h-full">
               <Suspense fallback={<Loading />}>
                 {activeTab === 'import' && <ImportTab />}
                 {activeTab === 'edit' && <EditTab />}
@@ -147,7 +125,7 @@ export function AppShell() {
               </Suspense>
             </div>
           </div>
-        </div>
+        </main>
       </div>
       <SettingsModal />
       {updateAvailable && <UpdateAvailableBanner onDismiss={() => setUpdateAvailable(false)} />}

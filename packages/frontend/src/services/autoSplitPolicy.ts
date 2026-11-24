@@ -18,18 +18,24 @@ export type AutoSplitFacePair = [AutoSplitFace, AutoSplitFace];
 /** Fixed precision on every device; performance profiles must not relax these. */
 export const AUTO_SPLIT_POLICY = {
   detectionWidth: 768,
-  minConfidence: 0.85,
-  minFaceWidth: 0.07,
-  minFaceHeight: 0.12,
-  minFaceArea: 0.012,
-  minFacePixels: 40,
-  minPairAreaRatio: 0.4,
-  minHorizontalSeparation: 0.18,
-  maxVerticalSeparation: 0.24,
+  minConfidence: 0.72,
+  /** Extra detections weaker than this (or tiny) are ignored, not fatal. */
+  ignoreBelowConfidence: 0.6,
+  minFaceWidth: 0.03,
+  minFaceHeight: 0.05,
+  minFaceArea: 0.002,
+  minFacePixels: 18,
+  minPairAreaRatio: 0.2,
+  minHorizontalSeparation: 0.15,
+  maxVerticalSeparation: 0.35,
   maxCenterStep: 0.075,
   maxScaleStep: 1.3,
   minRunSeconds: 0.45,
   boundaryGuardSeconds: 0.06,
+  /** Detection dropouts this short, inside one continuous shot, are bridged. */
+  maxBridgeSeconds: 0.4,
+  /** Half-width of the centered crop smoothing window (removes box jitter). */
+  cropSmoothingSeconds: 0.25,
   maxSourceFrameAgeSeconds: 0.1,
   signatureWidth: 32,
   signatureHeight: 18,
@@ -55,34 +61,42 @@ export function autoSplitRectsOverlap(a: AutoSplitCrop, b: AutoSplitCrop): boole
 export function selectAutoSplitFaces(
   detections: readonly FaceDetection[], width: number, height: number,
 ): AutoSplitFacePair | null {
-  if (!finitePositive(width) || !finitePositive(height) || detections.length !== 2) return null;
-  const faces: AutoSplitFace[] = [];
+  if (!finitePositive(width) || !finitePositive(height) || detections.length < 2) return null;
+  const strong: AutoSplitFace[] = [];
   for (const detection of detections) {
     const box = detection.boundingBox;
     const scores = detection.categories?.map((category) => category.score) ?? [];
     if (!box || scores.length === 0 || scores.some((score) => !Number.isFinite(score))) return null;
-    const confidence = Math.max(...scores);
-    if (confidence < AUTO_SPLIT_POLICY.minConfidence || confidence > 1) return null;
     if (![box.originX, box.originY, box.width, box.height].every(Number.isFinite)) return null;
-    // Clipped boxes do not prove that the full face can be framed comfortably.
-    if (box.originX < 0 || box.originY < 0 || box.originX + box.width > width
-      || box.originY + box.height > height) return null;
+    const confidence = Math.max(...scores);
+    if (confidence > 1) return null;
     const face = { x: box.originX / width, y: box.originY / height,
       w: box.width / width, h: box.height / height, confidence };
-    if (box.width < AUTO_SPLIT_POLICY.minFacePixels || box.height < AUTO_SPLIT_POLICY.minFacePixels
-      || face.w < AUTO_SPLIT_POLICY.minFaceWidth || face.h < AUTO_SPLIT_POLICY.minFaceHeight
-      || area(face) < AUTO_SPLIT_POLICY.minFaceArea) return null;
-    // BlazeFace boxes are approximately square in pixel space. Extreme boxes
-    // are unreliable detections, not a reason to invent a usable crop.
-    if (box.width / box.height < 0.55 || box.width / box.height > 1.65) return null;
-    faces.push(face);
+    const usable = confidence >= AUTO_SPLIT_POLICY.minConfidence
+      && box.width >= AUTO_SPLIT_POLICY.minFacePixels && box.height >= AUTO_SPLIT_POLICY.minFacePixels
+      && face.w >= AUTO_SPLIT_POLICY.minFaceWidth && face.h >= AUTO_SPLIT_POLICY.minFaceHeight
+      && area(face) >= AUTO_SPLIT_POLICY.minFaceArea
+      && box.width / box.height >= 0.55 && box.width / box.height <= 1.65;
+    if (!usable) {
+      // A faint or tiny extra report (poster, reflection, background person)
+      // does not cancel a clear two-person shot. A confident third face does.
+      if (confidence >= AUTO_SPLIT_POLICY.ignoreBelowConfidence && face.w >= AUTO_SPLIT_POLICY.minFaceWidth) return null;
+      continue;
+    }
+    // Faces cut off by the frame edge by more than ~15% can't be framed well.
+    const outside = Math.max(0, -face.x) + Math.max(0, face.x + face.w - 1)
+      + Math.max(0, -face.y) + Math.max(0, face.y + face.h - 1);
+    if (outside > Math.max(face.w, face.h) * 0.15) return null;
+    strong.push({ x: clamp(face.x, 0, 1), y: clamp(face.y, 0, 1),
+      w: Math.min(face.w, 1 - clamp(face.x, 0, 1)), h: Math.min(face.h, 1 - clamp(face.y, 0, 1)), confidence });
   }
-  faces.sort((a, b) => center(a).x - center(b).x);
-  const [left, right] = faces;
+  if (strong.length !== 2) return null;
+  strong.sort((a, b) => center(a).x - center(b).x);
+  const [left, right] = strong;
   const a = center(left), b = center(right);
   if (autoSplitRectsOverlap(left, right)
     || Math.min(area(left), area(right)) / Math.max(area(left), area(right)) < AUTO_SPLIT_POLICY.minPairAreaRatio
-    || b.x - a.x < Math.max(AUTO_SPLIT_POLICY.minHorizontalSeparation, (left.w + right.w) * 0.8)
+    || b.x - a.x < Math.max(AUTO_SPLIT_POLICY.minHorizontalSeparation, (left.w + right.w) * 0.6)
     || Math.abs(b.y - a.y) > AUTO_SPLIT_POLICY.maxVerticalSeparation) return null;
   return [left, right];
 }
@@ -107,17 +121,26 @@ export function buildAutoSplitCrops(
   for (let index = 0; index < 2; index++) {
     const face = faces[index], other = faces[1 - index];
     const c = center(face);
-    // Head plus shoulders, with eyes above the pane center; never zoom in just
-    // to squeeze the other person out of an otherwise unsuitable composition.
-    const h = Math.max(face.h * 2.8, face.w * 2.4 / normalizedAspect);
-    const w = h * normalizedAspect;
-    if (h > 1 || w > 1) return null;
-    const crop = { x: clamp(c.x - w / 2, 0, 1 - w), y: clamp(c.y - h * 0.4, 0, 1 - h), w, h };
-    const comfortableFace = expandFace(face, 0.4);
-    if (comfortableFace.x < crop.x || comfortableFace.y < crop.y
-      || comfortableFace.x + comfortableFace.w > crop.x + crop.w
-      || comfortableFace.y + comfortableFace.h > crop.y + crop.h
-      || autoSplitRectsOverlap(crop, expandFace(other, 0.2))) return null;
+    // Head plus shoulders with the eyes above center. Close-ups that would
+    // need more than the full frame are capped at the largest crop that fits.
+    let h = Math.max(face.h * 2.8, face.w * 2.4 / normalizedAspect);
+    let w = h * normalizedAspect;
+    if (h > 1) { h = 1; w = h * normalizedAspect; }
+    if (w > 1) { w = 1; h = w / normalizedAspect; }
+    let x = clamp(c.x - w / 2, 0, 1 - w);
+    const y = clamp(c.y - h * 0.4, 0, 1 - h);
+    // Slide away from the other person if their face would show in this pane.
+    const otherBox = expandFace(other, 0.1);
+    if (autoSplitRectsOverlap({ x, y, w, h }, otherBox)) {
+      x = index === 0
+        ? clamp(Math.min(x, otherBox.x - w), 0, 1 - w)
+        : clamp(Math.max(x, otherBox.x + otherBox.w), 0, 1 - w);
+    }
+    const crop = { x, y, w, h };
+    const ownFace = expandFace(face, 0.08);
+    // The speaker's own face must be fully in the pane; the other's must not.
+    if (ownFace.x < crop.x - 0.01 || ownFace.x + ownFace.w > crop.x + crop.w + 0.01
+      || autoSplitRectsOverlap(crop, expandFace(other, -0.15))) return null;
     crops.push(crop);
   }
   return [crops[0], crops[1]];
@@ -190,4 +213,29 @@ export function getAutoSplitRunWindow(
     || end - start < Math.max(3, Math.ceil(AUTO_SPLIT_POLICY.minRunSeconds * fps))) return null;
   const guard = Math.max(1, Math.ceil(AUTO_SPLIT_POLICY.boundaryGuardSeconds * fps));
   return end - start - guard * 2 >= 2 ? { start: start + guard, end: end - guard } : null;
+}
+
+/** Linear blend of two crops (same pane aspect, so the blend keeps it). */
+export function lerpAutoSplitCrop(a: AutoSplitCrop, b: AutoSplitCrop, t: number): AutoSplitCrop {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, w: a.w + (b.w - a.w) * t, h: a.h + (b.h - a.h) * t };
+}
+
+/**
+ * Zero-phase moving average over a run's crops (offline, so no lag). Every
+ * crop in a run shares one aspect ratio, so averaging preserves it exactly.
+ */
+export function smoothAutoSplitCrops(
+  crops: AutoSplitCrop[], radius: number,
+): AutoSplitCrop[] {
+  if (radius < 1 || crops.length < 3) return crops.map((c) => ({ ...c }));
+  const out: AutoSplitCrop[] = [];
+  for (let i = 0; i < crops.length; i++) {
+    const lo = Math.max(0, i - radius), hi = Math.min(crops.length - 1, i + radius);
+    let x = 0, y = 0, w = 0, h = 0;
+    for (let j = lo; j <= hi; j++) { x += crops[j].x; y += crops[j].y; w += crops[j].w; h += crops[j].h; }
+    const n = hi - lo + 1;
+    const cw = w / n, ch = h / n;
+    out.push({ x: clamp(x / n, 0, 1 - cw), y: clamp(y / n, 0, 1 - ch), w: cw, h: ch });
+  }
+  return out;
 }

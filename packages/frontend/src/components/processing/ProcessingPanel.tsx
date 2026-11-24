@@ -40,12 +40,10 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     const pod = id ? getPodcastTemplate(id) : undefined;
     if (pod) {
       const edits: ClipEdits = { ...(clip.edits ?? {}), layout: pod.layout };
-      if (pod.hideTitle) {
-        edits.customTitle = '';
-        delete edits.titleColors;
-      } else {
-        edits.titleColors = autoTitleColors(clip.edits?.customTitle ?? clip.title);
-      }
+      // Hidden titles are handled by the template's style (title off). The
+      // clip keeps its title — post-card templates show it as the post text.
+      if (edits.customTitle === '') delete edits.customTitle;
+      edits.titleColors = autoTitleColors(edits.customTitle ?? clip.title);
       // Split templates: carry the user's saved box framing (if customized).
       if (pod.layout === 'split-2h' || pod.layout === 'split-2v') {
         const saved = loadTemplateOverride(pod.id)?.regionCrops;
@@ -190,6 +188,27 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               )}
             </div>
 
+            {/* One template for every clip in the queue. */}
+            <label className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft px-3 py-2.5">
+              <span className="text-xs font-semibold text-text">Template for all clips</span>
+              <select
+                aria-label="Template for all clips"
+                value={(() => { const ids = new Set(clips.map((c) => assignments[c.clip_id] ?? '')); return ids.size === 1 ? [...ids][0] : 'mixed'; })()}
+                onChange={(e) => { if (e.target.value !== 'mixed') clips.forEach((c) => assignTemplate(c, e.target.value)); }}
+                disabled={isProcessing}
+                className="min-w-0 flex-1 rounded-lg border border-border-light bg-panel px-2.5 py-1.5 text-xs text-text focus:outline-none disabled:opacity-50"
+              >
+                <option value="mixed" disabled>Mixed — pick one to apply to all</option>
+                <option value="">Default (Project Styles)</option>
+                <TemplateOptionGroups />
+                {templates.length > 0 && (
+                  <optgroup label="Saved">
+                    {templates.map((t) => <option key={t.template_id} value={t.template_id}>{t.name}</option>)}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-lg border border-white/8 bg-white/[.035] px-2.5 py-1.5 text-xs text-text-muted">
                 <Search className="h-3.5 w-3.5" />
@@ -314,11 +333,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             className="min-w-0 flex-1 max-w-xs px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-text text-xs focus:outline-none focus:border-white/30 disabled:opacity-50"
                           >
                             <option value="">Default (Project Styles)</option>
-                            <optgroup label="Podcast">
-                              {PODCAST_TEMPLATES.map((t) => (
-                                <option key={t.id} value={t.id}>{t.name}</option>
-                              ))}
-                            </optgroup>
+                            <TemplateOptionGroups />
                             {templates.length > 0 && (
                               <optgroup label="Saved">
                                 {templates.map((t) => (
@@ -639,4 +654,17 @@ function ActionPill({
       {children}
     </button>
   );
+}
+
+/** Premade templates grouped like the Templates tab. */
+function TemplateOptionGroups() {
+  return <>
+    {([['social', 'Social frames'], ['podcast', 'Podcast layouts'], ['creator', 'Caption styles']] as const).map(([key, label]) => (
+      <optgroup key={key} label={label}>
+        {PODCAST_TEMPLATES.filter((t) => (t.category ?? 'podcast') === key).map((t) => (
+          <option key={t.id} value={t.id}>{t.name}</option>
+        ))}
+      </optgroup>
+    ))}
+  </>;
 }

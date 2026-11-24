@@ -266,7 +266,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
     >
       <div className="import-source-header">
         <div className="import-source-heading">
-          <p className="import-source-eyebrow"><span>01</span> Source video</p>
+          <p className="import-source-eyebrow">Step 1</p>
           <h3 id={titleId} className="import-source-title">{done ? 'Your video is ready' : 'Start with the full recording'}</h3>
           {!done && <p className="import-source-description">One source. All the moments worth sharing.</p>}
         </div>

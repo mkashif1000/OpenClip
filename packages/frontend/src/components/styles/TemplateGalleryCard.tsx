@@ -1,4 +1,6 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { getSampleFrame, SAMPLE_CAPTION, SAMPLE_TITLE, type SampleFrame } from '@/services/sampleFrame';
+import { autoTitleColors } from '@/lib/titleColors';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import type { PodcastTemplate } from '@/data/premadeTemplates';
@@ -12,124 +14,139 @@ export function TemplateGalleryCard({ template, onClick, selected, disabled, lab
   label?: string;
   style?: CSSProperties;
 }) {
-  const creator = template.category === 'creator';
+  const kind = template.category === 'creator' ? 'creator' : template.category === 'social' ? 'social' : 'podcast';
   return (
-    <button type="button" onClick={onClick} disabled={disabled} aria-label={label} aria-pressed={selected}
-      data-template-card={creator ? 'creator' : 'podcast'} title={creator ? template.blurb : undefined}
-      className={cn('relative flex min-w-0 rounded-xl glass-subtle border p-3 transition-all hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:cursor-wait disabled:opacity-50 motion-reduce:transform-none motion-reduce:transition-none',
-        creator ? 'flex-col items-center gap-2 text-center' : 'items-center gap-3 text-left',
-        selected ? 'border-white/60 bg-white/[.08]' : 'border-white/8 hover:border-white/20 hover:bg-white/4')}
+    <button type="button" onClick={onClick} disabled={disabled} aria-label={label ?? `Use ${template.name}`} aria-pressed={selected}
+      data-template-card={kind} title={template.blurb}
+      className={cn('group relative flex min-w-0 flex-col gap-2 rounded-xl border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-50',
+        selected ? 'border-accent bg-accent-soft' : 'border-border hover:border-border-light hover:bg-panel')}
       style={style}>
-      <div className={cn('shrink-0 aspect-[9/16] rounded-lg overflow-hidden ring-1 ring-white/10 relative', creator ? 'w-[64px]' : 'w-[78px]')}>
+      <div className="relative aspect-[9/16] w-full overflow-hidden rounded-lg bg-panel-light">
         <TemplateThumbnail template={template} />
       </div>
-      <div className="min-w-0">
-        <p className={cn('font-semibold text-text', creator ? 'text-[12px] leading-tight' : 'text-[13px] mb-0.5')}>{template.name}</p>
-        {!creator && <p className="text-[11px] text-text-dim leading-snug">{template.blurb}</p>}
-      </div>
-      {selected && <span className="absolute right-2 top-2 flex h-4 w-4 items-center justify-center rounded-full bg-white text-black" aria-hidden="true"><Check size={11} strokeWidth={3} /></span>}
+      <p className="truncate px-0.5 text-[13px] font-semibold text-text">{template.name}</p>
+      {selected && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[#1a1408]" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
     </button>
   );
 }
 
-// ─── Compact tile thumbnail ──────────────────────────────────────────
+// ─── Thumbnail: drawn by the real caption / title / frame renderer ───────
 
-/** Neutral "footage" fill that reads as a video frame but stays on-theme
- *  (monochrome zinc, soft top sheen) instead of a flat bluish gray block. */
-const VIDEO_FILL: CSSProperties = {
-  backgroundImage:
-    'radial-gradient(circle at 50% 32%, rgba(255,255,255,0.18), transparent 62%), ' +
-    'linear-gradient(165deg, #52525b 0%, #27272a 55%, #18181b 100%)',
-};
-const CAP_SHADOW = '0 1px 1.5px rgba(0,0,0,0.95)';
+const THUMB_W = 216;
+const THUMB_H = 384;
+const thumbCache = new Map<string, string>();
 
-export function TemplateThumbnail({ template }: { template: PodcastTemplate }) {
-  // Clean Captions — full-bleed footage, bold karaoke caption near the bottom.
-  if (template.id === 'pod_clean_captions') {
-    return (
-      <div className="absolute inset-0" style={VIDEO_FILL}>
-        <div className="absolute inset-x-1 text-center leading-[1.05]" style={{ bottom: '12%', textShadow: CAP_SHADOW }}>
-          <span className="text-[6px] font-extrabold text-white">THIS </span>
-          <span className="text-[6px] font-extrabold" style={{ color: '#FFFF00' }}>CHANGES</span>
-          <span className="text-[6px] font-extrabold text-white"> ALL</span>
-        </div>
-      </div>
-    );
-  }
-  // Title + Captions — rounded title bar up top, karaoke caption at the bottom.
-  if (template.id === 'pod_title_captions') {
-    return (
-      <div className="absolute inset-0" style={VIDEO_FILL}>
-        <div
-          className="absolute left-1 right-1 rounded-[3px] bg-black/75 px-1 py-[2px] text-center leading-[1.05]"
-          style={{ top: '15%' }}
-        >
-          <span className="text-[5px] font-bold text-white">THE </span>
-          <span className="text-[5px] font-bold" style={{ color: '#FFD23F' }}>TRUTH</span>
-        </div>
-        <div className="absolute inset-x-1 text-center leading-[1.05]" style={{ bottom: '12%', textShadow: CAP_SHADOW }}>
-          <span className="text-[6px] font-extrabold text-white">WHY IT </span>
-          <span className="text-[6px] font-extrabold" style={{ color: '#FFFF00' }}>MATTERS</span>
-        </div>
-      </div>
-    );
-  }
-  // Two-Speaker Split — two stacked footage rows with a karaoke caption on the seam.
-  if (template.id === 'pod_two_speaker_split') {
-    return (
-      <div className="absolute inset-0 bg-black">
-        <div className="absolute left-0 right-0 top-0" style={{ height: '49.5%', ...VIDEO_FILL }} />
-        <div className="absolute left-0 right-0 bottom-0" style={{ height: '49.5%', ...VIDEO_FILL }} />
-        <div className="absolute inset-x-1 text-center leading-[1.05]" style={{ bottom: '42%', textShadow: CAP_SHADOW }}>
-          <span className="text-[6px] font-extrabold text-white">THEY </span>
-          <span className="text-[6px] font-extrabold" style={{ color: '#FFFF00' }}>AGREE</span>
-        </div>
-      </div>
-    );
-  }
-  // Boxed Video — black backdrop, rounded inset video, multi-color title above,
-  // caption below. Geometry mirrors the template defaults (88% × 45% @ 26%).
-  if (template.id === 'pod_boxed_video') {
-    return (
-      <div className="absolute inset-0 bg-black">
-        <div className="absolute left-0.5 right-0.5 text-center leading-[1.05]" style={{ top: '9%', textShadow: CAP_SHADOW }}>
-          <span className="text-[5px] font-extrabold text-white">WHY IT </span>
-          <span className="text-[5px] font-extrabold" style={{ color: '#FFD23F' }}>MATTERS</span>
-        </div>
-        <div
-          className="absolute rounded-[4px] ring-1 ring-white/10"
-          style={{ left: '6%', right: '6%', top: '26%', height: '45%', ...VIDEO_FILL }}
-        />
-        <div className="absolute inset-x-1 text-center leading-[1.05]" style={{ bottom: '10%', textShadow: CAP_SHADOW }}>
-          <span className="text-[6px] font-extrabold text-white">IT </span>
-          <span className="text-[6px] font-extrabold" style={{ color: '#FFD23F' }}>FEELS</span>
-        </div>
-      </div>
-    );
-  }
-  // Generic fallback (creator styles + future templates): footage fill with a
-  // caption line rendered in the template's OWN font/colors/preset.
-  const s = template.styles();
-  const sub = s.subtitle;
-  const pill = sub.preset === 'box';
-  const bar = sub.preset === 'minimal';
-  return (
-    <div className="absolute inset-0" style={VIDEO_FILL}>
-      <div
-        className={cn('absolute inset-x-0.5 text-center leading-[1.1]', bar && 'mx-1 rounded-[2px] bg-black/60 py-px')}
-        style={{ bottom: '14%', textShadow: bar ? 'none' : CAP_SHADOW, fontFamily: sub.font_name }}
-      >
-        <span className="text-[6px] font-extrabold" style={{ color: sub.primary_color }}>SO </span>
-        <span
-          className={cn('text-[6px] font-extrabold', pill && 'rounded-[2px] px-[2px]')}
-          style={pill
-            ? { color: '#fff', backgroundColor: sub.highlight_color, textShadow: 'none' }
-            : { color: sub.highlight_color }}
-        >
-          GOOD
-        </span>
-      </div>
-    </div>
-  );
+function paintFootage(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  // Stylised "speaker" footage: soft studio gradient + a head-and-shoulders shape.
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, '#4a4560');
+  g.addColorStop(1, '#221f30');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#5b5577';
+  const cx = x + w / 2, s = Math.min(w, h);
+  ctx.beginPath();
+  ctx.arc(cx, y + h * 0.42, s * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx, y + h * 0.98, s * 0.36, s * 0.3, 0, Math.PI, 0);
+  ctx.fill();
 }
 
+/** Draw the real frame (normalized source rect `src`) cover-fitted into a dest rect. */
+function drawFrame(
+  ctx: CanvasRenderingContext2D, sample: SampleFrame | null,
+  dx: number, dy: number, dw: number, dh: number,
+  src: { x: number; y: number; w: number; h: number } = { x: 0, y: 0, w: 1, h: 1 },
+  coverCrop?: (s: { x: number; y: number; w: number; h: number }, a: number, b: number) => { x: number; y: number; w: number; h: number },
+) {
+  if (!sample || !coverCrop) { paintFootage(ctx, dx, dy, dw, dh); return; }
+  const c = coverCrop(src, sample.width / sample.height, dw / dh);
+  ctx.drawImage(sample.image, c.x * sample.width, c.y * sample.height, c.w * sample.width, c.h * sample.height, dx, dy, dw, dh);
+}
+
+async function renderThumb(template: PodcastTemplate, sample: SampleFrame | null, second: SampleFrame | null): Promise<string> {
+  const [{ getPodcastStyleConfig }, overlays, sub, tit, scale, geo, frames, fonts] = await Promise.all([
+    import('@/data/premadeTemplates'),
+    import('@viral-clipper/shared/rendering/overlays'),
+    import('@viral-clipper/shared/rendering/subtitleConfig'),
+    import('@viral-clipper/shared/rendering/titleConfig'),
+    import('@viral-clipper/shared/rendering/scale'),
+    import('@viral-clipper/shared/rendering/geometry'),
+    import('@viral-clipper/shared/rendering/frames'),
+    import('@/services/fontLoader'),
+  ]);
+  const s = getPodcastStyleConfig(template.id) ?? template.styles();
+  // Keyed by the effective style, so a customized template re-renders.
+  const key = `${template.id}:${sample?.key ?? 'none'}:${JSON.stringify(s)}`;
+  const cached = thumbCache.get(key);
+  if (cached) return cached;
+  await fonts.ensureFontsLoaded([s.subtitle.font_name, s.subtitle.accent_font_name, s.title.font_name, 'Inter']).catch(() => {});
+  const canvas = document.createElement('canvas');
+  canvas.width = THUMB_W;
+  canvas.height = THUMB_H;
+  const ctx = canvas.getContext('2d')!;
+  const W = THUMB_W, H = THUMB_H;
+  const title = SAMPLE_TITLE;
+  const caption = SAMPLE_CAPTION;
+  const frame = { style: s.export.frame ?? 'none', name: s.export.frame_name, handle: s.export.frame_handle,
+    verified: s.export.frame_verified, bg: s.export.frame_bg } as const;
+  const layout = template.layout;
+  ctx.fillStyle = layout === 'boxed' ? frames.frameBackground(frame) : '#000';
+  ctx.fillRect(0, 0, W, H);
+  if (layout === 'boxed') {
+    const box = geo.getBoxRect(W, H, { widthPct: s.export.box_width, heightPct: s.export.box_height,
+      yPct: s.export.box_y, radius: (s.export.box_radius ?? 40) * H / 1080 });
+    if (frame.style === 'blur') {
+      ctx.save();
+      ctx.filter = `blur(${Math.round(W * 0.035)}px) brightness(0.55)`;
+      drawFrame(ctx, sample, -W * 0.08, -H * 0.08, W * 1.16, H * 1.16, undefined, geo.coverCrop);
+      ctx.restore();
+    }
+    ctx.save();
+    geo.roundRect(ctx, box.x, box.y, box.w, box.h, box.radius);
+    ctx.clip();
+    drawFrame(ctx, sample, box.x, box.y, box.w, box.h, undefined, geo.coverCrop);
+    ctx.restore();
+    if (frames.isPostFrame(frame.style)) {
+      frames.drawPostMediaBorder(ctx, frame, box, W);
+      frames.drawPostFrame(ctx, frame, title, box, W, H, null);
+    }
+  } else if (layout === 'split-2h') {
+    drawFrame(ctx, sample, 0, 0, W, H / 2, second ? { x: 0.25, y: 0, w: 0.6, h: 1 } : { x: 0, y: 0, w: 0.5, h: 1 }, geo.coverCrop);
+    drawFrame(ctx, second ?? sample, 0, H / 2, W, H / 2, second ? { x: 0.2, y: 0, w: 0.6, h: 1 } : { x: 0.5, y: 0, w: 0.5, h: 1 }, geo.coverCrop);
+  } else {
+    drawFrame(ctx, sample, 0, 0, W, H, undefined, geo.coverCrop);
+  }
+  const titleOn = s.title.enabled !== false && !template.hideTitle && !frames.isPostFrame(frame.style);
+  if (titleOn) {
+    overlays.drawTitleOverlay(ctx, title,
+      tit.titleStyleFromConfig(scale.scaleTitleConfig(s.title, W, H), W, H, autoTitleColors(title)), W, H);
+  }
+  if (s.subtitle.enabled !== false) {
+    overlays.drawSubtitleOverlay(ctx, [{ start: '00:00:00', end: '00:00:03', text: caption }], 1.2, 0,
+      sub.subtitleStyleFromConfig(scale.scaleSubtitleConfig(s.subtitle, W, H), W, H), W, H);
+  }
+  const url = canvas.toDataURL('image/png');
+  thumbCache.set(key, url);
+  return url;
+}
+
+export function TemplateThumbnail({ template }: { template: PodcastTemplate }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      // Real podcast footage: social frames on the studio interview, the
+      // rest on the JRE sample (split layouts stack host + guest).
+      const main = await getSampleFrame(template.category === 'social' ? 'studio' : 'rogan');
+      const second = template.layout === 'split-2h' ? await getSampleFrame('guest') : null;
+      const url = await renderThumb(template, main, second);
+      if (!cancelled) setSrc(url);
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [template]);
+  return src
+    ? <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" draggable={false} />
+    : <div className="absolute inset-0 bg-panel-light" />;
+}

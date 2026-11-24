@@ -11,7 +11,7 @@ test('studio styles, history, saved presets, template storage and applying to cl
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openStudio(page);
-  await expect(page.getByRole('button', { name: /^Use / })).toHaveCount(16);
+  expect(await page.getByRole('button', { name: /^Use / }).count()).toBeGreaterThanOrEqual(23);
   await expect(page.locator('video').first()).toBeVisible();
   await page.screenshot({ path: info.outputPath('studio-desktop.png') });
   await page.getByRole('button', { name: 'Use Mint Marker', exact: true }).click();

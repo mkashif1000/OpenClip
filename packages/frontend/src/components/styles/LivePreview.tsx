@@ -119,7 +119,9 @@ export function LivePreview({ template, musicSrc, musicVolume, logoSrc, logoX, l
             boxHeightPct={styles.export.box_height}
             boxYPct={styles.export.box_y}
             boxRadiusPx={styles.export.box_radius}
+            frame={{ style: styles.export.frame ?? 'none', name: styles.export.frame_name, handle: styles.export.frame_handle, verified: styles.export.frame_verified, bg: styles.export.frame_bg }}
             splitLayout={splitLayout}
+            sourceAspect={project?.video_file?.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined}
             regionCrops={clip.edits?.regionCrops}
             splitRange={clip.edits?.layoutRange}
             overridePip={pip}

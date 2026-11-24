@@ -9,15 +9,21 @@ interface ClipTemplateState {
   getAssignmentsForProcessing: () => Record<string, string>;
 }
 
+// Persisted so a reload doesn't silently drop every clip's template choice.
+const KEY = 'openclip_clip_templates';
+const load = (): Record<string, string | null> => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
+const save = (a: Record<string, string | null>) => { try { localStorage.setItem(KEY, JSON.stringify(a)); } catch { /* optional */ } };
+
 export const useClipTemplateStore = create<ClipTemplateState>((set, get) => ({
-  assignments: {},
+  assignments: load(),
 
-  setClipTemplate: (clipId, templateId) =>
-    set((s) => ({
-      assignments: { ...s.assignments, [clipId]: templateId },
-    })),
+  setClipTemplate: (clipId, templateId) => {
+    const assignments = { ...get().assignments, [clipId]: templateId };
+    save(assignments);
+    set({ assignments });
+  },
 
-  clearAll: () => set({ assignments: {} }),
+  clearAll: () => { save({}); set({ assignments: {} }); },
 
   getAssignmentsForProcessing: () => {
     const result: Record<string, string> = {};

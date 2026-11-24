@@ -1,4 +1,4 @@
-import { Plus, FolderOpen, ChevronLeft, ChevronRight, Trash2, HardDrive, Pencil, Download, Upload } from 'lucide-react';
+import { Plus, FolderOpen, X, Trash2, HardDrive, Pencil, Download, Upload } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -51,7 +51,7 @@ export function Sidebar() {
   const handleNewProject = async () => {
     await createProject(`Project ${projects.length + 1}`);
     useUIStore.getState().setActiveTab('import');
-    if (isNarrow()) toggleSidebar();
+    toggleSidebar();
   };
 
   const handleImportBackup = async (file: File) => {
@@ -70,31 +70,22 @@ export function Sidebar() {
     }
   };
 
-  const isNarrow = () => typeof window !== 'undefined' && window.innerWidth < 1024;
   const handleSelect = async (id: string) => {
     await selectProject(id); // hydrates clips + styles
-    if (isNarrow()) toggleSidebar();
+    toggleSidebar();
   };
 
-  if (sidebarCollapsed) {
-    return (
-      <div className="w-10 glass-subtle border-r border-border flex flex-col items-center pt-3 shrink-0">
-        <button onClick={toggleSidebar} className="p-1.5 rounded-md hover:bg-white/5 text-text-muted">
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
-    );
-  }
+  if (sidebarCollapsed) return null;
 
   return (
     <>
-    {/* On phones/tablets the open sidebar floats over the editor. */}
-    <div aria-hidden className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={toggleSidebar} />
-    <div className="w-60 glass-subtle border-r border-border flex flex-col shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-72 max-lg:bg-[#0d0d0f] max-lg:shadow-2xl">
+    {/* The projects drawer floats over the workspace. */}
+    <div aria-hidden className="fixed inset-0 z-30 bg-[#06040e]/60" onClick={toggleSidebar} />
+    <aside aria-label="Projects" className="fixed inset-y-0 left-0 z-40 flex w-[19rem] max-w-[85vw] flex-col border-r border-border-light bg-panel shadow-pop">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <span className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">Projects</span>
-        <button onClick={toggleSidebar} className="p-1 rounded-md hover:bg-white/5 text-text-muted">
-          <ChevronLeft className="w-3.5 h-3.5" />
+        <h2 className="text-sm font-semibold text-text">Your projects</h2>
+        <button onClick={toggleSidebar} aria-label="Close projects" className="p-1.5 rounded-md hover:bg-white/5 text-text-muted">
+          <X className="w-4 h-4" />
         </button>
       </div>
 
@@ -226,7 +217,7 @@ export function Sidebar() {
           <p className="text-[10px] text-text-dim text-center">{storageInfo}</p>
         )}
       </div>
-    </div>
+    </aside>
     </>
   );
 }

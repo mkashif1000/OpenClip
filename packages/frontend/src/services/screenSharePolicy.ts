@@ -1,6 +1,9 @@
 import type { FaceDetection } from './faceTracker';
 import { AUTO_SPLIT_POLICY, autoSplitRectsOverlap, type AutoSplitCrop, type AutoSplitFace } from './autoSplitPolicy';
 
+/** The webcam speaker must be a clear, confident face (stricter than two-face mode). */
+const SCREEN_SHARE_MIN_CONFIDENCE = 0.85;
+
 export interface ScreenShareFrameInput {
   detections: FaceDetection[];
   pixels: Uint8ClampedArray;
@@ -85,7 +88,7 @@ function selectFace(detections: FaceDetection[], width: number, height: number):
   if (!box || scores.length === 0 || scores.some((score) => !Number.isFinite(score) || score < 0 || score > 1)
     || ![box.originX, box.originY, box.width, box.height].every(Number.isFinite)) return null;
   const confidence = Math.max(...scores);
-  if (confidence < AUTO_SPLIT_POLICY.minConfidence || box.width < 32 || box.height < 32
+  if (confidence < SCREEN_SHARE_MIN_CONFIDENCE || box.width < 32 || box.height < 32
     || box.width / box.height < 0.55 || box.width / box.height > 1.65
     || box.originX < 0 || box.originY < 0 || box.originX + box.width > width
     || box.originY + box.height > height) return null;

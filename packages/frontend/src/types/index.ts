@@ -213,6 +213,14 @@ export interface ExportSettings {
   auto_split_center_captions?: boolean;
   /** Overlay relevant stock B-roll (requires a free Pexels/Pixabay key). */
   broll?: boolean;
+  /** Decoration around the boxed video (post card, blurred background, color). */
+  frame?: 'none' | 'post-light' | 'post-dark' | 'blur' | 'color';
+  /** Post-card display name / handle (without "@") / verified badge. */
+  frame_name?: string;
+  frame_handle?: string;
+  frame_verified?: boolean;
+  /** Background color for the 'color' frame. */
+  frame_bg?: string;
   /** Corner radius (output px) of the inset video in the 'boxed' layout. */
   box_radius?: number;
   /** Boxed inset geometry as % of frame (centered horizontally). */
@@ -395,3 +403,19 @@ export const DEFAULT_EXPORT: ExportSettings = {
   box_height: 52,
   box_y: 20,
 };
+
+/** Export fields that belong to a template's LOOK (geometry + frame), as
+ *  opposed to the user's encode/quality choices. Templates carry only these. */
+export const LOOK_EXPORT_KEYS = [
+  'box_width', 'box_height', 'box_y', 'box_radius',
+  'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
+] as const;
+
+export function pickLookExport(exp: Partial<ExportSettings> | null | undefined): Partial<ExportSettings> {
+  const out: Record<string, unknown> = {};
+  if (!exp) return out;
+  for (const key of LOOK_EXPORT_KEYS) out[key] = (exp as Record<string, unknown>)[key];
+  // A template without a frame resets any previous template's frame.
+  if (out.frame === undefined) out.frame = 'none';
+  return out as Partial<ExportSettings>;
+}

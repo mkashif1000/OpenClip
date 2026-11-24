@@ -357,6 +357,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   logo={project.logo_config}
                   brollUrls={brollUrls}
                   box={exportStyles}
+                  sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined}
                   onPlayer={setPlayer}
                 />
                 {exportStyles.show_safe_zones && (
@@ -474,7 +475,10 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 layout={layout}
                 hasCrops={!!clip.edits?.regionCrops?.length}
                 onPick={(l) => {
-                  void updateEdits({ layout: l });
+                  // Crops belong to a specific layout; switching layouts must
+                  // not inherit boxes shaped for different regions.
+                  const changed = l !== (clip.edits?.layout ?? 'standard');
+                  void updateEdits(changed ? { layout: l, regionCrops: undefined, layoutRange: undefined, pipConfig: undefined } : { layout: l });
                   if (l && l !== 'standard' && l !== 'boxed') setEditingLayout(l as EditableLayout);
                 }}
                 onAdjust={() => { if (layout !== 'standard' && layout !== 'boxed') setEditingLayout(layout as EditableLayout); }}
@@ -538,7 +542,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 // ─── Memoized preview (never re-renders on playhead ticks) ───────────
 
 const EditPreview = memo(function EditPreview({
-  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, onPlayer,
+  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, sourceAspect, onPlayer,
 }: {
   clip: ClipData;
   videoUrl: string;
@@ -550,6 +554,7 @@ const EditPreview = memo(function EditPreview({
   logo?: { x: number; y: number; size: number; opacity: number } | null;
   brollUrls: Record<string, string>;
   box: { box_radius?: number; box_width?: number; box_height?: number; box_y?: number };
+  sourceAspect?: number;
   onPlayer: (p: PlayerRef | null) => void;
 }) {
   const edits = clip.edits;
@@ -590,6 +595,7 @@ const EditPreview = memo(function EditPreview({
       logoOpacity={logo?.opacity}
       overridePip={layout === 'pip' && edits?.pipConfig ? edits.pipConfig : undefined}
       splitLayout={split}
+      sourceAspect={sourceAspect}
       regionCrops={edits?.regionCrops}
       splitRange={edits?.layoutRange ?? null}
       titleFontName={edits?.titleFont}
@@ -734,9 +740,6 @@ const LAYOUTS: Array<{ id: NonNullable<ClipEdits['layout']>; label: string; hint
   { id: 'split-2h', label: '2 speakers', hint: 'Stacked top / bottom', preview: <div className="flex h-full flex-col gap-0.5"><div className="flex-1 rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
   { id: 'pip', label: 'Screen + face', hint: 'Content on top, speaker below', preview: <div className="flex h-full flex-col gap-0.5"><div className="h-[60%] rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
   { id: 'gameplay', label: 'Gameplay', hint: 'Facecam top, game below', preview: <div className="flex h-full flex-col gap-0.5"><div className="h-[36%] rounded-sm bg-white/35" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
-  { id: 'split-2v', label: 'Side by side', hint: 'Left | right', preview: <div className="flex h-full gap-0.5"><div className="flex-1 rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
-  { id: 'split-3', label: '3 split', hint: 'Three columns', preview: <div className="flex h-full gap-0.5"><div className="flex-1 rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /><div className="flex-1 rounded-sm bg-white/30" /></div> },
-  { id: 'split-4', label: '4 grid', hint: 'Two by two', preview: <div className="grid h-full grid-cols-2 grid-rows-2 gap-0.5"><div className="rounded-sm bg-white/30" /><div className="rounded-sm bg-white/15" /><div className="rounded-sm bg-white/20" /><div className="rounded-sm bg-white/35" /></div> },
 ];
 
 function LayoutTool({
@@ -745,7 +748,7 @@ function LayoutTool({
   const adjustable = layout !== 'standard' && layout !== 'boxed';
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3">
         {LAYOUTS.map((l) => (
           <button
             key={l.id}

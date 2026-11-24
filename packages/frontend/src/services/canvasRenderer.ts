@@ -1,5 +1,13 @@
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
+import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '@viral-clipper/shared/rendering/frames';
+
+export function frameOptionsFrom(exp?: StyleConfig['export'] | null): FrameOptions {
+  return {
+    style: exp?.frame ?? 'none', name: exp?.frame_name, handle: exp?.frame_handle,
+    verified: exp?.frame_verified, bg: exp?.frame_bg,
+  };
+}
 /**
  * Canvas 2D export renderer — shares overlay drawing and crop geometry with preview.
  * Handles: TitleOverlay, SubtitleOverlay, LogoOverlay, PIP layout.
@@ -9,7 +17,7 @@ import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { AutoSplitCrop, AutoSplitFrame } from './autoSplitPolicy';
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
-import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
+import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
@@ -112,15 +120,28 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.fillRect(0, 0, width, height);
     drawSplitLayout(ctx, video, layoutType, width, height, faceCenter, job.regionCrops);
   } else if (layoutType === 'boxed') {
-    // Boxed: video sits in a centered rounded-corner inset on a black bg.
-    // Used by the "Boxed Video" podcast template (title above, captions below).
-    ctx.fillStyle = '#000';
+    // Boxed: video in a centered rounded inset. The frame decides what is
+    // around it — black, a color, a blurred copy, or a social-post card.
+    const frame = frameOptionsFrom(styleConfig.export);
+    ctx.fillStyle = frameBackground(frame);
     ctx.fillRect(0, 0, width, height);
-    drawBoxedLayout(ctx, video, width, height, faceCenter, styleConfig.export?.box_radius, {
+    if (frame.style === 'blur') {
+      ctx.save();
+      ctx.filter = `blur(${Math.round(width * 0.035)}px) brightness(0.55)`;
+      drawVideoFrame(ctx, video, width, height, faceCenter, 1.15);
+      ctx.restore();
+    }
+    const geom = {
       widthPct: styleConfig.export?.box_width,
       heightPct: styleConfig.export?.box_height,
       yPct: styleConfig.export?.box_y,
-    });
+    };
+    drawBoxedLayout(ctx, video, width, height, faceCenter, styleConfig.export?.box_radius, geom);
+    if (isPostFrame(frame.style)) {
+      const box = getBoxRect(width, height, { ...geom, radius: styleConfig.export?.box_radius });
+      drawPostMediaBorder(ctx, frame, box, width);
+      drawPostFrame(ctx, frame, clip.title, box, width, height, logoImg ?? null);
+    }
   } else {
     // Standard full-frame video
     ctx.save();
@@ -131,7 +152,9 @@ export function renderFrame(job: FrameRenderJob): void {
   }
 
   // ─── Logo overlay ───────────────────────────────────────────────────────────
-  if (logoImg && logoConfig) {
+  // On post cards the logo is the avatar, not a separate overlay.
+  const logoIsAvatar = layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame);
+  if (logoImg && logoConfig && !logoIsAvatar) {
     drawLogoOverlay(ctx, logoImg, {
       x: logoConfig.x ?? 50,
       y: logoConfig.y ?? 85,
@@ -367,19 +390,20 @@ function drawSplitLayout(
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>,
 ): void {
   const regions = getSplitRegions(layout, faceCenter);
+  const { w: vw, h: vh } = sourceSize(video);
   for (let i = 0; i < regions.length; i++) {
     const region = regions[i];
     // User-edited crop (from Layout Editor modal) wins over the auto default.
-    const srcOverride = regionCrops?.[i];
-    const src = srcOverride ?? region.src;
+    // Either way it is fitted to the region's aspect so nothing is stretched.
+    const out = getRegionRect(region.out, width, height);
+    const src = coverCrop(regionCrops?.[i] ?? region.src, vw / vh, out.w / out.h);
     const cropBox = {
       x: src.x * 100,
       y: src.y * 100,
       width: src.w * 100,
       height: src.h * 100,
     };
-    const { x: dx, y: dy, w: dw, h: dh } = getRegionRect(region.out, width, height);
-    drawCroppedRegion(ctx, video, cropBox, dx, dy, dw, dh);
+    drawCroppedRegion(ctx, video, cropBox, out.x, out.y, out.w, out.h);
   }
 }
 

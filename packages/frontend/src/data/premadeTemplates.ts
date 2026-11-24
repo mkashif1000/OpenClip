@@ -19,7 +19,7 @@ export interface PodcastTemplate {
   name: string;
   blurb: string;
   /** Which gallery section the tile renders in (default: 'podcast'). */
-  category?: 'podcast' | 'creator';
+  category?: 'podcast' | 'creator' | 'social';
   /** "Hides" the title overlay (kept enabled to support the customizer's preview). */
   hideTitle?: boolean;
   /** Layout for clips that adopt this template. */
@@ -365,7 +365,102 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
       return s;
     },
   },
+  // ─── Social frames (video inside a designed frame) ───────────────────────
+  ...socialFrame('social_post_light', 'Post Card', 'Your video inside a light social post — avatar, name, handle and the title as the post.', 'post-light', (s) => {
+    s.subtitle.preset = 'karaoke';
+    s.subtitle.font_name = 'Inter';
+    s.subtitle.font_size = 40;
+    s.subtitle.primary_color = '#FFFFFF';
+    s.subtitle.highlight_color = '#FFD43B';
+    s.subtitle.margin_v = 380;
+  }),
+  ...socialFrame('social_post_dark', 'Post Card Dark', 'The same post card on black — reads like a viral post in dark mode.', 'post-dark', (s) => {
+    s.subtitle.preset = 'box';
+    s.subtitle.font_name = 'Inter';
+    s.subtitle.font_size = 40;
+    s.subtitle.highlight_color = '#1D9BF0';
+    s.subtitle.margin_v = 380;
+  }),
+  ...socialFrame('social_blur', 'Blurred Background', 'Full video framed over a blurred copy of itself. Nothing gets cropped.', 'blur', (s) => {
+    s.subtitle.preset = 'pop';
+    s.subtitle.font_name = 'Montserrat';
+    s.subtitle.font_size = 46;
+    s.subtitle.highlight_color = '#86FF4D';
+    s.subtitle.margin_v = 250;
+    s.title.enabled = true;
+    s.title.font_name = 'Montserrat';
+    s.title.font_color = '#FFFFFF';
+    s.title.bg_opacity = 0;
+    s.title.font_size = 44;
+    s.title.position = 'top';
+    s.title.position_y = 14;
+    s.title.max_width = 86;
+    s.title.highlight_color = '#86FF4D';
+    s.export.box_width = 100;
+    s.export.box_height = 34;
+    s.export.box_y = 33;
+    s.export.box_radius = 0;
+  }),
+  ...socialFrame('social_color', 'Color Frame', 'Clean video card on a bold color with a big title on top.', 'color', (s) => {
+    s.subtitle.preset = 'karaoke';
+    s.subtitle.font_name = 'Archivo Black';
+    s.subtitle.font_size = 44;
+    s.subtitle.highlight_color = '#FFD43B';
+    s.subtitle.margin_v = 240;
+    s.title.enabled = true;
+    s.title.font_name = 'Archivo Black';
+    s.title.font_color = '#FFFFFF';
+    s.title.bg_opacity = 0;
+    s.title.font_size = 48;
+    s.title.position = 'top';
+    s.title.position_y = 12;
+    s.title.max_width = 88;
+    s.title.highlight_color = '#FFD43B';
+    s.export.frame_bg = '#5B3DF5';
+    s.export.box_width = 88;
+    s.export.box_height = 44;
+    s.export.box_y = 30;
+    s.export.box_radius = 36;
+  }),
 ];
+
+/** Helper: a template whose boxed video sits inside a frame. */
+function socialFrame(
+  id: string, name: string, blurb: string,
+  frame: NonNullable<StyleConfig['export']['frame']>, tune: (s: StyleConfig) => void,
+): PodcastTemplate[] {
+  const post = frame === 'post-light' || frame === 'post-dark';
+  const styles = () => {
+    const s = baseStyles();
+    s.export.frame = frame;
+    s.export.frame_name = 'Your Name';
+    s.export.frame_handle = 'yourhandle';
+    s.export.frame_verified = true;
+    s.subtitle.bold = true;
+    s.subtitle.outline_color = '#000000';
+    s.subtitle.outline_width = 4;
+    s.subtitle.max_width = 86;
+    if (post) {
+      // The post text IS the title, so the regular title overlay is off.
+      s.title.enabled = false;
+      s.title.bg_opacity = 0;
+      s.export.box_width = 88;
+      s.export.box_height = 50;
+      s.export.box_y = 38;
+      s.export.box_radius = 28;
+    }
+    tune(s);
+    return s;
+  };
+  return [{
+    id, name, blurb,
+    category: 'social',
+    hideTitle: post,
+    layout: 'boxed',
+    captionPreset: (styles().subtitle.preset ?? 'karaoke') as CaptionPreset,
+    styles,
+  }];
+}
 
 /** Helper: a caption-only creator preset (standard layout, hidden title). */
 function creatorStyle(
@@ -422,6 +517,7 @@ export function getPodcastStyleConfig(id: string): StyleConfig | undefined {
       box_width: ov.box.width,
       box_height: ov.box.height,
       box_y: ov.box.y,
+      ...(ov.frame ?? {}),
     };
   }
   return s;

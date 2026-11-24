@@ -2,6 +2,7 @@ import { getPodcastStyleConfig, getPodcastTemplate } from '@/data/premadeTemplat
 import { loadTemplateOverride } from '@/lib/templateOverrides';
 import { autoTitleColors } from '@/lib/titleColors';
 import type { ClipData, ClipEdits, StyleConfig, Template } from '@/types';
+import { pickLookExport } from '@/types';
 
 export interface TemplateChoice {
   id: string;
@@ -35,13 +36,7 @@ export function mergeTemplateStyle(choice: TemplateChoice, current: StyleConfig)
   return {
     subtitle: { ...choice.styles.subtitle },
     title: { ...choice.styles.title },
-    export: {
-      ...current.export,
-      box_width: choice.styles.export.box_width,
-      box_height: choice.styles.export.box_height,
-      box_y: choice.styles.export.box_y,
-      box_radius: choice.styles.export.box_radius,
-    },
+    export: { ...current.export, ...pickLookExport(choice.styles.export) },
   };
 }
 

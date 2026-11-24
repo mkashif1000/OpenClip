@@ -24,6 +24,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, RotateCcw, Check, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -31,6 +32,22 @@ export type EditableLayout = 'pip' | 'gameplay' | 'split-2v' | 'split-2h' | 'spl
 
 export type Rect01 = { x: number; y: number; w: number; h: number };
 type RegionDef = { label: string; out: Rect01 };
+
+/**
+ * Where each region's default box sits on the SOURCE (its center, 0..1).
+ * Two speakers → left and right halves; grids → matching cells; screen +
+ * face → full screen on top and the speaker near the center.
+ */
+function defaultCenters(layout: EditableLayout): Array<{ x: number; y: number }> {
+  switch (layout) {
+    case 'pip': return [{ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.45 }];
+    case 'gameplay': return [{ x: 0.85, y: 0.2 }, { x: 0.5, y: 0.5 }];
+    case 'split-2v':
+    case 'split-2h': return [{ x: 0.25, y: 0.45 }, { x: 0.75, y: 0.45 }];
+    case 'split-3': return [{ x: 1 / 6, y: 0.45 }, { x: 0.5, y: 0.45 }, { x: 5 / 6, y: 0.45 }];
+    case 'split-4': return [{ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.25 }, { x: 0.25, y: 0.75 }, { x: 0.75, y: 0.75 }];
+  }
+}
 
 /** Output regions per layout, in normalized output coords [0,1]. */
 function getRegionDefs(layout: EditableLayout): RegionDef[] {
@@ -77,25 +94,6 @@ function regionPxAspect(out: Rect01, outputAspect: number): number {
   return (out.w / out.h) * outputAspect;
 }
 
-/**
- * In source-normalized coords [0,1]²: pick a max-fit box whose PIXEL aspect
- * (w_n*sourceW) / (h_n*sourceH) equals targetPxAspect. Sets w_n/h_n so the
- * ratio holds, then centers it in source.
- */
-function defaultCropForAspect(sourceAspect: number, targetPxAspect: number): Rect01 {
-  // w_n / h_n = (targetPxAspect / sourceAspect)
-  const R = targetPxAspect / sourceAspect;
-  let w: number, h: number;
-  if (R >= 1) {
-    // crop is "wider than tall" relative to source → cap by width
-    w = Math.min(1, 1);
-    h = w / R;
-  } else {
-    h = Math.min(1, 1);
-    w = h * R;
-  }
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
-}
 
 interface Props {
   open: boolean;
@@ -125,11 +123,25 @@ export function LayoutEditorModal({
   const regions = getRegionDefs(layout);
   const targetPxAspects = regions.map((r) => regionPxAspect(r.out, outputAspect));
 
+  // Default box per region: shaped for its region, placed over the matching
+  // part of the source, and small enough not to cover its neighbours.
+  const centers = defaultCenters(layout);
+  const cellSize = layout === 'split-4' ? 0.5 : layout === 'split-3' ? 0.34
+    : layout === 'split-2h' || layout === 'split-2v' ? 0.5 : 1;
+  const defaultCrop = (i: number): Rect01 => {
+    const R = targetPxAspects[i] / sourceAspect; // normalized w / h
+    const maxW = cellSize, maxH = layout === 'split-4' ? 0.5 : 1;
+    let h = maxH, w = h * R;
+    if (w > maxW) { w = maxW; h = w / R; }
+    const c = centers[i];
+    return { x: Math.max(0, Math.min(1 - w, c.x - w / 2)), y: Math.max(0, Math.min(1 - h, c.y - h / 2)), w, h };
+  };
+
   // Source-normalized w_n / h_n ratios for each region (locks aspect on resize).
   const ratiosWnHn = targetPxAspects.map((a) => a / sourceAspect);
 
   const [crops, setCrops] = useState<Rect01[]>(() => regions.map((_, i) =>
-    initialCrops?.[i] ?? defaultCropForAspect(sourceAspect, targetPxAspects[i]),
+    initialCrops?.[i] ?? defaultCrop(i),
   ));
   const [selected, setSelected] = useState<number>(0);
 
@@ -137,7 +149,7 @@ export function LayoutEditorModal({
   useEffect(() => {
     if (!open) return;
     setCrops(regions.map((_, i) =>
-      initialCrops?.[i] ?? defaultCropForAspect(sourceAspect, targetPxAspects[i]),
+      initialCrops?.[i] ?? defaultCrop(i),
     ));
     setSelected(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -293,35 +305,35 @@ export function LayoutEditorModal({
   }, [drag, ratiosWnHn]);
 
   const reset = () => {
-    setCrops(regions.map((_, i) => defaultCropForAspect(sourceAspect, targetPxAspects[i])));
+    setCrops(regions.map((_, i) => defaultCrop(i)));
   };
 
   if (!open) return null;
 
-  return (
+  // Portal to <body> so the app header can never cover the dialog.
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center animate-fade-in"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto py-4 animate-fade-in sm:items-center"
       style={{ background: 'rgba(8, 8, 10, 0.85)', backdropFilter: 'blur(14px)' }}
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-4xl mx-4 rounded-2xl glass-strong border border-white/15 shadow-pop animate-rise overflow-hidden"
+        className="relative my-auto w-full max-w-4xl mx-3 rounded-2xl glass-strong border border-white/15 shadow-pop overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-white/8">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-text">
-              Customize {layout === 'pip' ? 'PIP'
-                : layout === 'gameplay' ? 'Gameplay'
-                : layout === 'split-2v' ? 'Split 2'
-                : layout === 'split-2h' ? 'Two-Speaker Split'
-                : layout === 'split-3' ? 'Split 3'
-                : 'Split 4'} Layout
+              Frame the {layout === 'pip' ? 'screen + face'
+                : layout === 'gameplay' ? 'gameplay'
+                : layout === 'split-2v' ? 'side-by-side'
+                : layout === 'split-2h' ? 'two-speaker'
+                : layout === 'split-3' ? '3-way split'
+                : '4-way grid'} layout
             </h3>
             <p className="text-[11px] text-text-muted">
-              Drag boxes on the source to set what each region of the output shows.
-              Box shapes are locked to match the export aspect.
+              Drag each box over what that part of the video should show. Drag a corner to zoom.
             </p>
           </div>
           <button
@@ -519,6 +531,7 @@ export function LayoutEditorModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -3,9 +3,9 @@ import { decodeClipFrames } from './mp4Decoder';
 import { analyzeScreenShareFrame, isScreenShareContinuous, type ScreenShareFrameAnalysis } from './screenSharePolicy';
 import { detectScreenShareFaces } from './screenShareDetector';
 import {
-  AUTO_SPLIT_POLICY, buildAutoSplitCrops, getAutoSplitRunWindow, isAutoSplitHardCut,
+  AUTO_SPLIT_POLICY, buildAutoSplitCrops, isAutoSplitHardCut,
   isAutoSplitPairContinuous, isAutoSplitSourceContinuous, isAutoSplitSourceFrameFresh,
-  selectAutoSplitFaces,
+  selectAutoSplitFaces, lerpAutoSplitCrop, smoothAutoSplitCrops,
   type AutoSplitCrop, type AutoSplitFacePair, type AutoSplitFrame,
 } from './autoSplitPolicy';
 
@@ -32,10 +32,29 @@ interface FrameAnalysis {
   signature: Uint8ClampedArray;
 }
 
+/** What one output index saw. Decisions are made afterwards, per shot. */
+interface FrameRecord {
+  timestampUs: number;
+  /** Starts a new shot: scene cut, edit jump, stale frame or size change. */
+  shotStart: boolean;
+  /** False when the decoder had no fresh frame for this index. */
+  usable: boolean;
+  analysis: FrameAnalysis | null;
+}
+
 /**
- * Independent, unsmoothed export pre-pass. Every output index is verified at
- * its exact edited source time using the same sample-selection decoder as the
- * renderer. Decode/detection failures invalidate the whole pass; never seek.
+ * Frame-accurate export pre-pass, in two phases:
+ *
+ * 1. Every output index is decoded at its exact edited source time (same
+ *    sample selection as the renderer) and analysed independently.
+ * 2. The timeline is cut into shots (scene cuts, edit jumps). Inside a shot,
+ *    verified detections form runs; short dropouts (a blink, a head turn,
+ *    a missed detection) are bridged when the faces before and after are
+ *    clearly the same people. Runs switch EXACTLY on the cut frame — no guard
+ *    frames there — and keep a small guard only where a split starts or ends
+ *    mid-shot. Crops are smoothed across the run so they never jitter.
+ *
+ * Decode/detection failures invalidate the whole pass; never seek.
  */
 export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Promise<(AutoSplitFrame | null)[]> {
   const { file, frameSrcTimes, fps, outputWidth, outputHeight, signal, onProgress,
@@ -45,37 +64,26 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
   if ((!autoSplitFaces && !autoSplitScreenShare) || frames.length === 0 || !Number.isFinite(fps) || fps <= 0
     || !Number.isFinite(outputWidth) || !Number.isFinite(outputHeight)
     || outputWidth <= 0 || outputWidth >= outputHeight) return frames;
-  // The decoder requires a monotonic time map. Do not guess at reordered or
-  // malformed timelines and accidentally associate decisions with other frames.
   for (let i = 0; i < frameSrcTimes.length; i++) {
     if (!Number.isFinite(frameSrcTimes[i]) || frameSrcTimes[i] < 0
       || (i > 0 && frameSrcTimes[i] < frameSrcTimes[i - 1])) return frames;
   }
 
-  let runStart = -1, runFirstTimestamp = 0, runLastTimestamp = 0;
-  const finishRun = (end: number) => {
-    if (runStart < 0) return;
-    const window = getAutoSplitRunWindow(runStart, end, fps, runLastTimestamp - runFirstTimestamp);
-    frames.fill(null, runStart, window?.start ?? end);
-    if (window) frames.fill(null, window.end, end);
-    runStart = -1;
-  };
+  const records: FrameRecord[] = new Array(frameSrcTimes.length);
 
   try {
     const detector = await getFaceDetector();
     signal.throwIfAborted();
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: autoSplitScreenShare });
-    const screenShareCanvas = autoSplitScreenShare ? document.createElement('canvas') : null;
+    // Zoomed quadrant passes (small faces in wide shots / webcam insets).
+    const zoomCanvas = document.createElement('canvas');
     const signatureCanvas = document.createElement('canvas');
     signatureCanvas.width = AUTO_SPLIT_POLICY.signatureWidth;
     signatureCanvas.height = AUTO_SPLIT_POLICY.signatureHeight;
     const signatureContext = signatureCanvas.getContext('2d', { willReadFrequently: true });
     if (!context || !signatureContext) return frames;
 
-    // Cache only the same borrowed object on consecutive output indices. A
-    // timestamp alone does not prove identical pixels (e.g. duplicate PTS).
-    // WeakRef never retains the decoder-owned frame or its pixel resource.
     let cached: FrameAnalysis | null = null;
     let cachedSource: WeakRef<VideoFrame> | null = null;
     let previous: { requestedSec: number; analysis: FrameAnalysis } | null = null;
@@ -87,12 +95,16 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
       if (canvas.height !== height) canvas.height = height;
       context.drawImage(frame, 0, 0, width, height);
       const detections = detector.detect(canvas).detections;
-      // The original full-frame detector alone decides two-face eligibility.
-      // Screen-share may rescue small faces using four zoomed corner passes on
-      // a separate canvas, without changing full-frame detections or pixels.
-      const detectedFaces = autoSplitFaces ? selectAutoSplitFaces(detections, width, height) : null;
+      let zoomed: ReturnType<typeof detectScreenShareFaces> | null = null;
+      const zoomedDetections = () => (zoomed ??= detectScreenShareFaces(detector, canvas, width, height, zoomCanvas, detections));
+      let detectedFaces = autoSplitFaces ? selectAutoSplitFaces(detections, width, height) : null;
+      // Wide two-shots often have faces too small for the full-frame pass;
+      // retry with the zoomed passes before giving up on this frame.
+      if (autoSplitFaces && !detectedFaces && detections.length < 2) {
+        detectedFaces = selectAutoSplitFaces(zoomedDetections(), width, height);
+      }
       const screenShare = autoSplitScreenShare ? analyzeScreenShareFrame({
-        detections: detectScreenShareFaces(detector, canvas, width, height, screenShareCanvas!, detections),
+        detections: zoomedDetections(),
         pixels: context.getImageData(0, 0, width, height).data, width, height,
         sourceWidth: frame.displayWidth, sourceHeight: frame.displayHeight, outputWidth, outputHeight,
       }) : null;
@@ -122,8 +134,7 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
         }
         const requestedSec = frameSrcTimes[index];
         if (!isAutoSplitSourceFrameFresh(requestedSec, frame.timestamp)) {
-          // Covers decoder tail-padding and unexpectedly stale source frames.
-          finishRun(index);
+          records[index] = { timestampUs: frame.timestamp, shotStart: true, usable: false, analysis: null };
           previous = null;
           cached = null;
           cachedSource = null;
@@ -137,31 +148,10 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
         const analysis = sourceContinuous && cachedSource?.deref() === frame && cached?.timestampUs === frame.timestamp
           && cached.width === frame.displayWidth && cached.height === frame.displayHeight
           ? cached : analyze(frame);
-        if (previous && (!sourceContinuous
+        const shotStart = !previous || !sourceContinuous
           || previous.analysis.width !== analysis.width || previous.analysis.height !== analysis.height
-          || previous.analysis.kind !== analysis.kind
-          || isAutoSplitHardCut(previous.analysis.signature, analysis.signature)
-          || (previous.analysis.faces && analysis.faces
-            && !isAutoSplitPairContinuous(previous.analysis.faces, analysis.faces))
-          || (previous.analysis.screenShare && analysis.screenShare
-            && !isScreenShareContinuous(previous.analysis.screenShare, analysis.screenShare)))) {
-          finishRun(index);
-        }
-        if (analysis.kind && analysis.crops) {
-          if (runStart < 0) {
-            runStart = index;
-            runFirstTimestamp = frame.timestamp;
-          }
-          // Use the actual borrowed VideoFrame timestamp, not the requested
-          // grid time. The renderer must independently match this timestamp.
-          frames[index] = analysis.screenShare
-            ? { sourceTimestampUs: frame.timestamp, crops: analysis.crops, kind: 'screen-share',
-              splitRatio: analysis.screenShare.splitRatio, webcam: analysis.screenShare.webcam }
-            : { sourceTimestampUs: frame.timestamp, crops: analysis.crops };
-          runLastTimestamp = frame.timestamp;
-        } else {
-          finishRun(index);
-        }
+          || isAutoSplitHardCut(previous.analysis.signature, analysis.signature);
+        records[index] = { timestampUs: frame.timestamp, shotStart, usable: true, analysis };
         cached = analysis;
         cachedSource = typeof WeakRef === 'function' ? new WeakRef(frame) : null;
         previous = { requestedSec, analysis };
@@ -171,7 +161,7 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
     });
     signal.throwIfAborted();
     if (processed !== frames.length || decoded !== frames.length) throw new Error('Incomplete auto split analysis');
-    finishRun(frames.length);
+    decideRuns(records, frames, fps);
     return frames;
   } catch (error) {
     // Some decoder errors are wrapped, so the signal is authoritative even
@@ -180,5 +170,101 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
     if ((error as { name?: string } | null)?.name === 'AbortError') throw error;
     console.warn('Auto split analysis failed; using the regular layout:', error);
     return frames.fill(null);
+  }
+}
+
+const isHit = (r: FrameRecord | undefined) => !!r?.usable && !!r.analysis?.kind && !!r.analysis.crops;
+
+/** Same people / same inset between two verified frames of one shot. */
+function sameSubject(a: FrameAnalysis, b: FrameAnalysis): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.faces && b.faces) return isAutoSplitPairContinuous(a.faces, b.faces);
+  if (a.screenShare && b.screenShare) return isScreenShareContinuous(a.screenShare, b.screenShare);
+  return false;
+}
+
+function decideRuns(records: FrameRecord[], frames: (AutoSplitFrame | null)[], fps: number): void {
+  const maxGap = Math.max(1, Math.round(AUTO_SPLIT_POLICY.maxBridgeSeconds * fps));
+  const minRun = Math.max(3, Math.ceil(AUTO_SPLIT_POLICY.minRunSeconds * fps));
+  const guard = Math.max(1, Math.ceil(AUTO_SPLIT_POLICY.boundaryGuardSeconds * fps));
+  const radius = Math.max(1, Math.round(AUTO_SPLIT_POLICY.cropSmoothingSeconds * fps));
+
+  // Shots: [start, end) ranges of usable frames between hard boundaries.
+  let i = 0;
+  while (i < records.length) {
+    if (!records[i].usable) { i++; continue; }
+    const shotStart = i;
+    let shotEnd = i + 1;
+    while (shotEnd < records.length && records[shotEnd].usable && !records[shotEnd].shotStart) shotEnd++;
+    buildShot(records, frames, shotStart, shotEnd, { maxGap, minRun, guard, radius });
+    i = shotEnd;
+  }
+}
+
+function buildShot(
+  records: FrameRecord[], frames: (AutoSplitFrame | null)[], shotStart: number, shotEnd: number,
+  p: { maxGap: number; minRun: number; guard: number; radius: number },
+): void {
+  let k = shotStart;
+  while (k < shotEnd) {
+    if (!isHit(records[k])) { k++; continue; }
+    // Grow a run from this hit, bridging short gaps to the same subject.
+    const hits = [k];
+    let last = k;
+    let j = k + 1;
+    while (j < shotEnd) {
+      if (isHit(records[j])) {
+        if (!sameSubject(records[last].analysis!, records[j].analysis!)) break;
+        if (j - last - 1 > p.maxGap) break;
+        hits.push(j);
+        last = j;
+      } else if (j - last > p.maxGap) {
+        break;
+      }
+      j++;
+    }
+    let runStart = hits[0];
+    let runEnd = last + 1; // exclusive
+    // Guard frames only where the split starts/ends mid-shot. At a real cut
+    // the split must switch on that exact frame.
+    if (runStart !== shotStart) runStart += p.guard;
+    if (runEnd !== shotEnd) runEnd -= p.guard;
+    if (runEnd - runStart >= p.minRun) fillRun(records, frames, hits, runStart, runEnd, p.radius);
+    k = last + 1;
+  }
+}
+
+function fillRun(
+  records: FrameRecord[], frames: (AutoSplitFrame | null)[], hits: number[],
+  runStart: number, runEnd: number, radius: number,
+): void {
+  // Per-index crops: verified frames use their own; bridged frames are
+  // interpolated between the verified neighbours.
+  const pane0: AutoSplitCrop[] = [], pane1: AutoSplitCrop[] = [];
+  const owner: FrameAnalysis[] = [];
+  let h = 0;
+  for (let idx = hits[0]; idx <= hits[hits.length - 1]; idx++) {
+    while (h < hits.length - 1 && hits[h + 1] <= idx) h++;
+    const a = records[hits[h]].analysis!;
+    const nextIdx = hits[Math.min(h + 1, hits.length - 1)];
+    const b = records[nextIdx].analysis!;
+    const t = nextIdx === hits[h] ? 0 : (idx - hits[h]) / (nextIdx - hits[h]);
+    pane0.push(lerpAutoSplitCrop(a.crops![0], b.crops![0], t));
+    pane1.push(lerpAutoSplitCrop(a.crops![1], b.crops![1], t));
+    owner.push(a);
+  }
+  const faces = owner[0].kind === 'faces';
+  const s0 = faces ? smoothAutoSplitCrops(pane0, radius) : pane0;
+  const s1 = faces ? smoothAutoSplitCrops(pane1, radius) : pane1;
+  for (let idx = runStart; idx < runEnd; idx++) {
+    const off = idx - hits[0];
+    const record = records[idx];
+    if (!record.usable || off < 0 || off >= s0.length) continue;
+    const a = owner[off];
+    // The renderer matches this against the actual decoded frame timestamp.
+    frames[idx] = a.screenShare
+      ? { sourceTimestampUs: record.timestampUs, crops: [s0[off], s1[off]], kind: 'screen-share',
+        splitRatio: a.screenShare.splitRatio, webcam: a.screenShare.webcam }
+      : { sourceTimestampUs: record.timestampUs, crops: [s0[off], s1[off]] };
   }
 }

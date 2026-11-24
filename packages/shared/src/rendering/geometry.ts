@@ -42,6 +42,24 @@ export function cropVideoStyle(crop: Rect01) {
   };
 }
 
+/**
+ * Shrink a normalized source crop around its center until its PIXEL aspect
+ * matches the region it fills ("cover"). Split regions draw the crop
+ * stretched into the region, so without this a default or stale crop
+ * squashes faces. sourceAspect = sourceWidth / sourceHeight.
+ */
+export function coverCrop(src: Rect01, sourceAspect: number, regionAspect: number): Rect01 {
+  if (!(sourceAspect > 0) || !(regionAspect > 0) || !(src.w > 0) || !(src.h > 0)) return src;
+  const srcAspect = (src.w * sourceAspect) / src.h;
+  if (Math.abs(srcAspect / regionAspect - 1) < 0.01) return src;
+  if (srcAspect > regionAspect) {
+    const w = (regionAspect * src.h) / sourceAspect;
+    return { x: src.x + (src.w - w) / 2, y: src.y, w, h: src.h };
+  }
+  const h = (src.w * sourceAspect) / regionAspect;
+  return { x: src.x, y: src.y + (src.h - h) / 2, w: src.w, h };
+}
+
 /** Layouts that compose multiple crops of the same source into one output. */
 export const SPLIT_LAYOUTS = new Set<LayoutType>(['gameplay', 'split-2v', 'split-2h', 'split-3', 'split-4']);
 

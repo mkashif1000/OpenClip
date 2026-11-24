@@ -2,7 +2,10 @@ import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleSty
 import { AbsoluteFill, Audio, Sequence, OffthreadVideo, useVideoConfig } from 'remotion';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
+import { useEffect, useState } from 'react';
 import { getBoxRect } from '../rendering/geometry';
+import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
+import { CanvasOverlay } from './CanvasOverlay';
 
 /** Single B-roll insert overlaid on the source. */
 export interface BrollInsert {
@@ -51,6 +54,8 @@ export interface ClipCompositionProps {
   boxWidthPct?: number;
   boxHeightPct?: number;
   boxYPct?: number;
+  /** Decoration around the boxed video (post card, blur, color). */
+  frame?: FrameOptions;
 
   /** Max caption width as % of frame width. */
   subtitleMaxWidthPct?: number;
@@ -86,17 +91,45 @@ export function ClipComposition(props: ClipCompositionProps) {
   const { width, height } = useVideoConfig();
   const box = getBoxRect(width, height, { widthPct: props.boxWidthPct, heightPct: props.boxHeightPct,
     yPct: props.boxYPct, radius: props.boxRadiusPx });
-  return <AbsoluteFill style={{ backgroundColor: 'black' }}>
+  const frame = props.boxed ? props.frame : undefined;
+  const post = !!frame && isPostFrame(frame.style);
+  const avatar = useImage(post ? props.logoSrc : undefined);
+  return <AbsoluteFill style={{ backgroundColor: frameBackground(frame) }}>
+    {props.boxed && frame?.style === 'blur' && <AbsoluteFill style={{ overflow: 'hidden' }}>
+      <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',
+        filter: `blur(${Math.round(width * 0.035)}px) brightness(0.55)` }}>
+        <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} muted />
+      </div>
+    </AbsoluteFill>}
     {props.boxed ? <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w,
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
       <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
     </div> : <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />}
+    {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
+      drawPostMediaBorder(ctx, frame!, box, w);
+      drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
+    }} />}
     {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
     {brolls?.map((b, i) => <Sequence key={i} from={b.startFrame} durationInFrames={b.durationInFrames} layout="none">
       <AbsoluteFill style={{ backgroundColor: 'black' }}>
         <OffthreadVideo src={b.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
       </AbsoluteFill>
     </Sequence>)}
-    <CompositionOverlays {...props} />
+    <CompositionOverlays {...props} logoSrc={post ? undefined : props.logoSrc} />
   </AbsoluteFill>;
+}
+
+/** Decoded image for canvas drawing (post-card avatar). */
+function useImage(src?: string): HTMLImageElement | null {
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!src) { setImg(null); return; }
+    let cancelled = false;
+    const el = new Image();
+    el.onload = () => { if (!cancelled) setImg(el); };
+    el.onerror = () => { if (!cancelled) setImg(null); };
+    el.src = src;
+    return () => { cancelled = true; };
+  }, [src]);
+  return img;
 }
