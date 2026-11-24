@@ -186,3 +186,17 @@
 @media (prefers-reduced-motion: reduce) {
   .quick-workspace *, .quick-workspace *::before, .quick-workspace *::after { animation: none !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Edit step: the editor needs the room, so the step heading collapses. */
+.quick-step-heading--compact { margin-bottom: 0.75rem; }
+.quick-step-heading--compact > div:last-child,
+.quick-step-heading--compact p.mt-3,
+.quick-step-heading--compact .quick-icon { display: none; }
+.quick-step-heading--compact h1 { font-size: 1.25rem; }
+[data-quick-step='edit'] main { max-width: 1480px; }
+[data-quick-step='edit'] .quick-progress { margin-bottom: 0.75rem; }
+
+/* The editor renders its own scroll areas inside the frame on desktop. */
+@media (min-width: 1024px) {
+  .quick-edit-frame .edit-tab { height: 100%; }
+}

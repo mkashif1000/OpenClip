@@ -31,6 +31,16 @@ export interface ClipBroll {
   label?: string;
 }
 
+/** A B-roll suggestion from the AI clip finder: what to show, and when. */
+export interface BrollCue {
+  /** Absolute source seconds the visual should appear at. */
+  at: number;
+  /** 1–4 word concrete stock-footage search query. */
+  query: string;
+  /** Optional suggested length in seconds. */
+  duration?: number;
+}
+
 /** Per-clip user edits made in the Edit tab. Stored on the clip itself. */
 export interface ClipEdits {
   /**
@@ -94,6 +104,10 @@ export interface ClipData {
   notes?: string;
   /** Per-clip user edits from the Edit tab (transcript cuts, title, B-roll). */
   edits?: ClipEdits;
+  /** B-roll search cues suggested by the AI clip finder (used by auto B-roll). */
+  brollCues?: BrollCue[];
+  /** One-line reason the AI picked this clip. */
+  reason?: string;
 }
 
 /** Caption look presets — implemented identically in the Remotion preview and the canvas export renderer. */
@@ -180,8 +194,14 @@ export interface ExportSettings {
   clean_audio?: boolean;
   /** Preview-only social UI safe-zone overlay. */
   show_safe_zones?: boolean;
-  /** Cut silences and filler words at render time (requires Whisper word timestamps). */
+  /** Cut silences and filler words at render time. */
   remove_silences?: boolean;
+  /** Pause tightening strength for the silence remover. */
+  silence_level?: 'natural' | 'tight';
+  /** Also remove verbal tics like "you know" / "I mean". */
+  remove_filler_phrases?: boolean;
+  /** Add a soft whoosh at B-roll cuts. */
+  broll_sfx?: boolean;
   /** Keep the speaker centered via on-device face tracking. */
   face_tracking?: boolean;
   face_tracking_mode?: 'smart' | 'largest';
@@ -191,7 +211,7 @@ export interface ExportSettings {
   auto_split_screen_share?: boolean;
   /** Center enabled captions at the seam only while either automatic split mode is active. */
   auto_split_center_captions?: boolean;
-  /** Overlay relevant stock B-roll (requires a transcript + a Pexels/Pixabay key). */
+  /** Overlay relevant stock B-roll (requires a free Pexels/Pixabay key). */
   broll?: boolean;
   /** Corner radius (output px) of the inset video in the 'boxed' layout. */
   box_radius?: number;

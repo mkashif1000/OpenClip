@@ -13,6 +13,41 @@ function toSeconds(v: unknown): number {
   return isNaN(n) ? NaN : n;
 }
 
+/**
+ * Parse AI-suggested B-roll cues. Accepts
+ *   [{ "at": "MM:SS", "query": "city skyline" }, …]
+ * plus aliases (time/start/timestamp, search/keywords/term) and bare strings
+ * (spread evenly through the clip). Times may be absolute ("12:34") or, if
+ * they fall before the clip, relative offsets from the clip start.
+ */
+function parseBrollCues(raw: unknown, clipStart: number, clipEnd: number) {
+  const out: Array<{ at: number; query: string; duration?: number }> = [];
+  if (!Array.isArray(raw)) return out;
+  const clipDur = clipEnd - clipStart;
+  raw.forEach((cue, i) => {
+    let query = '';
+    let at = NaN;
+    let duration: number | undefined;
+    if (typeof cue === 'string') {
+      query = cue;
+    } else if (cue && typeof cue === 'object') {
+      const c = cue as Record<string, unknown>;
+      const q = firstDefined(c.query, c.search, c.keywords, c.term, c.terms, c.visual, c.description);
+      query = Array.isArray(q) ? q.join(' ') : String(q ?? '');
+      at = toSeconds(firstDefined(c.at, c.time, c.start, c.timestamp, c.from));
+      const d = toSeconds(firstDefined(c.duration, c.length));
+      if (isFinite(d) && d > 0) duration = Math.min(8, Math.max(1.5, d));
+    }
+    query = query.replace(/["'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!query) return;
+    if (!isFinite(at)) at = clipStart + (clipDur * (i + 1)) / (raw.length + 1);
+    else if (at < clipStart - 1 && at <= clipDur) at = clipStart + at; // relative offset
+    if (at < clipStart || at >= clipEnd - 1) return;
+    out.push({ at, query, ...(duration ? { duration } : {}) });
+  });
+  return out.sort((a, b) => a.at - b.at);
+}
+
 function firstDefined<T>(...vals: T[]): T | undefined {
   for (const v of vals) if (v !== undefined && v !== null) return v;
   return undefined;
@@ -42,6 +77,8 @@ export function loadClipsFromJson(
   const clips: Array<{
     id: number; start: number; end: number; duration: number;
     score: number; title: string; preview: string; entries: SubtitleEntry[];
+    reason: string;
+    broll: Array<{ at: number; query: string; duration?: number }>;
   }> = [];
 
   let idx = 0;
@@ -70,8 +107,11 @@ export function loadClipsFromJson(
       duration,
       score,
       title: String(firstDefined(item.title, item.name, '') ?? ''),
-      preview: String(firstDefined(item.text, item.preview, item.description, '') ?? '').slice(0, 120),
+      preview: (String(firstDefined(item.text, item.preview, item.description, '') ?? '')
+        || window.map((e) => e.text).join(' ')).replace(/\s+/g, ' ').trim().slice(0, 120),
       entries: window,
+      reason: String(firstDefined(item.reason, item.why, '') ?? '').slice(0, 240),
+      broll: parseBrollCues(firstDefined(item.broll, item.b_roll, item.brolls, item.visuals), startSec, endSec),
     });
   }
 

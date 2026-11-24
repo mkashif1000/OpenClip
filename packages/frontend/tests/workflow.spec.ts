@@ -68,7 +68,7 @@ test('all chapters seek while paused; keyboard controls and workspace CTA work',
   await page.keyboard.press('Enter');
   await expect(first).toHaveAttribute('aria-current', 'step');
   await page.getByRole('button', { name: 'Try it with your video', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Start with your video.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drop in a long video.' })).toBeVisible();
 });
 
 test('pauses offscreen and when reduced-motion preference changes', async ({ page }) => {

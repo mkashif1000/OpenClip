@@ -1,5 +1,6 @@
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
+import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 import { Player, type PlayerRef } from '@remotion/player';
 import {
   ClipComposition, PIPComposition, HybridComposition, MultiSplitComposition,
@@ -128,7 +129,7 @@ export function RemotionPreview({
     entries: clip?.entries ?? [],
     clipStartSec: clip?.start_time ?? 0,
     // Title style
-    titleStyle: titleStyleFromConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
+    titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
     titleEnabled: title.enabled,
     titleFontSize: title.font_size ?? undefined,
     titleFontColor: title.font_color,
@@ -154,7 +155,7 @@ export function RemotionPreview({
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
     ...(splitLayout && splitRange ? { splitStartSec: splitRange.start, splitEndSec: splitRange.end } : {}),
     // Subtitle style
-    subtitleStyle: subtitleStyleFromConfig(subtitle, compWidth, compHeight),
+    subtitleStyle: subtitleStyleFromConfig(scaleSubtitleConfig(subtitle, compWidth, compHeight), compWidth, compHeight),
     subtitlePrimaryColor: subtitle.primary_color,
     subtitleHighlightColor: subtitle.highlight_color,
     subtitleOutlineColor: subtitle.outline_color,

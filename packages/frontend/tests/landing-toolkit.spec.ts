@@ -119,7 +119,7 @@ for (const name of ['See the tools', 'Make something worth watching']) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/#features');
     await page.getByRole('button', { name, exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Start with your video.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Drop in a long video.' })).toBeVisible();
   });
 }
 

@@ -21,7 +21,7 @@ import { ExportFormatPanel } from '@/components/styles/ExportFormatPanel';
 import { PIPEditor, DEFAULT_CONTENT_BOX, DEFAULT_SPEAKER_BOX, DEFAULT_SPLIT_RATIO } from '@/components/pip/PIPEditor';
 import { type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { useStyleStore } from '@/stores/styleStore';
-import { useClipStore } from '@/stores/clipStore';
+import { useClipStore, flushPendingClipWrites } from '@/stores/clipStore';
 import { useClipTemplateStore } from '@/stores/clipTemplateStore';
 import { dbGetTemplates, dbSaveTemplate, dbDeleteTemplate } from '@/services/db';
 import { autoTitleColors } from '@/lib/titleColors';
@@ -85,6 +85,7 @@ export function StyleTab() {
         regionCrops: tmpl.region_crops, layoutRange: tmpl.layout_range, pipConfig: tmpl.pip_config } });
       useClipTemplateStore.getState().setClipTemplate(c.clip_id, tmpl.template_id);
     }
+    void flushPendingClipWrites();
   };
 
   const handleDeleteTemplate = async (id: string) => {
@@ -213,6 +214,8 @@ export function StyleTab() {
       }
       return updateClip(c.clip_id, { edits: merged });
     }));
+    // Applying a template is a commit point — write it to disk now.
+    await flushPendingClipWrites();
 
     // Persist the applied look as this template's override so the renderer
     // (which resolves per-clip assignments) reproduces exactly what was applied.
@@ -239,9 +242,9 @@ export function StyleTab() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto p-6 lg:p-8 space-y-7">
+    <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 space-y-7">
       {/* ─── Hero ─────────────────────────────────────────────────────── */}
-      <div className="flex items-end justify-between gap-4 animate-rise">
+      <div className="flex flex-wrap items-end justify-between gap-4 animate-rise">
         <div className="min-w-0">
           <h2 className="text-2xl font-semibold text-text tracking-tight mb-1.5">Templates</h2>
           <p className="text-sm text-text-muted max-w-2xl">

@@ -40,8 +40,7 @@ for (const width of [320, 390, 768, 1440]) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
     await page.getByRole('button', { name: 'Advanced mode', exact: true }).click();
-    // Use the existing sidebar collapse control when working on small screens.
-    if (width < 900) await page.locator('button').filter({ has: page.locator('.lucide-chevron-left') }).click();
+    // Small screens start with the project drawer closed.
     await expect(page.getByRole('heading', { name: 'Set up your clips', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose video', exact: true })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Import workflow' }).locator('[aria-current="step"]')).toContainText('Video');

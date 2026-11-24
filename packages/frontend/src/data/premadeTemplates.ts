@@ -209,6 +209,162 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
     s.subtitle.highlight_color = '#FF3B30';
     s.subtitle.margin_v = 300;
   }),
+  ...creatorStyle('creator_one_word', 'One Word', 'One huge word at a time, dead center — maximum retention.', (s) => {
+    s.subtitle.preset = 'word';
+    s.subtitle.font_name = 'Anton';
+    s.subtitle.font_size = 86;
+    s.subtitle.highlight_color = '#FFFFFF';
+    s.subtitle.outline_width = 6;
+    s.subtitle.margin_v = 470;
+  }),
+  ...creatorStyle('creator_yellow_box', 'Yellow Box', 'Bold Montserrat with the spoken word on a yellow pill.', (s) => {
+    s.subtitle.preset = 'box';
+    s.subtitle.font_name = 'Montserrat';
+    s.subtitle.font_size = 50;
+    s.subtitle.highlight_color = '#FFD400';
+    s.subtitle.margin_v = 420;
+    s.subtitle.max_width = 80;
+  }),
+  ...creatorStyle('creator_cinematic', 'Cinematic', 'Tall Bebas Neue captions with a red accent word.', (s) => {
+    s.subtitle.preset = 'karaoke';
+    s.subtitle.font_name = 'Bebas Neue';
+    s.subtitle.font_size = 70;
+    s.subtitle.highlight_color = '#FF4D4D';
+    s.subtitle.outline_width = 3;
+    s.subtitle.margin_v = 380;
+  }),
+  ...creatorStyle('creator_comic', 'Comic Pop', 'Playful Bangers font that pops on every word — great for funny clips.', (s) => {
+    s.subtitle.preset = 'pop';
+    s.subtitle.font_name = 'Bangers';
+    s.subtitle.font_size = 64;
+    s.subtitle.highlight_color = '#FF9F1C';
+    s.subtitle.outline_width = 6;
+    s.subtitle.margin_v = 360;
+  }),
+  ...creatorStyle('creator_subtle', 'Subtle', 'Small clean white captions low in the frame — for educational content.', (s) => {
+    s.subtitle.preset = 'plain';
+    s.subtitle.font_name = 'Inter';
+    s.subtitle.font_size = 40;
+    s.subtitle.highlight_color = '#FFFFFF';
+    s.subtitle.outline_width = 3;
+    s.subtitle.margin_v = 200;
+    s.subtitle.max_width = 84;
+  }),
+  ...creatorStyle('creator_center_green', 'Center Stage', 'Captions in the middle of the frame with a green active word.', (s) => {
+    s.subtitle.preset = 'karaoke';
+    s.subtitle.font_name = 'Poppins';
+    s.subtitle.font_size = 56;
+    s.subtitle.highlight_color = '#2BFF88';
+    s.subtitle.outline_width = 5;
+    s.subtitle.margin_v = 480;
+    s.subtitle.max_width = 80;
+  }),
+  {
+    id: 'pod_white_header',
+    name: 'White Header',
+    blurb: 'Black-on-white title card at the top with bold yellow karaoke captions.',
+    layout: 'standard',
+    captionPreset: 'karaoke',
+    styles: () => {
+      const s = baseStyles();
+      s.subtitle.preset = 'karaoke';
+      s.subtitle.bold = true;
+      s.subtitle.font_name = 'Montserrat';
+      s.subtitle.font_size = 48;
+      s.subtitle.primary_color = '#FFFFFF';
+      s.subtitle.highlight_color = '#FFD400';
+      s.subtitle.outline_color = '#000000';
+      s.subtitle.outline_width = 4;
+      s.subtitle.margin_v = 300;
+      s.subtitle.max_width = 88;
+      s.title.font_name = 'Montserrat';
+      s.title.bold = true;
+      s.title.font_color = '#111111';
+      s.title.highlight_color = '#E11D48';
+      s.title.accent_color = '#2563EB';
+      s.title.bg_color = '#FFFFFF';
+      s.title.bg_opacity = 1;
+      s.title.position = 'top';
+      s.title.position_y = 12;
+      s.title.font_size = 38;
+      s.title.padding = 18;
+      s.title.border_radius = 14;
+      s.title.max_chars_per_line = 24;
+      s.title.max_width = 84;
+      return s;
+    },
+  },
+  {
+    id: 'pod_boxed_minimal',
+    name: 'Boxed Minimal',
+    blurb: 'Framed video, clean title on top and calm captions on a dark bar below.',
+    layout: 'boxed',
+    captionPreset: 'minimal',
+    styles: () => {
+      const s = baseStyles();
+      s.subtitle.preset = 'minimal';
+      s.subtitle.bold = false;
+      s.subtitle.font_name = 'Inter';
+      s.subtitle.font_size = 40;
+      s.subtitle.primary_color = '#FFFFFF';
+      s.subtitle.highlight_color = '#FFFFFF';
+      s.subtitle.margin_v = 330;
+      s.subtitle.max_width = 86;
+      s.title.font_name = 'Inter';
+      s.title.bold = true;
+      s.title.font_color = '#FFFFFF';
+      s.title.highlight_color = '#A3E635';
+      s.title.accent_color = '#38BDF8';
+      s.title.bg_color = '#000000';
+      s.title.bg_opacity = 0;
+      s.title.position = 'top';
+      s.title.position_y = 14;
+      s.title.font_size = 42;
+      s.title.padding = 10;
+      s.title.border_radius = 6;
+      s.title.max_chars_per_line = 22;
+      s.title.max_width = 86;
+      s.export.box_width = 92;
+      s.export.box_height = 42;
+      s.export.box_y = 27;
+      s.export.box_radius = 24;
+      return s;
+    },
+  },
+  {
+    id: 'pod_speaker_split_title',
+    name: 'Split + Title',
+    blurb: 'Two speakers stacked, a title bar across the seam, karaoke captions.',
+    layout: 'split-2h',
+    captionPreset: 'karaoke',
+    styles: () => {
+      const s = baseStyles();
+      s.subtitle.preset = 'karaoke';
+      s.subtitle.bold = true;
+      s.subtitle.font_name = 'Montserrat';
+      s.subtitle.font_size = 46;
+      s.subtitle.primary_color = '#FFFFFF';
+      s.subtitle.highlight_color = '#86FF4D';
+      s.subtitle.outline_color = '#000000';
+      s.subtitle.outline_width = 5;
+      s.subtitle.margin_v = 220;
+      s.subtitle.max_width = 88;
+      s.title.font_name = 'Inter';
+      s.title.font_color = '#FFFFFF';
+      s.title.highlight_color = '#86FF4D';
+      s.title.accent_color = '#FFD23F';
+      s.title.bg_color = '#000000';
+      s.title.bg_opacity = 0.85;
+      s.title.position = 'top';
+      s.title.position_y = 46;
+      s.title.font_size = 34;
+      s.title.padding = 14;
+      s.title.border_radius = 30;
+      s.title.max_chars_per_line = 28;
+      s.title.max_width = 80;
+      return s;
+    },
+  },
 ];
 
 /** Helper: a caption-only creator preset (standard layout, hidden title). */

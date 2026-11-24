@@ -57,7 +57,8 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const { styles, setExportSettings } = useStyleStore();
   const { pexelsKey, pixabayKey, openSettings } = useSettingsStore();
   const hasBrollKey = !!(pexelsKey || pixabayKey);
-  const brollReady = !!project?.whisper_words && hasBrollKey;
+  const hasTranscript = !!(project?.whisper_words || project?.srt_file);
+  const brollReady = hasBrollKey;
 
   const [templates, setTemplates] = useState<Template[]>([]);
   const [selectedClips, setSelectedClips] = useState<Set<string>>(new Set());
@@ -456,21 +457,19 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               </div>
               <OptionToggle
                 icon={<AudioLines className="w-3.5 h-3.5" />}
-                title="Remove silences"
-                subtitle={project?.whisper_words ? 'Trim filler words automatically' : 'Generate AI transcript in Import first'}
-                checked={!!styles.export.remove_silences && !!project?.whisper_words}
+                title="Remove silences & fillers"
+                subtitle={hasTranscript ? 'Cut dead air, “um/uh” and stutters' : 'Add a transcript first'}
+                checked={!!styles.export.remove_silences && hasTranscript}
                 onChange={(v) => setExportSettings({ remove_silences: v })}
-                disabled={isProcessing || !project?.whisper_words}
+                disabled={isProcessing || !hasTranscript}
               />
               <OptionToggle
                 icon={<Film className="w-3.5 h-3.5" />}
                 title="Add B-roll footage"
                 subtitle={
-                  !project?.whisper_words
-                    ? 'Generate AI transcript in Import first'
-                    : !hasBrollKey
-                      ? 'Add a free key in Settings'
-                      : 'AI-generated stock overlays'
+                  !hasBrollKey
+                    ? 'Add a free Pexels/Pixabay key in Settings'
+                    : 'Stock footage on AI-picked moments (clips without B-roll)'
                 }
                 checked={!!styles.export.broll && brollReady}
                 onChange={(v) => setExportSettings({ broll: v })}
@@ -487,14 +486,16 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                   )
                 }
               />
-              <OptionToggle
-                icon={<Captions className="w-3.5 h-3.5" />}
-                title="Generate Captions"
-                subtitle="Dynamic kinetic typography"
-                checked={true}
-                onChange={() => {}}
-                disabled
-              />
+              {styles.export.broll && brollReady && (
+                <OptionToggle
+                  icon={<AudioLines className="w-3.5 h-3.5" />}
+                  title="Whoosh on B-roll cuts"
+                  subtitle="Soft sound effect at each cutaway"
+                  checked={!!styles.export.broll_sfx}
+                  onChange={(v) => setExportSettings({ broll_sfx: v })}
+                  disabled={isProcessing}
+                />
+              )}
             </div>
           </section>
         )}

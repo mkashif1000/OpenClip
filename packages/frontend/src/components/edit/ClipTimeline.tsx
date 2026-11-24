@@ -337,6 +337,7 @@ export function ClipTimeline({
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     document.body.style.userSelect = 'none';
     document.body.style.cursor =
       drag.type === 'scrub' || drag.type === 'pan' ? 'grabbing'
@@ -345,6 +346,7 @@ export function ClipTimeline({
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
     };
@@ -392,7 +394,9 @@ export function ClipTimeline({
   const endHandleOff = stripLeft + stripWidth < 0 || stripLeft + stripWidth > 100;
 
   return (
-    <div ref={containerRef} className="rounded-2xl glass p-3 hairline-top">
+    // touch-action: pan-y keeps vertical page scrolling on phones while letting
+    // horizontal finger drags (trim, scrub, move B-roll) reach our handlers.
+    <div ref={containerRef} className="rounded-2xl glass p-3 hairline-top touch-pan-y select-none">
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-3">
           <span className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">
@@ -491,8 +495,8 @@ export function ClipTimeline({
                   setDrag({ type: 'broll-move', id: b.id, grabOffset: pxToSec(x) - b.startSec });
                 }}
               >
-                <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-l', id: b.id }); }} className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-l-md" />
-                <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-r', id: b.id }); }} className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-r-md" />
+                <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-l', id: b.id }); }} className="absolute left-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-l-md" />
+                <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-r', id: b.id }); }} className="absolute right-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-r-md" />
                 <div className="absolute inset-0 flex items-center px-2 gap-1 pointer-events-none">
                   <span className="text-[10px] text-text font-medium truncate">{b.label || 'B-roll'}</span>
                   <span className="text-[9px] text-text-muted font-mono ml-auto">{(b.endSec - b.startSec).toFixed(1)}s</span>
@@ -511,7 +515,7 @@ export function ClipTimeline({
           })}
           {!brolls.length && (
             <div className="absolute inset-0 flex items-center justify-center text-[10px] text-text-dim">
-              No B-roll · click "+ B-roll" to add
+              No B-roll yet · tap "+ B-roll"
             </div>
           )}
         </div>

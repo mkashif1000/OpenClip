@@ -1,11 +1,60 @@
 import { create } from 'zustand';
-import type { ClipData } from '@/types';
+import type { ClipData, ClipEdits } from '@/types';
 import { dbSaveClips, dbUpdateClip, dbDeleteClip, dbAddClip } from '@/services/db';
 import {
   detectClipsFromSrt, loadClipsFromJsonFile, loadClipsFromJsonData,
   createManualClip, extractEntriesForRange,
 } from '@/services/clipDetector';
 import { getCurrentProjectId, useProjectStore } from './projectStore';
+
+// ─── Coalesced persistence ────────────────────────────────────────────────
+// Each clip has at most one pending IndexedDB write. Rapid updates (typing a
+// title, dragging a B-roll chip) replace the pending snapshot instead of
+// queueing dozens of writes, which used to make the editor stutter.
+const PERSIST_DELAY_MS = 180;
+const pendingPersist = new Map<string, {
+  timer: ReturnType<typeof setTimeout>;
+  read: () => ClipData | undefined;
+  projectId: string;
+  waiters: Array<{ resolve: () => void; reject: (e: unknown) => void }>;
+}>();
+
+function schedulePersist(projectId: string, clipId: string, read: () => ClipData | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const prev = pendingPersist.get(clipId);
+    if (prev) clearTimeout(prev.timer);
+    const waiters = prev?.waiters ?? [];
+    waiters.push({ resolve, reject });
+    const timer = setTimeout(() => void flushClip(clipId), PERSIST_DELAY_MS);
+    pendingPersist.set(clipId, { timer, read, projectId, waiters });
+  });
+}
+
+async function flushClip(clipId: string): Promise<void> {
+  const entry = pendingPersist.get(clipId);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingPersist.delete(clipId);
+  const latest = entry.read();
+  try {
+    if (latest) await dbUpdateClip(entry.projectId, clipId, latest);
+    entry.waiters.forEach((w) => w.resolve());
+  } catch (err) {
+    entry.waiters.forEach((w) => w.reject(err));
+  }
+}
+
+/** Write every pending clip edit now (before rendering, switching projects…). */
+export async function flushPendingClipWrites(): Promise<void> {
+  await Promise.all([...pendingPersist.keys()].map((id) => flushClip(id)));
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { void flushPendingClipWrites(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushPendingClipWrites();
+  });
+}
 
 interface ClipState {
   clips: ClipData[];
@@ -19,6 +68,8 @@ interface ClipState {
   loadClipsFromParsed: (jsonData: unknown) => Promise<number>;
   addClip: (data: { title: string; start_time: number; end_time: number }) => Promise<void>;
   updateClip: (clipId: string, data: Partial<ClipData>) => Promise<void>;
+  /** Patch clip.edits against the latest state (undefined values delete keys). */
+  updateClipEdits: (clipId: string, patch: Partial<ClipEdits>) => Promise<void>;
   removeClip: (clipId: string) => Promise<void>;
   updateClipStatus: (clipId: string, status: ClipData['status'], outputFile?: string, outputBlob?: Blob) => void;
   refreshEntriesForClip: (clipId: string, srtFileId: string) => Promise<void>;
@@ -86,20 +137,45 @@ export const useClipStore = create<ClipState>((set, get) => ({
 
     // Recalculate duration if times changed
     const existing = get().clips.find((c) => c.clip_id === clipId);
+    if (!existing) return;
     const updates = { ...data };
-    if ((data.start_time !== undefined || data.end_time !== undefined) && existing) {
+    if (data.start_time !== undefined || data.end_time !== undefined) {
       const st = data.start_time ?? existing.start_time;
       const et = data.end_time ?? existing.end_time;
       updates.duration = et - st;
     }
 
-    await dbUpdateClip(projectId, clipId, updates);
+    // Optimistic: the UI updates instantly (typing, dragging, toggles never
+    // wait on IndexedDB). Persistence is coalesced per clip so a drag that
+    // fires 60 updates/sec costs one write.
     set((s) => ({
       clips: s.clips.map((c) => (c.clip_id === clipId ? { ...c, ...updates } : c)),
     }));
+    // Resolve right away (UI never waits on the debounce); a failed write is
+    // logged and retried by the next edit or the flush before rendering.
+    schedulePersist(projectId, clipId, () => get().clips.find((c) => c.clip_id === clipId))
+      .catch((err) => console.error('Saving clip edit failed:', err));
+  },
+
+  updateClipEdits: async (clipId, patch) => {
+    // Merge against the LATEST store state, never a stale render closure, so
+    // two quick edits (e.g. title + font) can't overwrite each other.
+    const current = get().clips.find((c) => c.clip_id === clipId);
+    if (!current) return;
+    const merged: ClipEdits = { ...(current.edits ?? {}), ...patch };
+    for (const key of Object.keys(merged) as Array<keyof ClipEdits>) {
+      if (merged[key] === undefined) delete merged[key];
+    }
+    await get().updateClip(clipId, { edits: merged });
   },
 
   removeClip: async (clipId) => {
+    const pending = pendingPersist.get(clipId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pendingPersist.delete(clipId);
+      pending.waiters.forEach((w) => w.resolve());
+    }
     await dbDeleteClip(clipId);
     set((s) => ({
       clips: s.clips.filter((c) => c.clip_id !== clipId),

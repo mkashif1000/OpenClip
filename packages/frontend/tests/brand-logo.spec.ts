@@ -73,7 +73,7 @@ for (const width of [1440, 1024, 768, 390, 320]) {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 
     await page.getByRole('button', { name: 'Open workspace', exact: true }).first().click();
-    await expect(page.getByRole('heading', { name: 'Start with your video.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Drop in a long video.' })).toBeVisible();
     await expectBrand(headerBrand);
     await expectHeaderFits(page);
     await expectNavbarSize(page.locator('header > fieldset'), width, width >= 1280);

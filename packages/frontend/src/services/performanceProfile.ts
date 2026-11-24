@@ -55,7 +55,21 @@ export function resetPerformanceProfile(): void {
 
 export async function yieldToBrowser(): Promise<void> {
   await new Promise<void>((resolve) => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-    else setTimeout(resolve, 0);
+    // requestAnimationFrame never fires in a background tab, which used to
+    // freeze exports whenever the user switched tabs. Only use it while the
+    // page is visible; otherwise yield through a macrotask.
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    if (visible && typeof requestAnimationFrame === 'function') {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      requestAnimationFrame(finish);
+      setTimeout(finish, 100); // tab hidden mid-wait
+    } else if (typeof MessageChannel !== 'undefined') {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+      ch.port2.postMessage(0);
+    } else {
+      setTimeout(resolve, 0);
+    }
   });
 }

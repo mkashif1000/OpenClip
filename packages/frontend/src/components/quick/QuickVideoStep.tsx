@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AudioLines, Captions, Check, Film, HardDrive, Layers, Loader2, RectangleVertical, Upload, X } from 'lucide-react';
+import { AudioLines, Captions, Check, Film, HardDrive, Loader2, Upload, X } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { OpfsQuotaError } from '@/services/opfs';
 import { cn } from '@/lib/cn';
@@ -17,7 +17,10 @@ export function QuickVideoStep({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const setFile = useProjectStore((s) => s.setFile);
+  const createProject = useProjectStore((s) => s.createProject);
   const inputRef = useRef<HTMLInputElement>(null);
+  // "New video" starts a fresh project instead of wiping the current one.
+  const newProjectRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -37,6 +40,10 @@ export function QuickVideoStep({
     setProgress(0);
     setError(null);
     try {
+      if (newProjectRef.current || !project) {
+        newProjectRef.current = false;
+        await createProject(candidate.name.replace(/\.[^/.]+$/, '').slice(0, 40) || 'My video');
+      }
       await setFile('video', candidate, setProgress);
       await onUploaded();
     } catch (reason) {
@@ -54,7 +61,8 @@ export function QuickVideoStep({
     }
   };
 
-  const chooseFile = () => inputRef.current?.click();
+  const chooseFile = () => { newProjectRef.current = false; inputRef.current?.click(); };
+  const chooseNewProject = () => { newProjectRef.current = true; inputRef.current?.click(); };
 
   return (
     <section className="space-y-4">
@@ -78,9 +86,14 @@ export function QuickVideoStep({
                 <p className="mt-1.5 break-all text-base font-semibold leading-6 text-white">{file.filename}</p>
               </div>
             </div>
-            <button type="button" onClick={chooseFile} disabled={uploading} className="quick-button-secondary inline-flex shrink-0 items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />} Replace video
-            </button>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <button type="button" onClick={chooseNewProject} disabled={uploading} className="quick-button-primary inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />} New video
+              </button>
+              <button type="button" onClick={chooseFile} disabled={uploading} className="quick-button-secondary inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                Replace this one
+              </button>
+            </div>
           </div>
           <dl className="quick-panel-soft mt-5 grid grid-cols-2 gap-x-5 gap-y-4 p-4 sm:grid-cols-4">
             <div className="min-w-0"><dt className="text-xs text-zinc-400">File size</dt><dd className="mt-1.5 text-sm font-medium tabular-nums text-zinc-100">{formatBytes(file.size_bytes)}</dd></div>
@@ -89,7 +102,7 @@ export function QuickVideoStep({
             <div className="min-w-0"><dt className="text-xs text-zinc-400">Frame rate</dt><dd className="mt-1.5 text-sm font-medium tabular-nums text-zinc-100">{file.fps ? `${Number(file.fps.toFixed(2))} fps` : 'Not detected'}</dd></div>
           </dl>
           <p className="quick-divider mt-5 pt-4 text-xs leading-5 text-zinc-400">
-            Replacing this video resets its captions and clip suggestions. Your original file on disk stays untouched.
+            “New video” starts a separate project and keeps this one. “Replace” swaps the source in this project and resets its transcript and clips.
           </p>
         </div>
       ) : (
@@ -165,18 +178,6 @@ export function QuickVideoStep({
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          { icon: HardDrive, title: 'Local file storage', text: 'The video is imported into this browser.' },
-          { icon: Layers, title: 'Memory-aware import', text: 'Large files are saved in smaller chunks.' },
-          { icon: RectangleVertical, title: 'Ready for your feed', text: 'Choose your framing before you export.' },
-        ].map(({ icon: Icon, title, text }) => (
-          <div key={title} className="quick-panel-soft flex items-start gap-3 p-4 sm:flex-col sm:gap-0">
-            <Icon className="mt-0.5 h-4 w-4 shrink-0 text-zinc-300 sm:mt-0" aria-hidden="true" />
-            <div><p className="text-xs font-semibold text-zinc-100 sm:mt-3">{title}</p><p className="mt-1 text-xs leading-5 text-zinc-400">{text}</p></div>
-          </div>
-        ))}
-      </div>
     </section>
   );
 }

@@ -53,7 +53,7 @@ for (const width of [1440, 768, 390, 320]) {
     await expect(page.getByRole('button', { name: 'Copy Prompt', exact: true })).toBeEnabled();
     await checkScreen(page, info, '03-ai-clips');
 
-    await page.getByRole('button', { name: 'Open style', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Live style preview' }).locator('video').first()).toBeVisible();
     await page.getByRole('button', { name: 'Use Boxed Video', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Use Boxed Video', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -63,7 +63,9 @@ for (const width of [1440, 768, 390, 320]) {
     await checkScreen(page, info, '04-saved-style');
 
     await page.getByRole('button', { name: 'Apply style & continue', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Render and save your clips.' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Continue to export', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Export your clips.' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Process All Clips', exact: true })).toBeEnabled();
     await checkScreen(page, info, '05-export');
     await page.getByRole('button', { name: 'Favorite clip', exact: true }).first().click();

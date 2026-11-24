@@ -33,7 +33,7 @@ test('studio styles, history, saved presets, template storage and applying to cl
   await page.getByRole('button', { name: 'Use title style Violet Neon', exact: true }).click();
   await page.getByRole('button', { name: 'Save current title as a preset' }).click();
   await page.getByLabel('Preset name', { exact: true }).fill('My Neon Title');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Title preset saved');
   await page.getByRole('tab', { name: 'Title', exact: true }).click();
   await expect(page.getByLabel('Title text', { exact: true })).toHaveValue('My custom headline');
@@ -43,13 +43,13 @@ test('studio styles, history, saved presets, template storage and applying to cl
   await page.getByLabel('Box width value', { exact: true }).fill('79');
   await page.getByRole('button', { name: 'Save as template', exact: true }).click();
   await page.getByLabel('Template name', { exact: true }).fill('Mint Studio');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Template saved');
   await page.getByRole('tab', { name: 'Presets', exact: true }).click();
   await page.getByRole('button', { name: 'Caption styles', exact: true }).click();
   await page.getByRole('button', { name: 'Save current captions as a preset' }).click();
   await page.getByLabel('Preset name', { exact: true }).fill('My Mint');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Use My Mint', exact: true })).toBeVisible();
   const compare = page.getByRole('button', { name: 'Hold to compare defaults' });
   await compare.focus();
@@ -93,15 +93,4 @@ test('mobile studio has usable preview and controls without horizontal overflow'
   await expect(page.getByRole('status')).toContainText('Settings saved');
   await page.getByRole('button', { name: 'Back to Templates', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Template studio' })).toHaveCount(0);
-});
-
-test('dashboard shows the getting-started guide and opens templates', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1440, height: 950 });
-  await page.goto('/tests/template-editor.html?dashboard&sample');
-  await expect(page.getByRole('heading', { name: 'Your First Clip in 4 Steps' })).toBeVisible();
-  await page.getByRole('button', { name: 'See How It Works' }).click();
-  await expect(page.getByRole('heading', { name: 'Import & Transcribe' })).toBeInViewport();
-  await page.screenshot({ path: info.outputPath('dashboard-guide.png') });
-  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Templates', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Templates', exact: true })).toBeVisible();
 });

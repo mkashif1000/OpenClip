@@ -21,7 +21,7 @@ async function openStage(page: Page, stage: string) {
   await expect(page.getByRole('button', { name: 'OpenClip home' })).toBeVisible();
   if (['brand', 'render', 'download'].includes(stage)) {
     await expect(page.getByText('3 clips ready', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Open style', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Live style preview' })).toBeVisible();
   }
   if (['prompt', 'llm'].includes(stage)) {
@@ -111,19 +111,19 @@ test('capture the seven real OpenClip workflow screens', async ({ page, context 
   const captures: Capture[] = [];
 
   await openStage(page, 'import');
-  await expect(page.getByRole('heading', { name: 'Start with your video.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drop in a long video.' })).toBeVisible();
   const dropzone = page.getByRole('button', { name: /Drop your video here/ });
   captures.push(await capture(page, 'import', dropzone, dropzone));
 
   await openStage(page, 'transcript');
-  await expect(page.getByRole('heading', { name: 'Add your transcript once.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Get the transcript.' })).toBeVisible();
   const generate = page.getByRole('button', { name: 'Generate transcript', exact: true });
   const local = page.getByRole('button', { name: /On-device Whisper/ });
   const api = page.getByRole('button', { name: /AssemblyAI/ });
   captures.push(await capture(page, 'transcript', generate, [local, api, generate]));
 
   await openStage(page, 'prompt');
-  await position(page, page.getByRole('heading', { name: 'Find clips with AI' }), 105);
+  await position(page, page.getByRole('heading', { name: 'Find clips with a free AI chatbot' }), 105);
   const instructions = page.getByLabel('Extra instructions', { exact: true });
   captures.push(await capture(page, 'prompt', instructions, instructions.locator('..')));
 
@@ -143,7 +143,8 @@ test('capture the seven real OpenClip workflow screens', async ({ page, context 
   await openStage(page, 'render');
   await page.getByRole('button', { name: 'Use Title + Captions', exact: true }).click();
   await page.getByRole('button', { name: 'Apply style & continue', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Render and save your clips.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to export', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Export your clips.' })).toBeVisible();
   // Real per-clip template selectors remain visible beside the export action.
   const queue = page.getByRole('heading', { name: 'Active Queue', exact: true }).locator('xpath=ancestor::section[1]');
   const template = queue.locator('select').filter({ has: page.locator('option[value="pod_title_captions"]') }).first();

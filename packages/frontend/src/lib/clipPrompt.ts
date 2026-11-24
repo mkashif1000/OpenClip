@@ -18,9 +18,11 @@ export interface ClipPromptOptions {
   maxLen: number;
   /** Free-text extra guidance from the user (include moments, priorities, …). */
   extra?: string;
+  /** Ask for B-roll search terms per clip (default true). */
+  wantBroll?: boolean;
 }
 
-export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra }: ClipPromptOptions): string {
+export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true }: ClipPromptOptions): string {
   // Guard against an inverted range so the rule always reads low→high.
   const lo = Math.min(minLen, maxLen);
   const hi = Math.max(minLen, maxLen);
@@ -30,6 +32,20 @@ export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxL
   const titleRule = wantTitles
     ? '- Write a short, punchy, curiosity-driving "title" for each clip.\n'
     : '- Do NOT include a "title" field.\n';
+
+  const brollField = wantBroll
+    ? `,
+  "broll": [
+    { "at": "MM:SS", "query": "2-4 word stock footage search" }
+  ]`
+    : '';
+  const brollRule = wantBroll
+    ? `- For each clip add 2–5 "broll" cues: moments where a stock-footage cutaway would help the viewer SEE what is being said.
+  - "at" is the transcript timestamp where the cutaway should start (inside the clip, never in the first 3 seconds or last 2 seconds).
+  - "query" is a short, CONCRETE, filmable search term in English for a stock video site (Pexels/Pixabay): nouns + action/setting, e.g. "stock market chart", "person running sunrise", "doctor hospital hallway", "money counting hands". Never abstract words ("success", "idea", "mindset"), never names of real people or brands.
+  - Space the cues at least 6 seconds apart.
+`
+    : '';
 
   const extraBlock = extra && extra.trim()
     ? `\nAdditional instructions from the user (follow these closely):\n${extra.trim()}\n`
@@ -46,7 +62,7 @@ Selection rules:
 - Each clip must be between ${lo} and ${hi} seconds long. Never start mid-sentence or end mid-thought.
 - Spread the picks across the whole video; don't cluster them in one section.
 - Give each clip a "score" from 0–100 for viral potential, and a one-line "reason".
-${titleRule}${extraBlock}
+${titleRule}${brollRule}${extraBlock}
 Output format — THIS IS CRITICAL:
 - Reply with ONLY a raw JSON array. No markdown, no \`\`\` code fences, no text before or after it.
 - Use this exact shape for each item:
@@ -55,7 +71,7 @@ Output format — THIS IS CRITICAL:
   "start": "MM:SS",
   "end": "MM:SS",
 ${titleField}  "score": 0,
-  "reason": "why this clip works"
+  "reason": "why this clip works"${brollField}
 }
 ]
 - "start"/"end" must be timestamps copied from the transcript (format MM:SS or HH:MM:SS).

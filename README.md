@@ -1,213 +1,126 @@
 # OpenClip
 
-Turn long-form videos (podcasts, interviews, lectures) into vertical short-form clips with karaoke-style subtitles, title overlays, background music, logo branding, and picture-in-picture layouts — all rendered locally on your machine.
+A free, open-source alternative to OpusClip. Turn long videos (podcasts, interviews, streams, lectures) into vertical short clips with animated captions, titles, B-roll, layouts and silence removal — **entirely in your browser**. No account, no uploads, no watermark, no limits.
 
-![Stack](https://img.shields.io/badge/node-20%2B-green) ![Platform](https://img.shields.io/badge/platform-Windows-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
-
----
-
-## ✨ Features
-
-### Core Pipeline
-- Import long videos (MP4/MKV/MOV/WEBM) or download directly from YouTube via `yt-dlp`
-- Auto-detect viral clips from SRT subtitles using hook keyword + engagement scoring, or load clips from a JSON definition
-- Frame-accurate segment extraction via FFmpeg (re-encoded for zero keyframe glitches)
-- Remotion-powered rendering — same React components drive both the live browser preview and the final output
-
-### Template Creator
-- Configure subtitle styles (font, size, colors, outline, position)
-- Configure title overlays (size, colors, opacity, corner radius, vertical position slider)
-- Picture-in-Picture layout — drag two boxes on a video frame, adjustable split ratio, aspect-locked resize
-- Export format presets: YouTube Shorts, TikTok, Instagram Reels, Horizontal
-- Save, load, import, and export templates as JSON
-
-### Per-Clip Processing
-- Thumbnails + template dropdown for every clip
-- Selective clip rendering with checkboxes
-- Re-render individual clips with a different template
-- Re-PIP: apply custom PIP settings to a single clip, full-clip or partial (seconds-based time range)
-
-### Background Music & Branding
-- Point to a local folder via native folder picker
-- Select one or multiple tracks, with per-file volume sliders
-- Multiple tracks → randomly assigned per clip
-- Upload a logo image with position / size / opacity controls
+![Platform](https://img.shields.io/badge/runs%20in-the%20browser-green) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 ---
 
-## 🛠 Tech Stack
+## ✨ What it does
 
-Monorepo (npm workspaces) with three packages:
-
-| Package | Stack |
+| | |
 |---|---|
-| `packages/shared` | Remotion 4 compositions + TypeScript types |
-| `packages/server` | Fastify, FFmpeg, `@remotion/renderer`, WebSocket progress |
-| `packages/frontend` | React, Vite, Tailwind CSS v4, Zustand, `@remotion/player` |
+| **Find viral clips** | Copy one prompt into any free chatbot (ChatGPT, Gemini, Claude, Grok, DeepSeek), paste the reply back — clips, titles, scores *and* B-roll search terms are loaded. Or find clips instantly on-device with no AI at all. |
+| **Transcribe privately** | On-device Whisper (free, private) or your own AssemblyAI key. Existing SRT files work too. |
+| **Animated captions** | 19 ready-made templates (karaoke, word pop, highlight box, one-word, minimal bar…) plus a full template editor. |
+| **Auto B-roll** | Stock footage placed on the exact moments the AI suggested, from free Pexels / Pixabay. Search, swap, upload your own, drag to re-time. |
+| **Silence & filler remover** | Cuts dead air, “um / uh”, stutters and optional “you know / I mean”. Natural or fast jump-cut pacing. The preview plays the cut version live. |
+| **Edit each clip** | Trim on a timeline, cut words straight from the transcript, rewrite the title, change layout (fill, boxed, two speakers, screen + face, gameplay, splits). |
+| **Speaker tracking** | On-device face tracking keeps the speaker centred; optional automatic split for two-person shots and screen shares. |
+| **Branding** | Logo overlay and background music. |
+| **Export** | 1080×1920 (or 720×1280 for 720p sources), H.264 + AAC, rendered with WebCodecs in a background worker. |
+
+Works on desktop and on phones. Chrome or Edge recommended (WebCodecs + OPFS); other browsers are untested.
 
 ---
 
-## 📋 Prerequisites
+## 🚀 Run it
 
-Before you start, make sure these are installed and on your `PATH`:
-
-| Tool | Required | Install |
-|---|---|---|
-| **Node.js 20+** | Yes | https://nodejs.org/ |
-| **FFmpeg** | Yes | https://ffmpeg.org/download.html — verify with `ffmpeg -version` |
-| **yt-dlp** | Optional (for YouTube download) | https://github.com/yt-dlp/yt-dlp |
-
-> **Note:** This project is currently built and tested on **Windows 11**. The native folder picker uses a PowerShell dialog — Linux/macOS will need a different folder-picker backend or manual path entry.
-
----
-
-## 🚀 Running Locally
-
-### 1. Clone the repo
+You need **Node.js 20+**. Nothing else — FFmpeg runs inside the browser.
 
 ```bash
 git clone https://github.com/mkashif1000/OpenClip.git
 cd OpenClip
-```
-
-### 2. Install dependencies
-
-```bash
 npm install
+npm run dev
 ```
 
-This installs dependencies for all three packages via npm workspaces.
+Open http://localhost:5173. On Windows you can just double-click **`run.bat`**.
 
-### 3. Start both servers
-
-**Easiest (Windows):**
+To build a static site you can host anywhere (Vercel / Netlify configs included):
 
 ```bash
-./run.bat
+npm run build
 ```
 
-This kills any processes on ports 8000 and 5173, starts the backend and frontend in minimized windows, and opens `http://localhost:5173` in your browser.
-
-**Manual (any OS):**
-
-Run these in two separate terminals:
-
-```bash
-# Terminal 1 — backend (Fastify on :8000)
-npx tsx packages/server/src/index.ts
-
-# Terminal 2 — frontend (Vite on :5173)
-cd packages/frontend && npx vite
-```
-
-Then open http://localhost:5173
-
-### 4. Use the app
-
-1. **Create a project** in the sidebar
-2. **Import tab** — upload your video, SRT subtitles, and a clips JSON file (or auto-detect clips from the SRT)
-3. **(Optional)** Select a music folder and/or upload a logo
-4. **Templates tab** — customize subtitle, title, export, and PIP layout settings; save as a named template
-5. **Process tab** — assign templates per clip, select which clips to render, click Process
-6. Rendered MP4 files appear in `storage/outputs/{project_id}/`
+> The site must be served with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` so FFmpeg can use multiple threads. The dev server, `vite preview`, `vercel.json` and `netlify.toml` already set them.
 
 ---
 
-## 📂 Project Structure
+## 🧭 Using it
 
-```
-OpenClip/
-├── packages/
-│   ├── shared/        # Remotion compositions + shared types/utils
-│   │   └── src/
-│   │       ├── compositions/  # ClipComposition, PIPComposition, HybridComposition, overlays
-│   │       ├── types/         # Shared TS interfaces
-│   │       └── utils/         # SRT parser, viral scorer, clip loader
-│   ├── server/        # Fastify backend
-│   │   └── src/
-│   │       ├── routes/        # upload, projects, clips, processing, music, templates
-│   │       ├── services/      # FFmpeg, job queue, project manager
-│   │       ├── remotion/      # Render worker (CommonJS child process)
-│   │       └── websocket/     # Progress broadcast
-│   └── frontend/      # React + Vite UI
-│       └── src/
-│           ├── components/    # tabs, styles, pip, music, logo, processing, player
-│           ├── stores/        # Zustand state stores
-│           └── lib/           # API client
-├── run.bat            # Windows launcher
-└── storage/           # Runtime data (created automatically, gitignored)
-    ├── uploads/       # Uploaded videos / SRT / JSON
-    ├── segments/      # Re-encoded clip segments
-    ├── outputs/       # Final rendered MP4s
-    ├── thumbnails/    # Clip thumbnails
-    └── templates/     # Saved templates
-```
+The default **Quick** workspace walks you through six steps:
+
+1. **Upload** a long video (it is stored in your browser, never uploaded).
+2. **Transcript** — one click with on-device Whisper, or upload an SRT.
+3. **Find clips** — copy the prompt into a free chatbot and paste its reply, or use the instant on-device finder.
+4. **Style** — pick a caption template; optionally add a logo and music.
+5. **Edit** — trim, fix titles, remove silences, add B-roll, change layout. Optional.
+6. **Export** — render and download.
+
+**Advanced** mode exposes the same tools as tabs (Import · Edit · Templates · Export) plus a project sidebar, per-clip templates and backups.
+
+### Free API keys (optional)
+
+Open **Settings** (gear icon):
+
+- **Pexels** and/or **Pixabay** — free keys for stock B-roll.
+- **AssemblyAI** — optional cloud transcription.
+
+Keys are stored only in your browser and sent only to their provider.
 
 ---
 
-## 📥 Input Formats
+## 📥 Clip JSON format
 
-- **Video**: MP4, MKV, MOV, AVI, WEBM
-- **Subtitles**: SRT (standard format, comma or period milliseconds)
-- **Clips JSON**: Array of `{id, title, start_time, end_time, viral_chance_score, text}` with times as `MM:SS` or `HH:MM:SS`
-- **Music**: MP3, WAV, OGG, AAC, FLAC, M4A
-- **Logo**: Any browser-supported image (PNG recommended for transparency)
-
-### Example Clips JSON
+The chatbot prompt asks for this; you can also write it by hand and import it:
 
 ```json
 [
   {
-    "id": 1,
-    "title": "The Most Shocking Revelation",
-    "start_time": "04:36",
-    "end_time": "05:04",
-    "viral_chance_score": "95",
-    "text": "Preview of the transcript..."
+    "start": "04:36",
+    "end": "05:04",
+    "title": "The most shocking revelation",
+    "score": 95,
+    "reason": "Bold claim in the first sentence",
+    "broll": [
+      { "at": "04:44", "query": "stock market chart" },
+      { "at": "04:55", "query": "person counting money" }
+    ]
   }
 ]
 ```
 
----
-
-## ⚙️ How Rendering Works
-
-1. Frontend calls `POST /api/projects/:id/process` with selected clip IDs + per-clip templates/overrides
-2. Backend queues a job and processes clips sequentially
-3. For each clip:
-   - FFmpeg re-encodes a frame-accurate segment (`-preset fast -crf 18`)
-   - A render-job JSON is written to `storage/temp/`
-   - A child Node process (`render-worker.cjs`) bundles Remotion compositions and runs `renderMedia()` (headless Chrome)
-   - Progress streams back over WebSocket to the frontend
-4. Output MP4 appears in `storage/outputs/{projectId}/`
-
-Key technical choices:
-- `<OffthreadVideo>` instead of `<Video>` for frame-accurate rendering (no Chrome seek race conditions)
-- Source video fps is detected and used end-to-end (no 24→30 fps judder)
-- Render-worker runs as a separate CommonJS process to bundle Remotion without ESM/tsx conflicts
-- Dynamic composition selection: `ClipComposition` / `PIPComposition` / `HybridComposition` based on clip settings
+Times can be `MM:SS`, `HH:MM:SS` or seconds. `broll` is optional.
 
 ---
 
-## 🧠 Why local-only?
+## 🛠 Tech
 
-Video rendering is CPU-heavy (60s+ per clip in headless Chrome) and input files are multi-GB. Running on your own machine is faster and cheaper than any serverless setup — no upload time, no per-minute cloud compute cost, no 50MB function size limits.
+Monorepo (npm workspaces):
+
+| Package | Stack |
+|---|---|
+| `packages/frontend` | React 19, Vite, Tailwind CSS v4, Zustand, Remotion Player (preview), WebCodecs + mp4box (export), ffmpeg.wasm (audio/mux), Transformers.js Whisper, MediaPipe face detection |
+| `packages/shared` | Remotion compositions and the shared caption/title renderer used by both preview and export, so what you see is what you get |
+
+Media lives in the browser's Origin Private File System; project data in IndexedDB.
+
+### Tests
+
+```bash
+npx playwright install chromium   # once
+npm run test:visual
+```
 
 ---
 
 ## 🐛 Troubleshooting
 
-**Port 8000 or 5173 already in use**
-Run `run.bat` — it auto-kills processes on those ports before starting.
-
-**FFmpeg not found**
-Install FFmpeg and make sure `ffmpeg` runs from any terminal. On Windows, add the `bin` folder to your PATH environment variable.
-
-**Rendering produces glitchy / stuttering video**
-This was a known issue with Remotion's `<Video>` component and frame-rate mismatches. It should be fixed in the current build (uses `<OffthreadVideo>` + source fps detection). If you still see glitches, delete `storage/segments/` to force fresh re-encodes.
-
-**"delayRender timeout" during rendering**
-The render worker couldn't load the input video. Check that the segment was extracted correctly to `storage/segments/` and that the backend is accessible on port 8000.
+- **“Browser storage is full”** — delete old projects (Advanced mode → sidebar), or use *Storage Usage* to see what is taking space.
+- **Export is slow** — exports run on your device. Close other heavy tabs; very long clips on older laptops can take a few minutes. The tab must stay open.
+- **B-roll button is disabled** — add a free Pexels or Pixabay key in Settings.
+- **No word-perfect cuts** — the silence remover works from SRT timing, but an AI transcript (Transcript step) gives word-level accuracy.
 
 ---
 

@@ -10,10 +10,10 @@ const state = (page: Page) => page.evaluate(() => (window as any).quickTest.stat
 
 test('transcript wording, AI finder with existing clips, and non-destructive invalid input', async ({ page }) => {
   await openQuick(page);
-  await expect(page.getByRole('heading', { name: 'Find clips with AI' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find clips with a free AI chatbot' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy Prompt' })).toBeEnabled();
   await expect(page.getByText('How would you like to find your clips?', { exact: true })).toHaveCount(0);
-  const ai = await page.getByRole('heading', { name: 'Find clips with AI' }).boundingBox();
+  const ai = await page.getByRole('heading', { name: 'Find clips with a free AI chatbot' }).boundingBox();
   const shortlist = await page.getByText('Your shortlist', { exact: true }).boundingBox();
   expect(ai!.y).toBeLessThan(shortlist!.y);
   await page.locator('summary').filter({ hasText: 'Find automatically' }).click();
@@ -24,7 +24,7 @@ test('transcript wording, AI finder with existing clips, and non-destructive inv
   await expect(page.getByText('2 clips ready', { exact: true })).toBeVisible();
   expect((await saved(page)).clips).toHaveLength(2);
   await page.getByRole('button', { name: 'Transcript', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Add your transcript once.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Get the transcript.' })).toBeVisible();
   await expect(page.getByText('Transcript ready', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Regenerate transcript' })).toBeVisible();
   const download = page.waitForEvent('download');
@@ -38,7 +38,7 @@ test('AI reply reload keeps the finder visible and continues to Style', async ({
   await page.getByRole('button', { name: 'Load Clips', exact: true }).click();
   await expect(page.getByText('Loaded 1 clip.', { exact: true })).toBeVisible();
   await expect(page.locator('.quick-workspace .lucide-star, .quick-workspace .lucide-sparkles, .quick-workspace .lucide-wand, .quick-workspace .lucide-wand-2, .quick-workspace .lucide-wand-sparkles')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Find clips with AI' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find clips with a free AI chatbot' })).toBeVisible();
   await page.getByRole('button', { name: 'Continue to Style', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Live style preview' })).toBeVisible();
 });
@@ -47,7 +47,7 @@ test('premade and saved preview layouts match applied styles without overwriting
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openQuick(page);
-  await page.getByRole('button', { name: 'Open style', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
   await expect(page.locator('[data-preview-layout] video').first()).toBeVisible();
   await page.getByRole('button', { name: 'Use Clean Captions', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Use Clean Captions', exact: true })).toHaveAttribute('data-template-card', 'podcast');
@@ -65,7 +65,8 @@ test('premade and saved preview layouts match applied styles without overwriting
   await page.getByLabel('Preview clip', { exact: true }).selectOption('quick-two');
   await page.screenshot({ path: info.outputPath('quick-style-desktop.png'), fullPage: true });
   await page.getByRole('button', { name: 'Apply style & continue', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Render and save your clips.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to export', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Export your clips.' })).toBeVisible();
   const result = await saved(page);
   expect(result.styles.export).toMatchObject({ width: 1080, height: 1920, crf: 18, box_width: 76 });
   expect(result.styles.subtitle.preset).toBe('minimal');
@@ -86,7 +87,7 @@ function silentWav(): Buffer {
 
 test('audio and logo import, preview, replacement, removal and persistence', async ({ page }) => {
   await openQuick(page);
-  await page.getByRole('button', { name: 'Open style', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
   await page.locator('input[type=file][aria-label="Import background audio"]').setInputFiles({ name: 'background.wav', mimeType: 'audio/wav', buffer: silentWav() });
   await expect(page.getByLabel('Background audio track')).not.toHaveValue('');
   await expect(page.getByLabel('Background audio volume')).toBeEnabled();
@@ -103,7 +104,7 @@ test('audio and logo import, preview, replacement, removal and persistence', asy
   await expect.poll(async () => (await saved(page)).logo_config.file_id).not.toBe(firstId);
   await expect(page.getByRole('button', { name: 'Remove logo' })).toBeEnabled();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByRole('button', { name: 'Open style', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
   await expect(page.getByLabel('Logo X position')).toHaveValue('70');
   await expect(page.getByLabel('Background audio volume')).toHaveValue('25');
   await page.getByRole('button', { name: 'Remove logo' }).click();
@@ -117,7 +118,7 @@ test('audio and logo import, preview, replacement, removal and persistence', asy
 test('mobile Style has no horizontal overflow and keeps branding controls accessible', async ({ page }, info) => {
   await openQuick(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('button', { name: 'Open style', exact: true }).click();
+  await page.getByRole('button', { name: 'Choose a style', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Live style preview' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: /Saved templates/ }).click();

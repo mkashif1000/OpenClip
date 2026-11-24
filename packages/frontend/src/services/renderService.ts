@@ -52,6 +52,8 @@ export interface RenderJob {
   faceTrack?: { at(t: number): { x: number; y: number } | null } | null;
   /** Planned B-roll inserts (source-time spans + downloaded clip files). */
   brollPlan?: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> | null;
+  /** Add a soft whoosh at each B-roll cut. */
+  brollSfx?: boolean;
   /** Per-region source crops for split / gameplay layouts. */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }> | null;
   /** Clip-relative window the split layout applies in (null = whole clip). */
@@ -69,6 +71,9 @@ export interface RenderProgress {
 type ProgressCallback = (p: RenderProgress) => void;
 
 let currentController: AbortController | null = null;
+
+/** Sources already known to have no audio stream (skip extraction attempts). */
+const silentSources = new Set<string>();
 
 /**
  * Render a single clip entirely in the browser.
@@ -316,7 +321,7 @@ export async function renderClip(
 
   const SFX_SR = 44100;
   let sfx: { pcm: Uint8Array; sampleRate: number } | null = null;
-  if (brollOutSec.length) {
+  if (brollOutSec.length && job.brollSfx) {
     try {
       const pcm = await buildBrollSfxTrack(brollOutSec, effectiveDuration, SFX_SR);
       if (pcm) sfx = { pcm, sampleRate: SFX_SR };
@@ -325,9 +330,21 @@ export async function renderClip(
     }
   }
 
-  const audioAac = keeps
-    ? await extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio)
-    : await extractAudio(videoOpfsId, clip.start_time, clip.duration, music, sfx, job.normalizeAudio, job.cleanAudio);
+  let audioAac: Uint8Array | null = null;
+  if (!silentSources.has(videoOpfsId)) try {
+    audioAac = keeps
+      ? await extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio)
+      : await extractAudio(videoOpfsId, clip.start_time, clip.duration, music, sfx, job.normalizeAudio, job.cleanAudio);
+  } catch (err) {
+    signal.throwIfAborted();
+    // Only a source that genuinely has no audio stream gets a silent track.
+    // Any other failure still fails the clip, so nobody silently loses sound.
+    const { lastRunHadNoAudio } = await import('./ffmpegService');
+    if (!lastRunHadNoAudio()) throw err;
+    console.warn('Source has no audio stream; exporting with a silent track.');
+    silentSources.add(videoOpfsId);
+  }
+  if (!audioAac) audioAac = await (await import('./ffmpegService')).makeSilentAac(effectiveDuration);
 
   if (videoH264) {
     onProgress({ clipId: clip.clip_id, percent: 95, eta: 0, currentFps: 0, phase: 'muxing' });

@@ -13,12 +13,14 @@ export function QuickClipsStep({
   onClipsDetected,
   onContinue,
   onBusyChange,
+  onEditClip,
 }: {
   project: Project | null;
   clips: ClipData[];
   onClipsDetected: () => void;
   onContinue: () => void;
   onBusyChange: (busy: boolean) => void;
+  onEditClip?: (clipId: string) => void;
 }) {
   const detectClips = useClipStore((s) => s.detectClips);
   const loadJsonClips = useClipStore((s) => s.loadJsonClips);
@@ -78,8 +80,12 @@ export function QuickClipsStep({
     <section className="space-y-5">
       <div ref={finderRef} className="quick-panel scroll-mt-40 p-4 sm:p-6">
         <fieldset disabled={running} className="min-w-0">
-        <div className="mb-5"><p className="quick-kicker">Three simple steps</p><h2 className="mt-1 text-lg font-semibold">Find clips with AI</h2>
-        <p className="mt-2 max-w-2xl text-xs leading-6 text-text-muted">Free, no API key. Pasting the prompt into an external chatbot shares your transcript with that provider.</p></div>
+        <div className="mb-5 flex flex-col gap-3 rounded-xl border border-white/[.08] bg-white/[.03] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div><p className="text-sm font-semibold text-white">In a hurry?</p><p className="mt-0.5 text-xs leading-5 text-text-muted">Find clips instantly on this device — no chatbot, no account. The AI route below picks better moments and B-roll.</p></div>
+          <button type="button" onClick={() => void autoFind()} disabled={running || aiBusy || !project?.srt_file} className="quick-button-secondary shrink-0 px-4 py-2.5 text-xs">{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Scissors className="h-4 w-4" />}{running ? 'Finding…' : 'Find clips instantly'}</button>
+        </div>
+        <div className="mb-5"><p className="quick-kicker">Best results · three simple steps</p><h2 className="mt-1 text-lg font-semibold">Find clips with a free AI chatbot</h2>
+        <p className="mt-2 max-w-2xl text-xs leading-6 text-text-muted">Free, no API key. The AI also suggests B-roll search terms for each clip. Pasting the prompt into an external chatbot shares your transcript with that provider.</p></div>
         {clips.length > 0 && <p className="mb-4 text-xs leading-5 text-text-muted">Loading a new clip list replaces the current suggestions and their edits. Your source video and transcript are kept.</p>}
         <AiClipsGenerator appearance="quick" onContinue={onContinue} continueLabel="Continue to Style" onBusyChange={setAiBusy} />
         <div className="mt-4 border-t border-white/[.07] pt-4">
@@ -97,17 +103,21 @@ export function QuickClipsStep({
              <button type="button" onClick={() => { finderRef.current?.scrollIntoView({ block: 'center' }); }} className="quick-button-secondary px-4 py-2.5 text-xs"><RotateCcw className="h-3.5 w-3.5" /> Find again</button>
           </div>
         </div>
-        <div className={cn('grid gap-3', clips.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
-          {clips.slice(0, 3).map((clip) => <article key={clip.clip_id} className="quick-panel-soft overflow-hidden">
+        <div className={cn('grid gap-3', clips.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-2 lg:grid-cols-3')}>
+          {clips.map((clip) => <article key={clip.clip_id} className="quick-panel-soft overflow-hidden">
             <div className="relative">
               <ClipThumbnail fileId={project?.video_file?.file_id} timeSec={clip.start_time + Math.min(1, clip.duration / 2)} className="aspect-video w-full overflow-hidden bg-black/40" />
               <span className="absolute bottom-2 left-2 rounded-md border border-white/15 bg-black/75 px-2 py-1 font-mono text-[10px] text-white">CLIP {String(clip.index).padStart(2, '0')}</span>
               <span className="absolute bottom-2 right-2 rounded-md border border-white/15 bg-black/75 px-2 py-1 text-[10px] text-white">{Math.round(clip.duration)}s</span>
             </div>
-            <div className="p-4"><h3 className="line-clamp-2 text-sm font-semibold leading-5 text-white">{clip.edits?.customTitle || clip.title || 'Untitled clip'}</h3><p className="mt-2 font-mono text-[10px] text-[#f5f5f5]">{formatTime(clip.start_time)} — {formatTime(clip.end_time)}</p><p className="mt-3 line-clamp-2 text-xs leading-5 text-text-muted">{clip.preview_text || 'Transcript segment ready to style.'}</p></div>
+            <div className="p-4"><h3 className="line-clamp-2 text-sm font-semibold leading-5 text-white">{clip.edits?.customTitle || clip.title || 'Untitled clip'}</h3><p className="mt-2 font-mono text-[10px] text-[#f5f5f5]">{formatTime(clip.start_time)} — {formatTime(clip.end_time)}</p><p className="mt-3 line-clamp-2 text-xs leading-5 text-text-muted">{clip.reason || clip.preview_text || 'Transcript segment ready to style.'}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {clip.score > 0 && <span className="quick-chip">Score {clip.score}</span>}
+                {!!clip.brollCues?.length && <span className="quick-chip">{clip.brollCues.length} B-roll ideas</span>}
+                {onEditClip && <button type="button" onClick={() => onEditClip(clip.clip_id)} className="ml-auto text-xs font-medium text-white underline-offset-4 hover:underline">Edit</button>}
+              </div></div>
           </article>)}
         </div>
-        {clips.length > 3 && <p className="mt-4 text-xs text-text-muted">Showing the first 3 of {clips.length} clips. Review and select the full batch in Export.</p>}
       </div>}
 
 

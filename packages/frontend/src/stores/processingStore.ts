@@ -4,7 +4,7 @@ import type { StyleConfig, PIPConfig, Template } from '@/types';
 import type { LayoutType } from '@/services/canvasRenderer';
 import { renderClip, cancelRender, downloadBlob, getClipFilename } from '@/services/renderService';
 import { getPodcastStyleConfig } from '@/data/premadeTemplates';
-import { useClipStore } from './clipStore';
+import { useClipStore, flushPendingClipWrites } from './clipStore';
 import { useSettingsStore } from './settingsStore';
 
 import { getCurrentProjectId } from './projectStore';
@@ -63,6 +63,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
   outputBlobs: {},
 
   renderClips: async (clipIds, overrides = {}) => {
+    await flushPendingClipWrites().catch(() => {});
     const { clips } = useClipStore.getState();
     const projectId = getCurrentProjectId();
     if (!projectId) return;
@@ -88,8 +89,6 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
     let completed = 0;
     let failed = 0;
-    // Whisper word timeline, loaded once per batch (undefined = not loaded yet).
-    let whisperWords: Array<{ t0: number; t1: number; text: string }> | null | undefined;
     const profile = getPerformanceProfile();
 
     // Resolve project styles + per-clip template assignments once up front.
@@ -167,19 +166,12 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // input (clamped to a sane range; 30 when the probe didn't run).
       const fps = Math.min(Math.max(project.video_file.fps ?? 30, 10), 60);
 
-      // "Match Source": derive the output from the source resolution so there
-      // is no quality loss from downscaling (capped at 1080p-class — the
-      // upper bound of broadly supported H.264 level 4.0 encoders).
-      if (exportS.format === 'match_source' && project.video_file.width && project.video_file.height) {
-        const srcW = project.video_file.width;
-        const srcH = project.video_file.height;
-        if (vertical) {
-          outputHeight = Math.min(srcH, 1920);
-          outputWidth = Math.min(Math.round(outputHeight * 9 / 16), srcW);
-        } else {
-          outputWidth = Math.min(srcW, 1920);
-          outputHeight = Math.min(srcH, 1080);
-        }
+      // One source of truth for output size (shared with every preview).
+      {
+        const { computeOutputDims } = await import('@/lib/outputDims');
+        const dims = computeOutputDims(exportS, project.video_file.width, project.video_file.height);
+        outputWidth = dims.width;
+        outputHeight = dims.height;
       }
 
       // Resolve PIP config from override or template
@@ -232,30 +224,28 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
       useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
 
-      // Silence/filler removal + user-disabled transcript words. We compute
-      // keepSegments whenever EITHER the silence-removal toggle is on OR the
-      // user has disabled transcript words in the Edit tab. Both can be active
-      // at once — they merge into a single cut list.
+      // Silence/filler removal + user-disabled transcript words. Both merge
+      // into one cut list. Works from Whisper word timings when available and
+      // from subtitle-derived timings otherwise.
       let keepSegments: Array<{ start: number; end: number }> | null = null;
       const userCuts = clip.edits?.cutRanges ?? [];
       const wantAuto = !!styleConfig.export.remove_silences;
-      if ((wantAuto || userCuts.length) && project.whisper_words) {
+      if (wantAuto || userCuts.length) {
         try {
-          if (whisperWords === undefined) {
-            whisperWords = null;
-            const { opfsReadFile } = await import('@/services/opfs');
-            const f = await opfsReadFile(project.whisper_words);
-            whisperWords = JSON.parse(await f.text());
-          }
-          if (whisperWords?.length) {
-            const { computeKeepSegments } = await import('@/services/silenceCuts');
-            const segs = computeKeepSegments(whisperWords, clip.start_time, clip.end_time, {
-              autoCuts: wantAuto,
-              extraCutRanges: userCuts,
-            });
-            const total = segs.reduce((s, k) => s + (k.end - k.start), 0);
-            if (segs.length > 1 || total < clip.duration - 0.05) keepSegments = segs;
-          }
+          const { loadProjectWords } = await import('@/services/wordTimeline');
+          const timeline = await loadProjectWords(project);
+          const { computeKeepSegments } = await import('@/services/silenceCuts');
+          const segs = computeKeepSegments(timeline?.words ?? [], clip.start_time, clip.end_time, {
+            autoCuts: wantAuto && !!timeline?.words.length,
+            // Word positions inside subtitle lines are estimates — only trust
+            // the pauses between lines.
+            gapsOnly: timeline?.source === 'subtitles',
+            level: styleConfig.export.silence_level ?? 'natural',
+            cutPhrases: styleConfig.export.remove_filler_phrases !== false,
+            extraCutRanges: userCuts,
+          });
+          const total = segs.reduce((s, k) => s + (k.end - k.start), 0);
+          if (segs.length > 1 || total < clip.duration - 0.05) keepSegments = segs;
         } catch (err) {
           console.warn('Silence/transcript cuts unavailable for this clip:', err);
         }
@@ -292,11 +282,36 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       }
       if (!get().isProcessing) break; // cancelled during analysis
 
+      // Auto B-roll (export toggle) for clips the user hasn't curated yet.
+      // Uses the AI clip-finder's search terms when present, otherwise
+      // keywords from the transcript. Results are saved onto the clip so the
+      // Edit tab shows them and the next export reuses them.
+      const { pexelsKey, pixabayKey } = useSettingsStore.getState();
+      if (!clip.edits?.brolls?.length && styleConfig.export.broll && (pexelsKey || pixabayKey) && layoutType !== 'pip') {
+        try {
+          set((s) => ({
+            clipProgress: { ...s.clipProgress, [clip.clip_id]: { percent: 2, eta: 0, currentFps: 0, phase: 'finding b-roll' } },
+          }));
+          const { generateAutoBroll } = await import('@/services/brollAuto');
+          const avoid = layoutType === 'hybrid' && pipStartSec != null && pipEndSec != null
+            ? [{ start: clip.start_time + pipStartSec, end: clip.start_time + pipEndSec }]
+            : [];
+          const result = await generateAutoBroll({ project, clip, vertical, avoidRanges: avoid });
+          if (result.items.length) {
+            await useClipStore.getState().updateClipEdits(clip.clip_id, { brolls: result.items });
+          }
+        } catch (err) {
+          console.warn('B-roll prep failed; rendering without B-roll:', err);
+        }
+      }
+
       // B-roll prep: user-curated B-roll from the Edit tab takes precedence
       // over the auto-planner. Each item references an OPFS file we read +
       // probe for duration.
       let brollPlan: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> | null = null;
-      const userBrolls = clip.edits?.brolls ?? [];
+      // Re-read: auto B-roll above may have just added items to this clip.
+      const freshClip = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id) ?? clip;
+      const userBrolls = freshClip.edits?.brolls ?? [];
       if (userBrolls.length && layoutType !== 'pip') {
         try {
           const { opfsReadFile } = await import('@/services/opfs');
@@ -319,70 +334,6 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           if (items.length) brollPlan = items;
         } catch (err) {
           console.warn('User B-roll prep failed; falling through to auto planner:', err);
-        }
-      }
-      const { pexelsKey, pixabayKey } = useSettingsStore.getState();
-      if (!brollPlan && styleConfig.export.broll && project.whisper_words && (pexelsKey || pixabayKey) && layoutType !== 'pip') {
-        try {
-          if (whisperWords === undefined) {
-            whisperWords = null;
-            const { opfsReadFile } = await import('@/services/opfs');
-            const f = await opfsReadFile(project.whisper_words);
-            whisperWords = JSON.parse(await f.text());
-          }
-          if (whisperWords?.length) {
-            set((s) => ({
-              clipProgress: { ...s.clipProgress, [clip.clip_id]: { percent: 2, eta: 0, currentFps: 0, phase: 'finding b-roll' } },
-            }));
-            const { planBroll } = await import('@/services/brollPlanner');
-            const avoid = layoutType === 'hybrid' && pipStartSec != null && pipEndSec != null
-              ? [{ start: clip.start_time + pipStartSec, end: clip.start_time + pipEndSec }]
-              : [];
-            const spans = planBroll(whisperWords, clip.start_time, clip.end_time, { avoidRanges: avoid });
-            if (spans.length) {
-              const { fetchBrollClip } = await import('@/services/brollService');
-              const orientation = vertical ? 'portrait' : 'landscape';
-              const keys = { pexels: pexelsKey || undefined, pixabay: pixabayKey || undefined };
-              const exclude = new Set<string>();
-              const items: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> = [];
-              for (const span of spans) {
-                if (!get().isProcessing) break;
-                const r = await fetchBrollClip(span.query, orientation, span.end - span.start, keys, exclude);
-                if (r) items.push({ startSec: span.start, endSec: span.end, file: r.file, clipDurationSec: r.candidate.durationSec });
-              }
-              if (items.length) {
-                brollPlan = items;
-                // Persist the auto-downloaded brolls so the Edit tab can
-                // display + tweak them next session. Each File goes into OPFS
-                // and we save a ClipBroll entry on clip.edits.brolls.
-                try {
-                  const { opfsWriteBytes } = await import('@/services/opfs');
-                  const persisted: import('@/types').ClipBroll[] = [];
-                  for (let i = 0; i < items.length; i++) {
-                    const it = items[i];
-                    const fileId = `${project.project_id}_autobroll_${clip.clip_id}_${i}_${Date.now()}`;
-                    const bytes = new Uint8Array(await it.file.arrayBuffer());
-                    await opfsWriteBytes(fileId, bytes);
-                    persisted.push({
-                      id: `auto_${i}_${Date.now()}`,
-                      startSec: it.startSec, endSec: it.endSec,
-                      fileId,
-                      label: it.file.name || `Auto B-roll ${i + 1}`,
-                    });
-                  }
-                  if (persisted.length) {
-                    await useClipStore.getState().updateClip(clip.clip_id, {
-                      edits: { ...(clip.edits ?? {}), brolls: persisted },
-                    });
-                  }
-                } catch (err) {
-                  console.warn('Auto B-roll persistence failed:', err);
-                }
-              }
-            }
-          }
-        } catch (err) {
-          console.warn('B-roll prep failed; rendering without B-roll:', err);
         }
       }
       if (!get().isProcessing) break; // cancelled during B-roll prep
@@ -409,6 +360,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             keepSegments,
             faceTrack,
             brollPlan,
+            brollSfx: !!styleConfig.export.broll_sfx,
             regionCrops: clip.edits?.regionCrops ?? template?.region_crops ?? null,
             layoutRange: clip.edits?.layoutRange ?? template?.layout_range ?? null,
           },

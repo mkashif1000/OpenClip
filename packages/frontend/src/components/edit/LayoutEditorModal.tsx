@@ -208,10 +208,12 @@ export function LayoutEditorModal({
     const onUp = () => setRangeDrag(null);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     document.body.style.userSelect = 'none';
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       document.body.style.userSelect = '';
     };
   }, [rangeDrag, dur]);
@@ -277,12 +279,14 @@ export function LayoutEditorModal({
     const onUp = () => setDrag(null);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     document.body.style.userSelect = 'none';
     document.body.style.cursor = drag.mode === 'move' ? 'grabbing' :
       drag.corner === 'tl' || drag.corner === 'br' ? 'nwse-resize' : 'nesw-resize';
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
     };
@@ -368,7 +372,7 @@ export function LayoutEditorModal({
                     setDrag({ idx: i, mode: 'move', startX: e.clientX, startY: e.clientY, original: { ...c } });
                   }}
                   className={cn(
-                    'absolute border-2 rounded-md cursor-grab active:cursor-grabbing',
+                    'absolute border-2 rounded-md cursor-grab active:cursor-grabbing touch-none',
                     isSel ? 'border-white ring-2 ring-white/30 bg-white/8 z-10' : 'border-white/60 bg-white/4 hover:bg-white/8',
                   )}
                   style={{
@@ -395,11 +399,11 @@ export function LayoutEditorModal({
                         });
                       }}
                       className={cn(
-                        'absolute w-3 h-3 bg-white border border-black/40 rounded-sm shadow-soft',
-                        corner === 'tl' && '-top-1.5 -left-1.5 cursor-nwse-resize',
-                        corner === 'tr' && '-top-1.5 -right-1.5 cursor-nesw-resize',
-                        corner === 'bl' && '-bottom-1.5 -left-1.5 cursor-nesw-resize',
-                        corner === 'br' && '-bottom-1.5 -right-1.5 cursor-nwse-resize',
+                        'absolute w-5 h-5 sm:w-3 sm:h-3 bg-white border border-black/40 rounded-sm shadow-soft touch-none',
+                        corner === 'tl' && '-top-2.5 -left-2.5 sm:-top-1.5 sm:-left-1.5 cursor-nwse-resize',
+                        corner === 'tr' && '-top-2.5 -right-2.5 sm:-top-1.5 sm:-right-1.5 cursor-nesw-resize',
+                        corner === 'bl' && '-bottom-2.5 -left-2.5 sm:-bottom-1.5 sm:-left-1.5 cursor-nesw-resize',
+                        corner === 'br' && '-bottom-2.5 -right-2.5 sm:-bottom-1.5 sm:-right-1.5 cursor-nwse-resize',
                       )}
                     />
                   ))}
@@ -466,12 +470,12 @@ export function LayoutEditorModal({
                 {/* Handles */}
                 <div
                   onPointerDown={(e) => { e.preventDefault(); setRangeDrag('start'); }}
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-soft cursor-ew-resize z-10"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-soft cursor-ew-resize z-10 touch-none"
                   style={{ left: `${(range.start / dur) * 100}%` }}
                 />
                 <div
                   onPointerDown={(e) => { e.preventDefault(); setRangeDrag('end'); }}
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-soft cursor-ew-resize z-10"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-5 h-5 sm:w-3.5 sm:h-3.5 rounded-full bg-white shadow-soft cursor-ew-resize z-10 touch-none"
                   style={{ left: `${(range.end / dur) * 100}%` }}
                 />
               </div>

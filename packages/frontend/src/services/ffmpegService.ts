@@ -20,6 +20,23 @@ export interface VideoInfo {
 }
 
 let ffmpegInstance: FFmpeg | null = null;
+const logRing: string[] = [];
+
+/** True when ffmpeg's recent output says the input has no audio stream. */
+export function lastRunHadNoAudio(): boolean {
+  return logRing.slice(-60).some((l) =>
+    /does not contain any stream|matches no streams|Output file #0 does not contain/i.test(l));
+}
+
+/**
+ * libx264 thread count. With automatic threading (-threads 0 → one per core)
+ * the ffmpeg.wasm multi-thread core deadlocks: the encode sits at frame 0
+ * forever and exports never finish. A small fixed pool is stable and fast;
+ * the single-thread core (low-end devices) must use exactly one.
+ */
+function x264Threads(): string[] {
+  return ['-threads', getPerformanceProfile().tier === 'low' ? '1' : '2'];
+}
 let loadPromise: Promise<void> | null = null;
 
 /**
@@ -38,6 +55,11 @@ export async function ensureFFmpegLoaded(
       if (onProgress) {
         ff.on('progress', ({ progress }) => onProgress(progress));
       }
+      // Keep the last few hundred ffmpeg log lines for diagnosing slow or
+      // stuck jobs (window.__ffLog in dev tools).
+      const ring = logRing;
+      (globalThis as unknown as { __ffLog?: string[] }).__ffLog = ring;
+      ff.on('log', ({ message }) => { ring.push(message); if (ring.length > 300) ring.shift(); });
 
       // Use CDN-hosted WASM for simplicity. The toBlobURL helper fetches
       // with credentials and re-serves from a blob: URL to satisfy COOP/COEP.
@@ -264,7 +286,7 @@ export async function createPreviewProxy(
     await ff.exec([
       '-y', '-i', `${dir}/src`,
       '-vf', `scale='min(${maxWidth},iw)':-2`,
-      '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30',
+      '-an', '-c:v', 'libx264', ...x264Threads(), '-preset', 'ultrafast', '-crf', '30',
       '-movflags', '+faststart', output,
     ]);
     const bytes = await ff.readFile(output) as Uint8Array;
@@ -355,11 +377,14 @@ export async function extractAudio(
   // Fallback: load the whole file into memory (works everywhere, heavier).
   const bytes = await opfsReadBytes(fileId);
   await ff.writeFile('audio_input.mp4', bytes);
-  await ff.exec(args('audio_input.mp4'));
-  const result = await ff.readFile(OUT) as Uint8Array;
-  await ff.deleteFile('audio_input.mp4').catch(() => {});
-  await ff.deleteFile(OUT).catch(() => {});
-  return result;
+  try {
+    await ff.exec(args('audio_input.mp4'));
+    return await ff.readFile(OUT) as Uint8Array;
+  } finally {
+    // Always free the in-memory copy — it can be hundreds of MB.
+    await ff.deleteFile('audio_input.mp4').catch(() => {});
+    await ff.deleteFile(OUT).catch(() => {});
+  }
 }
 
 /**
@@ -491,11 +516,13 @@ async function extractPcm(
 
   const bytes = await opfsReadBytes(fileId);
   await ff.writeFile('pcm_input', bytes);
-  await ff.exec(args('pcm_input'));
-  const result = await ff.readFile(OUT) as Uint8Array;
-  await ff.deleteFile('pcm_input').catch(() => {});
-  await ff.deleteFile(OUT).catch(() => {});
-  return result;
+  try {
+    await ff.exec(args('pcm_input'));
+    return await ff.readFile(OUT) as Uint8Array;
+  } finally {
+    await ff.deleteFile('pcm_input').catch(() => {});
+    await ff.deleteFile(OUT).catch(() => {});
+  }
 }
 
 /**
@@ -576,6 +603,38 @@ export async function extractPcmF32Mono(
  * Extract several source segments, concatenate them, and encode one AAC
  * track — the audio counterpart of rendering with silence cuts applied.
  */
+/** In-place linear fade-in/out on interleaved f32le PCM bytes. */
+function applyEdgeFades(bytes: Uint8Array, sampleRate: number, channels: number, fadeSec: number): void {
+  if (bytes.byteOffset % 4 !== 0) return; // can't view unaligned — skip (rare)
+  const samples = new Float32Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 4));
+  const frames = Math.floor(samples.length / channels);
+  const fadeFrames = Math.min(Math.floor(sampleRate * fadeSec), Math.floor(frames / 2));
+  for (let f = 0; f < fadeFrames; f++) {
+    const g = f / fadeFrames;
+    for (let c = 0; c < channels; c++) {
+      samples[f * channels + c] *= g;
+      samples[(frames - 1 - f) * channels + c] *= g;
+    }
+  }
+}
+
+/**
+ * A silent stereo AAC track of the given length — used when the source video
+ * has no audio stream (screen recordings, muted B-roll edits…) so the export
+ * still produces a normal MP4 instead of failing.
+ */
+export async function makeSilentAac(durationSec: number): Promise<Uint8Array> {
+  const ff = await ensureFFmpegLoaded();
+  const SR = 44100;
+  const frames = Math.max(1, Math.ceil(durationSec * SR));
+  await ff.writeFile('silence.pcm', new Uint8Array(frames * 2 * 4));
+  await ff.exec(['-y', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'silence.pcm', '-c:a', 'aac', '-b:a', '64k', 'silence.aac']);
+  const out = await ff.readFile('silence.aac') as Uint8Array;
+  await ff.deleteFile('silence.pcm').catch(() => {});
+  await ff.deleteFile('silence.aac').catch(() => {});
+  return out;
+}
+
 export async function extractConcatAudioAac(
   fileId: string,
   segments: Array<{ start: number; end: number }>,
@@ -590,6 +649,9 @@ export async function extractConcatAudioAac(
   for (const seg of segments) {
     const dur = Math.max(seg.end - seg.start, 0.01);
     const pcm = await extractPcm(fileId, seg.start, dur, SR, 2);
+    // A hard butt-splice of two waveforms clicks audibly. A ~8 ms fade at
+    // each join is inaudible as a dip but removes the click entirely.
+    if (segments.length > 1) applyEdgeFades(pcm, SR, 2, 0.008);
     parts.push(pcm);
     total += pcm.length;
   }
@@ -721,6 +783,7 @@ export async function muxVideoAudio(
       '-i', 'mux_video.h264',
       '-i', 'mux_audio.aac',
       '-c:v', 'libx264',
+      ...x264Threads(),
       '-preset', 'ultrafast',
       '-crf', '18',
       '-pix_fmt', 'yuv420p',
@@ -804,6 +867,7 @@ export async function encodeRgbaFramesToH264(
     '-i', 'seg_frames.rgba',
     '-an',
     '-c:v', 'libx264',
+    ...x264Threads(),
     '-preset', 'fast',
     '-crf', '20',
     '-pix_fmt', 'yuv420p',

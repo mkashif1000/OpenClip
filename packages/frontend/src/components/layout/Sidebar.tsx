@@ -10,7 +10,6 @@ import { getPerformanceProfile } from '@/services/performanceProfile';
 
 export function Sidebar() {
   const { projects, currentProjectId, loadProjects, createProject, selectProject, deleteProject, renameProject } = useProjectStore();
-  const setClips = useClipStore((s) => s.setClips);
   const { sidebarCollapsed, toggleSidebar } = useUIStore();
   const [storageInfo, setStorageInfo] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -38,27 +37,43 @@ export function Sidebar() {
     loadProjects();
   }, [loadProjects]);
 
+  // Shrinking to phone/tablet width closes the drawer so it never covers the
+  // editor unexpectedly.
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const onChange = () => {
+      if (mq.matches && !useUIStore.getState().sidebarCollapsed) useUIStore.getState().toggleSidebar();
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const handleNewProject = async () => {
-    const project = await createProject(`Project ${projects.length + 1}`);
-    setClips(project.clips || []);
+    await createProject(`Project ${projects.length + 1}`);
+    useUIStore.getState().setActiveTab('import');
+    if (isNarrow()) toggleSidebar();
   };
 
   const handleImportBackup = async (file: File) => {
     try {
       const backup = await readProjectBackup(file);
       const project = await createProject(`${backup.project.name} (restored)`);
-      await useProjectStore.getState().updateCurrentProject({ styles: backup.project.styles });
-      setClips(backup.project.clips.map((clip, index) => ({ ...clip, index, status: 'pending', output_file: null })));
+      // Styles live in their own table — save them there, not on the project row.
+      const { useStyleStore } = await import('@/stores/styleStore');
+      useStyleStore.getState().setStyles(backup.project.styles);
+      await useStyleStore.getState().saveStyles();
+      const { dbSaveClips } = await import('@/services/db');
+      await dbSaveClips(project.project_id, backup.project.clips.map((clip, index) => ({ ...clip, index: index + 1, status: 'pending' as const, output_file: null })));
       await selectProject(project.project_id);
     } catch (error) {
       alert(error instanceof Error ? error.message : 'Could not import this backup.');
     }
   };
 
+  const isNarrow = () => typeof window !== 'undefined' && window.innerWidth < 1024;
   const handleSelect = async (id: string) => {
-    await selectProject(id);
-    const project = useProjectStore.getState().currentProject;
-    if (project) setClips(project.clips || []);
+    await selectProject(id); // hydrates clips + styles
+    if (isNarrow()) toggleSidebar();
   };
 
   if (sidebarCollapsed) {
@@ -72,7 +87,10 @@ export function Sidebar() {
   }
 
   return (
-    <div className="w-60 glass-subtle border-r border-border flex flex-col shrink-0">
+    <>
+    {/* On phones/tablets the open sidebar floats over the editor. */}
+    <div aria-hidden className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={toggleSidebar} />
+    <div className="w-60 glass-subtle border-r border-border flex flex-col shrink-0 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-72 max-lg:bg-[#0d0d0f] max-lg:shadow-2xl">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <span className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">Projects</span>
         <button onClick={toggleSidebar} className="p-1 rounded-md hover:bg-white/5 text-text-muted">
@@ -209,5 +227,6 @@ export function Sidebar() {
         )}
       </div>
     </div>
+    </>
   );
 }

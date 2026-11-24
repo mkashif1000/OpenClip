@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import type { Project, FileUpload } from '@/types';
+import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TITLE_STYLE, DEFAULT_EXPORT } from '@/types';
+import { getPodcastStyleConfig } from '@/data/premadeTemplates';
 import {
   dbSaveProject, dbGetProject, dbListProjects, dbDeleteProject,
-  dbUpdateProject, dbRegisterFile, dbGetProjectFiles,
+  dbUpdateProject, dbRegisterFile, dbGetProjectFiles, dbSaveStyles,
 } from '@/services/db';
 import { opfsWriteFile, opfsDeleteFiles } from '@/services/opfs';
 import { createPreviewProxy, probeVideoFile } from '@/services/ffmpegService';
@@ -139,41 +141,50 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       srt_file: null,
       json_file: null,
       clips: [],
-      styles: {
-        subtitle: {
-          font_name: 'Arial', font_size: null, bold: true,
-          primary_color: '#FFFFFF', highlight_color: '#FFFF00',
-          outline_color: '#000000', outline_width: 4,
-          position: 'bottom', margin_v: null,
-        },
-        title: {
-          font_size: null, font_color: '#FFFFFF', bg_color: '#000000',
-          bg_opacity: 0.75, padding: 20, position: 'top',
-          position_y: 5, border_radius: 6, max_chars_per_line: null,
-        },
-        export: {
-          format: 'match_source', width: 720, height: 1280,
-          codec: 'libx264', crf: 23, preset: 'fast', audio_bitrate: '128k',
-        },
+      // New projects start on a good-looking default (bold captions + title)
+      // so skipping the Style step never produces unstyled clips.
+      styles: getPodcastStyleConfig('pod_title_captions') ?? {
+        subtitle: { ...DEFAULT_SUBTITLE_STYLE },
+        title: { ...DEFAULT_TITLE_STYLE },
+        export: { ...DEFAULT_EXPORT },
       },
       status: 'idle',
     };
 
     await dbSaveProject(project);
+    await dbSaveStyles(id, project.styles);
     projectIdGlobal = id;
     set((s) => ({
       projects: [project, ...s.projects],
       currentProjectId: id,
       currentProject: project,
     }));
+    const [{ useStyleStore }, { useClipStore }] = await Promise.all([import('./styleStore'), import('./clipStore')]);
+    useStyleStore.setState({ styles: project.styles });
+    useClipStore.setState({ clips: [], selectedClipId: null });
     return project;
   },
 
   selectProject: async (id) => {
     set({ loading: true });
+    // Never lose an in-flight edit from the project we're leaving.
+    await (await import('./clipStore')).flushPendingClipWrites().catch(() => {});
     projectIdGlobal = id;
     const project = await dbGetProject(id);
+    if (projectIdGlobal !== id) return; // a newer selection won the race
     set({ currentProjectId: id, currentProject: project, loading: false });
+    // Every workspace sees the selected project's clips + styles. (Advanced
+    // mode used to keep the previous project's styles and save them into the
+    // newly selected project.)
+    if (project) {
+      const [{ useStyleStore }, { useClipStore }] = await Promise.all([import('./styleStore'), import('./clipStore')]);
+      useStyleStore.setState({ styles: project.styles });
+      const prevSelected = useClipStore.getState().selectedClipId;
+      useClipStore.setState({
+        clips: project.clips,
+        selectedClipId: project.clips.some((c) => c.clip_id === prevSelected) ? prevSelected : null,
+      });
+    }
     if (project?.video_file?.path && project.preview_file?.path) {
       registerPreviewSource(project.video_file.path, project.preview_file.path);
     } else if (project?.video_file) {

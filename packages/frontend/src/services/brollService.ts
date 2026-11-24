@@ -13,6 +13,10 @@ export interface BrollCandidate {
   width: number;
   height: number;
   durationSec: number;
+  /** Small preview image for pickers. */
+  thumb?: string;
+  /** Page on the provider site (attribution). */
+  pageUrl?: string;
 }
 
 export interface BrollSearchKeys {
@@ -21,6 +25,13 @@ export interface BrollSearchKeys {
 }
 
 export type BrollOrientation = 'portrait' | 'landscape';
+
+/**
+ * B-roll is shown for a few seconds over a ≤1080p export, so a ~1280px long
+ * edge is plenty — and keeps downloads small and decoding cheap on low-end
+ * laptops and phones.
+ */
+const TARGET_LONG_EDGE = 1280;
 
 /**
  * Search both providers for a query and return ranked candidates whose
@@ -88,6 +99,15 @@ export async function fetchBrollClip(
   return null;
 }
 
+/** Download one chosen candidate into memory as a File. */
+export async function downloadBrollCandidate(c: BrollCandidate, signal?: AbortSignal): Promise<File> {
+  const res = await fetch(c.url, { signal });
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const buf = await res.arrayBuffer();
+  if (buf.byteLength < 1024) throw new Error('Download was empty');
+  return new File([buf], `broll_${c.provider}_${c.id}.mp4`, { type: 'video/mp4' });
+}
+
 // ─── Pexels ─────────────────────────────────────────────────────────────────
 
 async function searchPexels(
@@ -101,7 +121,7 @@ async function searchPexels(
   if (!res.ok) return [];
   const json = await res.json() as {
     videos?: Array<{
-      id: number; duration: number;
+      id: number; duration: number; image?: string; url?: string;
       video_files?: Array<{ link: string; width: number; height: number; quality?: string; file_type?: string }>;
     }>;
   };
@@ -111,11 +131,12 @@ async function searchPexels(
     const files = (v.video_files ?? []).filter((f) => (f.file_type ?? '').includes('mp4') && f.width && f.height);
     if (!files.length) continue;
     const best = files.sort((a, b) =>
-      Math.abs(Math.max(a.width, a.height) - 1280) - Math.abs(Math.max(b.width, b.height) - 1280),
+      Math.abs(Math.max(a.width, a.height) - TARGET_LONG_EDGE) - Math.abs(Math.max(b.width, b.height) - TARGET_LONG_EDGE),
     )[0];
     out.push({
       provider: 'pexels', id: String(v.id), url: best.link,
       width: best.width, height: best.height, durationSec: v.duration || 0,
+      thumb: v.image, pageUrl: v.url,
     });
   }
   return out;
@@ -133,8 +154,8 @@ async function searchPixabay(
   if (!res.ok) return [];
   const json = await res.json() as {
     hits?: Array<{
-      id: number; duration: number;
-      videos?: Record<string, { url: string; width: number; height: number }>;
+      id: number; duration: number; pageURL?: string;
+      videos?: Record<string, { url: string; width: number; height: number; thumbnail?: string }>;
     }>;
   };
   const out: BrollCandidate[] = [];
@@ -142,11 +163,12 @@ async function searchPixabay(
     const variants = Object.values(h.videos ?? {}).filter((f) => f.url && f.width && f.height);
     if (!variants.length) continue;
     const best = variants.sort((a, b) =>
-      Math.abs(Math.max(a.width, a.height) - 1280) - Math.abs(Math.max(b.width, b.height) - 1280),
+      Math.abs(Math.max(a.width, a.height) - TARGET_LONG_EDGE) - Math.abs(Math.max(b.width, b.height) - TARGET_LONG_EDGE),
     )[0];
     out.push({
       provider: 'pixabay', id: String(h.id), url: best.url,
       width: best.width, height: best.height, durationSec: h.duration || 0,
+      thumb: h.videos?.tiny?.thumbnail || h.videos?.small?.thumbnail || best.thumbnail, pageUrl: h.pageURL,
     });
   }
   return out;

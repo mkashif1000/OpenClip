@@ -161,3 +161,39 @@ export function planBroll(
 
   return spans;
 }
+
+/**
+ * Turn AI-suggested cues (from the clip-finder prompt) into spans. Each cue
+ * lands exactly at its timestamp and runs ~3s (or the suggested length),
+ * respecting the same taste rules as the keyword planner: protect the hook
+ * and payoff, keep a gap between cutaways, cap total coverage.
+ */
+export function planBrollFromCues(
+  cues: Array<{ at: number; query: string; duration?: number }>,
+  clipStart: number,
+  clipEnd: number,
+  options: BrollPlanOptions = {},
+): BrollSpan[] {
+  const o = { ...DEFAULTS, ...options, hookSkipSec: options.hookSkipSec ?? 2, minGapSec: options.minGapSec ?? 4 };
+  const clipDur = clipEnd - clipStart;
+  const regionStart = clipStart + o.hookSkipSec;
+  const regionEnd = clipEnd - o.payoffSkipSec;
+  const maxCoverage = clipDur * o.maxCoverageFrac;
+  const avoid = options.avoidRanges ?? [];
+  const spans: BrollSpan[] = [];
+  let coverage = 0;
+  let lastEnd = -Infinity;
+  for (const cue of [...cues].sort((a, b) => a.at - b.at)) {
+    const start = Math.max(cue.at, regionStart);
+    if (start - lastEnd < o.minGapSec) continue;
+    const dur = Math.min(o.maxDurSec + 1, Math.max(o.minDurSec, cue.duration ?? 3));
+    const end = Math.min(start + dur, regionEnd);
+    if (end - start < 1.5) continue;
+    if (avoid.some((r) => start < r.end && end > r.start)) continue;
+    if (coverage + (end - start) > maxCoverage) break;
+    spans.push({ start, end, query: cue.query });
+    coverage += end - start;
+    lastEnd = end;
+  }
+  return spans;
+}

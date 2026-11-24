@@ -21,7 +21,7 @@ test('landing page opens Quick Mode and exposes the Advanced workspace escape ha
   await expect(page.getByRole('button', { name: /Landing page/i })).toHaveCount(0);
 
   // 4. Quick Mode starts with a guided source step, not the Advanced sidebar.
-  await expect(page.getByRole('heading', { name: 'Start with your video.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Drop in a long video.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose video' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Advanced mode', exact: true })).toBeVisible();
 

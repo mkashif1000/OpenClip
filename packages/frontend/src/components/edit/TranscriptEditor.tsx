@@ -15,6 +15,8 @@ interface Props {
   clip: ClipData;
   words: WhisperWord[] | null;
   loading: boolean;
+  /** Timings were derived from subtitles, not real word timestamps. */
+  approximate?: boolean;
   playheadSec: number;
   onCutsChange: (cuts: Range[]) => void | Promise<void>;
   onSeek: (sec: number) => void;
@@ -22,7 +24,7 @@ interface Props {
 
 const SENTENCE_GAP = 0.7;
 
-export function TranscriptEditor({ clip, words, loading, playheadSec, onCutsChange, onSeek }: Props) {
+export function TranscriptEditor({ clip, words, loading, approximate, playheadSec, onCutsChange, onSeek }: Props) {
   const cuts = clip.edits?.cutRanges ?? [];
   const [mode, setMode] = useState<'seek' | 'cut'>('seek');
   const [query, setQuery] = useState('');
@@ -158,8 +160,8 @@ export function TranscriptEditor({ clip, words, loading, playheadSec, onCutsChan
     return (
       <div className="flex flex-col items-center justify-center h-full min-h-48 text-center px-6 text-text-muted">
         <FileQuestion className="w-8 h-8 text-text-dim mb-3" strokeWidth={1.5} />
-        <p className="text-sm text-text">No AI transcript yet</p>
-        <p className="text-xs text-text-dim mt-1">Generate one in the Import tab to edit words.</p>
+        <p className="text-sm text-text">No transcript yet</p>
+        <p className="text-xs text-text-dim mt-1">Add or generate a transcript to edit this clip by its words.</p>
       </div>
     );
   }
@@ -190,8 +192,11 @@ export function TranscriptEditor({ clip, words, loading, playheadSec, onCutsChan
           ))}
         </div>
         <p className="text-[11px] text-text-muted leading-relaxed">
-          {mode === 'seek' ? 'Click a word or timestamp to seek. Cuts stay unchanged.' : 'Click a word to cut or restore it. Cuts are removed from the export.'}
+          {mode === 'seek' ? 'Tap a word to jump there.' : 'Tap a word to cut or restore it. Cut words are removed from the export.'}
         </p>
+        {approximate && (
+          <p className="text-[10px] text-text-dim leading-relaxed">Word timing is estimated from your subtitles. Generate an AI transcript for word-perfect cuts.</p>
+        )}
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-text-dim pointer-events-none" />
           <input

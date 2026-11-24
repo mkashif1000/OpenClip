@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Loader2, Settings, Film, Captions, Scissors, Palette, Download } from 'lucide-react';
-import { useClipStore } from '@/stores/clipStore';
+import { ArrowLeft, ArrowRight, Check, Loader2, Settings, Film, Captions, Scissors, Palette, Download, Pencil, Plus } from 'lucide-react';
+import { EditTab } from '@/components/tabs/EditTab';
+import { useClipStore, flushPendingClipWrites } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -22,41 +23,47 @@ import { dbGetTemplates, dbGetProject } from '@/services/db';
 import type { Template } from '@/types';
 import './quick-mode.css';
 
-type QuickStep = 'video' | 'transcript' | 'clips' | 'style' | 'export';
+type QuickStep = 'video' | 'transcript' | 'clips' | 'style' | 'edit' | 'export';
 
-const STEP_ORDER: QuickStep[] = ['video', 'transcript', 'clips', 'style', 'export'];
-const STEP_ICONS = { video: Film, transcript: Captions, clips: Scissors, style: Palette, export: Download };
+const STEP_ORDER: QuickStep[] = ['video', 'transcript', 'clips', 'style', 'edit', 'export'];
+const STEP_ICONS = { video: Film, transcript: Captions, clips: Scissors, style: Palette, edit: Pencil, export: Download };
 
 const STEP_META: Record<QuickStep, { label: string; eyebrow: string; title: string; description: string }> = {
   video: {
     label: 'Import',
-    eyebrow: 'Step 1 of 5',
-    title: 'Start with your video.',
-    description: 'Choose a long-form recording. It stays on this device while OpenClip prepares your workspace.',
+    eyebrow: 'Step 1 of 6',
+    title: 'Drop in a long video.',
+    description: 'Podcast, interview, stream or lecture. It never leaves this device.',
   },
   transcript: {
     label: 'Transcript',
-    eyebrow: 'Step 2 of 5',
-    title: 'Add your transcript once.',
-    description: 'Upload an existing SRT transcript or generate one privately in your browser.',
+    eyebrow: 'Step 2 of 6',
+    title: 'Get the transcript.',
+    description: 'One click — it runs privately in your browser. Already have subtitles? Upload the SRT instead.',
   },
   clips: {
     label: 'Find clips',
-    eyebrow: 'Step 3 of 5',
-    title: 'Find the moments worth sharing.',
-    description: 'OpenClip will turn your transcript into a focused set of short clips you can export together.',
+    eyebrow: 'Step 3 of 6',
+    title: 'Find the viral moments.',
+    description: 'Let a free AI chatbot pick the best moments (and B-roll ideas), or find them instantly on this device.',
   },
   style: {
     label: 'Style',
-    eyebrow: 'Step 4 of 5',
-    title: 'Make every clip feel consistent.',
-    description: 'Preview a premade or saved template, add background audio, and place your logo before exporting.',
+    eyebrow: 'Step 4 of 6',
+    title: 'Pick a look.',
+    description: 'Choose a caption template. Add your logo or music if you like — you can change everything later.',
+  },
+  edit: {
+    label: 'Edit',
+    eyebrow: 'Step 5 of 6',
+    title: 'Polish each clip.',
+    description: 'Trim, fix the title, remove silences, add B-roll. Optional — skip ahead if they already look good.',
   },
   export: {
     label: 'Export',
-    eyebrow: 'Step 5 of 5',
-    title: 'Render and save your clips.',
-    description: 'Review the queue, keep the recommended output settings, and render locally when you are ready.',
+    eyebrow: 'Step 6 of 6',
+    title: 'Export your clips.',
+    description: 'Render on this device and download. Keep this tab open while it works.',
   },
 };
 
@@ -137,8 +144,15 @@ export function QuickModeWorkspace() {
     if (candidateIndex >= 1 && !hasVideo) return false;
     if (candidateIndex >= 2 && !hasCaptions) return false;
     if (candidateIndex >= 3 && !hasClips) return false;
-    if (candidateIndex >= 4 && !styleApplied) return false;
     return true;
+  };
+
+  const startNewProject = async () => {
+    // A blank project; the Upload step then fills it.
+    await useProjectStore.getState().createProject('New project');
+    setClips([]);
+    setStyleApplied(false);
+    setStep('video');
   };
 
   const handleVideoUploaded = async () => {
@@ -173,13 +187,14 @@ export function QuickModeWorkspace() {
     setStyleError(null);
     try {
       await Promise.all(clips.map((clip) => updateClip(clip.clip_id, { edits: styleQuickClip(clip, selectedStyleChoice).edits })));
+      await flushPendingClipWrites();
       // Per-clip assignments would otherwise override the new project style.
       for (const clip of clips) useClipTemplateStore.getState().setClipTemplate(clip.clip_id, null);
       setStyles(mergeQuickStyle(selectedStyleChoice, currentStyles));
       await useStyleStore.getState().saveStyles();
 
       setStyleApplied(true);
-      setStep('export');
+      setStep('edit');
     } catch (error) {
       console.error('Quick Mode style apply failed:', error);
       setStyleError('Could not save the complete style change. Please retry before exporting.');
@@ -194,6 +209,7 @@ export function QuickModeWorkspace() {
     else if (step === 'transcript' && hasCaptions) setStep('clips');
     else if (step === 'clips' && hasClips) setStep('style');
     else if (step === 'style') void applyStyle();
+    else if (step === 'edit') setStep('export');
   };
 
   const nextLabel = step === 'video'
@@ -201,8 +217,10 @@ export function QuickModeWorkspace() {
     : step === 'transcript'
       ? 'Find clips'
       : step === 'clips'
-        ? 'Open style'
-        : 'Apply style & continue';
+        ? 'Choose a style'
+        : step === 'edit'
+          ? 'Continue to export'
+          : 'Apply style & continue';
 
   return (
     <div className="quick-workspace min-h-screen text-text selection:bg-[#f5f5f5]/20" data-quick-step={step}>
@@ -221,6 +239,7 @@ export function QuickModeWorkspace() {
                 <button
                   key={item}
                   type="button"
+                  aria-label={STEP_META[item].label}
                   disabled={!enabled}
                   onClick={() => setStep(item)}
                   className={cn(
@@ -230,10 +249,11 @@ export function QuickModeWorkspace() {
                   )}
                   aria-current={active ? 'step' : undefined}
                 >
-                  <span className={cn('hidden h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[9px] sm:flex', active ? 'border-black/10 bg-black/10' : done ? 'border-success/40 bg-success/10 text-success' : 'border-white/15')}>
+                  <span className={cn('hidden h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[9px] md:flex', active ? 'border-black/10 bg-black/10' : done ? 'border-success/40 bg-success/10 text-success' : 'border-white/15')}>
                     {done && !active ? <Check className="h-3 w-3" /> : index + 1}
                   </span>
-                  {STEP_META[item].label}
+                  <span className={cn(!active && 'hidden md:inline')}>{STEP_META[item].label}</span>
+                  {!active && <span className="md:hidden">{index + 1}</span>}
                 </button>
               );
             })}
@@ -241,7 +261,7 @@ export function QuickModeWorkspace() {
 
           <div className="flex min-w-0 items-center justify-self-end gap-1.5 sm:gap-2">
             {projects.length > 0 && (
-              <label className="hidden min-w-0 max-w-[160px] items-center gap-2 rounded-xl border border-white/[.07] bg-white/[.035] px-3 py-2 sm:flex xl:max-w-[128px]">
+              <label className="hidden min-w-0 max-w-[160px] items-center gap-2 rounded-xl border border-white/[.07] bg-white/[.035] px-3 py-2 sm:flex xl:hidden">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
                 <select
                   value={project?.project_id ?? ''}
@@ -253,6 +273,11 @@ export function QuickModeWorkspace() {
                 </select>
               </label>
             )}
+            {hasVideo && (
+              <button type="button" onClick={() => { void startNewProject(); }} className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[.07] bg-black/20 text-text-muted hover:bg-white/[.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:inline-flex" title="New project" aria-label="New project">
+                <Plus className="h-4 w-4" />
+              </button>
+            )}
             <WorkspaceModeSwitch />
             <button onClick={openSettings} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[.07] bg-black/20 text-text-muted hover:bg-white/[.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70" aria-label="Open settings" title="Settings">
               <Settings className="h-4 w-4" />
@@ -263,7 +288,7 @@ export function QuickModeWorkspace() {
 
       <main className="mx-auto max-w-[1200px] px-4 pb-8 pt-7 sm:px-6 lg:pt-10">
         <div className="min-w-0">
-          <div className="quick-step-heading mb-7 grid items-end gap-5 md:grid-cols-[minmax(0,1fr)_220px]">
+          <div className={cn('quick-step-heading mb-6 grid items-end gap-5 md:grid-cols-[minmax(0,1fr)_220px]', step === 'edit' && 'quick-step-heading--compact')}>
             <div className="min-w-0">
               <div className="mb-4 flex items-center gap-2.5"><span className="quick-icon"><StepIcon className="h-5 w-5" aria-hidden="true" /></span><div><p className="quick-kicker">Quick workspace</p><p className="mt-1 text-xs text-text-muted">{meta.eyebrow} <span className="mx-1.5 text-white/20">/</span> {meta.label}</p></div></div>
               <h1 className="text-[28px] font-semibold leading-[1.15] tracking-[-.035em] text-white sm:text-4xl">{meta.title}</h1>
@@ -271,19 +296,32 @@ export function QuickModeWorkspace() {
             </div>
             <div className="quick-panel-soft hidden p-4 md:block">
               <p className="text-[10px] font-semibold uppercase tracking-[.1em] text-text-dim">{project ? 'Current project' : 'A focused workflow'}</p>
-              <p className={cn('mt-2 text-sm font-medium leading-5 text-white', project && 'truncate')} title={project?.name}>{project?.name ?? 'One video. More possibilities.'}</p>
+              {project && projects.length > 1 ? (
+                <select
+                  value={project.project_id}
+                  onChange={(event) => { if (event.target.value) void selectProject(event.target.value); }}
+                  disabled={locked}
+                  aria-label="Switch project"
+                  title={project.name}
+                  className="mt-2 w-full truncate rounded-lg border border-white/[.07] bg-black/20 px-2 py-1.5 text-sm font-medium text-white outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                >
+                  {projects.map((item) => <option key={item.project_id} value={item.project_id}>{item.name}</option>)}
+                </select>
+              ) : (
+                <p className={cn('mt-2 text-sm font-medium leading-5 text-white', project && 'truncate')} title={project?.name}>{project?.name ?? 'One video. More possibilities.'}</p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-text-muted"><span className="h-1.5 w-1.5 rounded-full bg-[#f5f5f5]" />{hasClips ? `${clips.length} clips in your batch` : hasCaptions ? 'Transcript ready' : hasVideo ? 'Source video ready' : 'Import → style → export'}</div>
             </div>
           </div>
 
-          <div className="quick-progress mb-7 grid grid-cols-5 gap-1.5" role="progressbar" aria-label="Workflow step" aria-valuemin={1} aria-valuemax={STEP_ORDER.length} aria-valuenow={stepIndex + 1} aria-valuetext={meta.eyebrow}>
+          <div className="quick-progress mb-6 grid grid-cols-6 gap-1.5" role="progressbar" aria-label="Workflow step" aria-valuemin={1} aria-valuemax={STEP_ORDER.length} aria-valuenow={stepIndex + 1} aria-valuetext={meta.eyebrow}>
             {STEP_ORDER.map((item, index) => <span key={item} className="h-1 rounded-full" data-state={index < stepIndex ? 'done' : index === stepIndex ? 'current' : 'upcoming'} />)}
           </div>
 
           <div key={step} className="quick-step-content">
             {step === 'video' && <QuickVideoStep project={project} onUploaded={handleVideoUploaded} onBusyChange={setMediaBusy} />}
             {step === 'transcript' && <QuickTranscriptStep project={project} onCaptionsChanged={handleCaptionsChanged} onBusyChange={setMediaBusy} />}
-            {step === 'clips' && <QuickClipsStep key={projectId} project={project} clips={clips} onClipsDetected={handleClipsDetected} onContinue={() => setStep('style')} onBusyChange={setMediaBusy} />}
+            {step === 'clips' && <QuickClipsStep key={projectId} project={project} clips={clips} onClipsDetected={handleClipsDetected} onContinue={() => setStep('style')} onBusyChange={setMediaBusy} onEditClip={(id) => { useClipStore.getState().selectClip(id); setStep('edit'); }} />}
             {step === 'style' && (
               <QuickStyleStep
                 key={projectId}
@@ -298,7 +336,12 @@ export function QuickModeWorkspace() {
                 error={styleError}
               />
             )}
-            {step === 'export' && <QuickExportPanel onOpenAdvanced={() => setWorkspaceMode('advanced')} />}
+            {step === 'edit' && (
+              <div className="quick-edit-frame -mx-2 overflow-hidden rounded-2xl border border-white/[.06] bg-black/20 sm:mx-0 lg:h-[calc(100vh-190px)] lg:min-h-[620px]">
+                <EditTab onExport={() => setStep('export')} />
+              </div>
+            )}
+            {step === 'export' && <QuickExportPanel onOpenAdvanced={() => setWorkspaceMode('advanced')} onEdit={() => setStep('edit')} />}
           </div>
 
           {styleError && step !== 'style' && <p role="alert" className="mt-4 text-xs text-error">{styleError}</p>}

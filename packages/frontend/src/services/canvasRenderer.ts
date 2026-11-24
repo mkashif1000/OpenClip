@@ -1,4 +1,5 @@
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
+import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 /**
  * Canvas 2D export renderer — shares overlay drawing and crop geometry with preview.
  * Handles: TitleOverlay, SubtitleOverlay, LogoOverlay, PIP layout.
@@ -142,14 +143,14 @@ export function renderFrame(job: FrameRenderJob): void {
   // ─── Title overlay ──────────────────────────────────────────────────────────
   const titleStyle = styleConfig.title;
   if (clip.title) {
-    drawTitleOverlay(ctx, clip.title, titleStyleFromConfig(titleStyle, width, height, clip.edits?.titleColors), width, height);
+    drawTitleOverlay(ctx, clip.title, titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors), width, height);
   }
 
   // ─── Subtitle overlay ───────────────────────────────────────────────────────
   const subStyle = styleConfig.subtitle;
   const entries = clip.entries || [];
   if (entries.length > 0) {
-    const captionStyle = subtitleStyleFromConfig(subStyle, width, height);
+    const captionStyle = subtitleStyleFromConfig(scaleSubtitleConfig(subStyle, width, height), width, height);
     if (autoSplitSeam !== null && styleConfig.export?.auto_split_center_captions === true) {
       // An ephemeral visual-center anchor, not a persisted last-line baseline.
       // Rebuilding the style every frame restores the user's normal position.

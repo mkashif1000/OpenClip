@@ -4,13 +4,17 @@ import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TITLE_STYLE, DEFAULT_EXPORT } from '@/t
 import { dbSaveStyles, dbGetStyles } from '@/services/db';
 import { getCurrentProjectId } from './projectStore';
 
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
+// One pending save per project, so switching projects mid-debounce never
+// drops the previous project's last change.
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 function debouncedSave(projectId: string, styles: StyleConfig) {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
+  const prev = saveTimers.get(projectId);
+  if (prev) clearTimeout(prev);
+  saveTimers.set(projectId, setTimeout(() => {
+    saveTimers.delete(projectId);
     dbSaveStyles(projectId, styles).catch(() => {});
-  }, 500);
+  }, 400));
 }
 
 interface StyleState {

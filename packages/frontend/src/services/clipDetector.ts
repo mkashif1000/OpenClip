@@ -99,6 +99,8 @@ export async function loadClipsFromJsonFile(
     entries: c.entries as SubtitleEntry[],
     status: 'pending' as const,
     output_file: null,
+    ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
+    ...(c.broll.length ? { brollCues: c.broll } : {}),
   }));
 }
 
@@ -125,6 +127,8 @@ export async function loadClipsFromJsonData(
     entries: c.entries as SubtitleEntry[],
     status: 'pending' as const,
     output_file: null,
+    ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
+    ...(c.broll.length ? { brollCues: c.broll } : {}),
   }));
 }
 

@@ -1,11 +1,12 @@
-import { Info, Layers, Monitor, HardDrive, ArrowUpRight } from 'lucide-react';
+import { Info, Layers, Monitor, HardDrive, ArrowUpRight, Pencil } from 'lucide-react';
+import { FORMAT_PRESETS } from '@/types';
 import { ProcessingPanel } from '@/components/processing/ProcessingPanel';
 import { OutputGallery } from '@/components/processing/OutputGallery';
 import { useClipStore } from '@/stores/clipStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { useProcessingStore } from '@/stores/processingStore';
 
-export function QuickExportPanel({ onOpenAdvanced }: { onOpenAdvanced: () => void }) {
+export function QuickExportPanel({ onOpenAdvanced, onEdit }: { onOpenAdvanced: () => void; onEdit?: () => void }) {
   const clips = useClipStore((s) => s.clips);
   const output = useStyleStore((s) => s.styles.export);
   const isProcessing = useProcessingStore((s) => s.isProcessing);
@@ -14,9 +15,9 @@ export function QuickExportPanel({ onOpenAdvanced }: { onOpenAdvanced: () => voi
   const duration = clips.reduce((total, clip) => total + clip.duration, 0);
   return (
     <section className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="hidden gap-3 sm:grid sm:grid-cols-3">
         <SummaryCard icon={<Layers className="h-4 w-4" />} title="Clips in this batch" value={String(clips.length).padStart(2, '0')} text={`${Math.floor(duration / 60)}m ${Math.round(duration % 60)}s of selected moments`} />
-        <SummaryCard icon={<Monitor className="h-4 w-4" />} title="Output size" value={`${output.width} × ${output.height}`} text="Your export settings are preserved." />
+        <SummaryCard icon={<Monitor className="h-4 w-4" />} title="Format" value={FORMAT_PRESETS[output.format]?.label ?? 'Vertical 9:16'} text={output.format === 'match_source' ? 'Up to 1080×1920, from your source quality.' : `${output.width} × ${output.height}`} />
         <SummaryCard icon={<HardDrive className="h-4 w-4" />} title="Render location" value="On this device" text="Keep this tab open while rendering." />
       </div>
 
@@ -31,8 +32,11 @@ export function QuickExportPanel({ onOpenAdvanced }: { onOpenAdvanced: () => voi
       <div className="quick-outputs"><OutputGallery /></div>
 
       <div className="quick-panel-soft flex flex-col gap-3 px-4 py-4 text-xs leading-5 text-text-muted sm:flex-row sm:items-center sm:justify-between">
-        <span className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Need to edit individual clips, change format, or add advanced effects?</span>
-        <button type="button" onClick={onOpenAdvanced} className="quick-button-secondary shrink-0 px-3 py-2 text-xs">Open Advanced mode <ArrowUpRight className="h-4 w-4" /></button>
+        <span className="flex items-start gap-2"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Want to tweak a clip first, or need more control over format and templates?</span>
+        <span className="flex shrink-0 flex-wrap gap-2">
+          {onEdit && <button type="button" onClick={onEdit} className="quick-button-secondary px-3 py-2 text-xs"><Pencil className="h-3.5 w-3.5" /> Edit clips</button>}
+          <button type="button" onClick={onOpenAdvanced} className="quick-button-secondary px-3 py-2 text-xs">Advanced mode <ArrowUpRight className="h-4 w-4" /></button>
+        </span>
       </div>
     </section>
   );

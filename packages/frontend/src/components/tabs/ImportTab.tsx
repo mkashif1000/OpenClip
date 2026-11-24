@@ -479,6 +479,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       const wordBytes = enc.encode(JSON.stringify(words));
       await opfsWriteBytes(srtId, srtBytes);
       await opfsWriteBytes(wordsId, wordBytes);
+      (await import('@/services/wordTimeline')).clearWordTimelineCache();
       await dbRegisterFile({ file_id: srtId, filename: label, file_type: 'srt', size_bytes: srtBytes.length, opfs_id: srtId, project_id: proj.project_id });
       await dbRegisterFile({ file_id: wordsId, filename: 'whisper-words.json', file_type: 'words', size_bytes: wordBytes.length, opfs_id: wordsId, project_id: proj.project_id });
       await updateCurrentProject({

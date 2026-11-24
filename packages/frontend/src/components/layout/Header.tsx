@@ -9,9 +9,9 @@ import type { TabId } from '@/types';
 
 const tabs: { id: TabId; label: string; icon: any }[] = [
   { id: 'import', label: 'Import', icon: Upload },
-  { id: 'style', label: 'Templates', icon: Copy },
-  { id: 'process', label: 'Process', icon: Play },
   { id: 'edit', label: 'Edit', icon: Film },
+  { id: 'style', label: 'Templates', icon: Copy },
+  { id: 'process', label: 'Export', icon: Play },
 ];
 
 export function Header() {

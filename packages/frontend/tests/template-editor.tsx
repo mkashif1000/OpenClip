@@ -1,6 +1,5 @@
 import { createRoot } from 'react-dom/client';
 import { StyleTab } from '../src/components/tabs/StyleTab';
-import { DashboardTab } from '../src/components/tabs/DashboardTab';
 import { Header } from '../src/components/layout/Header';
 import { useProjectStore } from '../src/stores/projectStore';
 import { useClipStore } from '../src/stores/clipStore';
@@ -24,14 +23,13 @@ async function main() {
   }
   useStyleStore.getState().setTitleStyle({ font_name: 'Arial' });
   useStyleStore.getState().setExportSettings({ format: 'vertical', width: 720, height: 1280 });
-  useUIStore.getState().setActiveTab(location.search.includes('dashboard') ? 'dashboard' : 'style');
+  useUIStore.getState().setActiveTab('style');
   Object.assign(window, { studio: {
     state: () => ({ styles: useStyleStore.getState().styles, clips: useClipStore.getState().clips }),
     saved: async () => ({ templates: await dbGetTemplates(), styles: await dbGetStyles(project.project_id), clips: await dbGetClips(project.project_id) }),
   } });
   function App() {
-    const tab = useUIStore((s) => s.activeTab);
-    return <><Header />{tab === 'dashboard' ? <DashboardTab /> : <StyleTab />}</>;
+    return <><Header /><StyleTab /></>;
   }
   createRoot(document.getElementById('root')!).render(<App />);
 }

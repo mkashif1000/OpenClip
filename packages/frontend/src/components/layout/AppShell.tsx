@@ -1,17 +1,30 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { RefreshCw, X } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { isChunkLoadError, reloadForUpdate } from '@/lib/chunkReload';
 
-import { ImportTab } from '@/components/tabs/ImportTab';
-import { EditTab } from '@/components/tabs/EditTab';
-import { StyleTab } from '@/components/tabs/StyleTab';
-import { ProcessTab } from '@/components/tabs/ProcessTab';
 import { SettingsModal } from '@/components/settings/SettingsModal';
-import { LandingPage } from '@/components/landing/LandingPage';
-import { QuickModeWorkspace } from '@/components/quick/QuickModeWorkspace';
+import { safeImport } from '@/lib/chunkReload';
+
+// Each surface is its own chunk: the landing page never downloads the editor,
+// and the editor never downloads the landing page. Big win on phones and slow
+// connections.
+const LandingPage = lazy(() => safeImport(() => import('@/components/landing/LandingPage'), 'landing').then((m) => ({ default: m.LandingPage })));
+const QuickModeWorkspace = lazy(() => safeImport(() => import('@/components/quick/QuickModeWorkspace'), 'quick').then((m) => ({ default: m.QuickModeWorkspace })));
+const ImportTab = lazy(() => safeImport(() => import('@/components/tabs/ImportTab'), 'import').then((m) => ({ default: m.ImportTab })));
+const EditTab = lazy(() => safeImport(() => import('@/components/tabs/EditTab'), 'edit').then((m) => ({ default: m.EditTab })));
+const StyleTab = lazy(() => safeImport(() => import('@/components/tabs/StyleTab'), 'style').then((m) => ({ default: m.StyleTab })));
+const ProcessTab = lazy(() => safeImport(() => import('@/components/tabs/ProcessTab'), 'process').then((m) => ({ default: m.ProcessTab })));
+
+function Loading() {
+  return (
+    <div className="flex h-full min-h-[50vh] items-center justify-center" role="status" aria-label="Loading">
+      <span className="h-6 w-6 animate-spin rounded-full border-2 border-white/15 border-t-white/70" />
+    </div>
+  );
+}
 
 export function AppShell() {
   const activeTab = useUIStore((s) => s.activeTab);
@@ -33,18 +46,15 @@ export function AppShell() {
     })();
   }, []);
 
-  // Small, discoverable keyboard layer for power users. It deliberately avoids
-  // intercepting typing inside inputs and textareas.
+  // Small keyboard layer for power users: Ctrl/Cmd+1–4 follows the header tab
+  // order. (Escape no longer cancels renders — it closed dialogs AND killed a
+  // long export at the same time.) Typing in fields is never intercepted.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
-      if (event.key === 'Escape') {
-        import('@/services/renderService').then(({ cancelRender }) => cancelRender()).catch(() => {});
-        return;
-      }
       if (!event.ctrlKey && !event.metaKey) return;
-      const tabs = ['import', 'edit', 'style', 'process'] as const;
+      const tabs = ['import', 'edit', 'style', 'process'] as const; // = header order
       const index = Number(event.key) - 1;
       if (index >= 0 && index < tabs.length) {
         event.preventDefault();
@@ -92,7 +102,9 @@ export function AppShell() {
   if (isLandingPage) {
     return (
       <div className="min-h-screen bg-[#070709] text-text relative">
-        <LandingPage onOpenWorkspace={() => setLandingPage(false)} />
+        <Suspense fallback={<Loading />}>
+          <LandingPage onOpenWorkspace={() => setLandingPage(false)} />
+        </Suspense>
         <SettingsModal />
         {updateAvailable && <UpdateAvailableBanner onDismiss={() => setUpdateAvailable(false)} />}
       </div>
@@ -100,7 +112,11 @@ export function AppShell() {
   }
 
   if (workspaceMode === 'quick') {
-    return <QuickModeWorkspace />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#080808]"><Loading /></div>}>
+        <QuickModeWorkspace />
+      </Suspense>
+    );
   }
 
   return (
@@ -123,10 +139,12 @@ export function AppShell() {
         <div className="flex-1 flex flex-col overflow-hidden bg-surface rounded-tl-2xl border-t border-l border-border relative z-0">
           <div className="flex-1 overflow-auto">
             <div key={activeTab} className="animate-rise h-full">
-              {activeTab === 'import' && <ImportTab />}
-              {activeTab === 'edit' && <EditTab />}
-              {activeTab === 'style' && <StyleTab />}
-              {activeTab === 'process' && <ProcessTab />}
+              <Suspense fallback={<Loading />}>
+                {activeTab === 'import' && <ImportTab />}
+                {activeTab === 'edit' && <EditTab />}
+                {activeTab === 'style' && <StyleTab />}
+                {activeTab === 'process' && <ProcessTab />}
+              </Suspense>
             </div>
           </div>
         </div>
