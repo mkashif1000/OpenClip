@@ -39,9 +39,9 @@
   min-width: 0;
   margin: 0;
   padding: 16px;
-  border: 1px solid #2a2639;
+  border: 1px solid #282c35;
   border-radius: 12px;
-  background: #1b1827;
+  background: #1e2128;
 }
 
 .settings-provider-header {
@@ -69,7 +69,7 @@
   height: 34px;
   border: 1px solid #3a3a3a;
   border-radius: 8px;
-  background: #2a2639;
+  background: #282c35;
   color: var(--color-text-muted);
 }
 
@@ -91,13 +91,13 @@
   border: 1px solid #383838;
   border-radius: 999px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
 }
 
 .settings-provider-status-saved {
-  background: #2a2639;
+  background: #282c35;
   color: var(--color-text);
 }
 
@@ -136,7 +136,7 @@
   padding: 10px 12px;
   border: 1px solid #494949;
   border-radius: 7px;
-  background: #15131f;
+  background: #16181d;
   color: var(--color-text);
   font-family: var(--font-mono, monospace);
   font-size: 13px;
@@ -162,7 +162,7 @@
   padding: 10px 12px;
   border: 1px solid #494949;
   border-radius: 7px;
-  background: #2a2639;
+  background: #282c35;
   color: var(--color-text);
   font: inherit;
   font-size: 12px;
@@ -236,12 +236,12 @@
   align-items: flex-start;
   margin-top: 12px;
   padding-top: 6px;
-  border-top: 1px solid #2a2639;
+  border-top: 1px solid #282c35;
 }
 
 .settings-provider-offer span {
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -338,7 +338,7 @@
 .settings-provider-save:disabled,
 .settings-provider-remove:disabled {
   border-color: #383838;
-  background: #2a2639;
+  background: #282c35;
   color: var(--color-text-dim);
   cursor: not-allowed;
 }
@@ -356,7 +356,7 @@
   .settings-provider-reveal:hover,
   .settings-provider-remove:hover:not(:disabled) {
     border-color: #666;
-    background: #2a2639;
+    background: #282c35;
     color: var(--color-text);
   }
 

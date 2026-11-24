@@ -109,10 +109,10 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
       s.subtitle.preset = 'karaoke';
       s.subtitle.bold = true;
       s.subtitle.font_name = 'Arial';
-      s.subtitle.font_size = 41;
+      s.subtitle.font_size = 50;
       s.subtitle.primary_color = '#FFFFFF';
       s.subtitle.highlight_color = '#FFD23F';
-      s.subtitle.margin_v = 245;
+      s.subtitle.margin_v = 205;
       s.subtitle.max_width = 90;
       // Title — punchy multi-color heading above the box.
       s.title.font_name = 'Inter';
@@ -308,7 +308,7 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
       s.subtitle.font_size = 40;
       s.subtitle.primary_color = '#FFFFFF';
       s.subtitle.highlight_color = '#FFFFFF';
-      s.subtitle.margin_v = 330;
+      s.subtitle.margin_v = 225;
       s.subtitle.max_width = 86;
       s.title.font_name = 'Inter';
       s.title.bold = true;
@@ -372,14 +372,14 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
     s.subtitle.font_size = 40;
     s.subtitle.primary_color = '#FFFFFF';
     s.subtitle.highlight_color = '#FFD43B';
-    s.subtitle.margin_v = 380;
+    s.subtitle.margin_v = 290;
   }),
   ...socialFrame('social_post_dark', 'Post Card Dark', 'The same post card on black — reads like a viral post in dark mode.', 'post-dark', (s) => {
     s.subtitle.preset = 'box';
     s.subtitle.font_name = 'Inter';
     s.subtitle.font_size = 40;
     s.subtitle.highlight_color = '#1D9BF0';
-    s.subtitle.margin_v = 380;
+    s.subtitle.margin_v = 290;
   }),
   ...socialFrame('social_blur', 'Blurred Background', 'Full video framed over a blurred copy of itself. Nothing gets cropped.', 'blur', (s) => {
     s.subtitle.preset = 'pop';
@@ -406,7 +406,7 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
     s.subtitle.font_name = 'Archivo Black';
     s.subtitle.font_size = 44;
     s.subtitle.highlight_color = '#FFD43B';
-    s.subtitle.margin_v = 240;
+    s.subtitle.margin_v = 150;
     s.title.enabled = true;
     s.title.font_name = 'Archivo Black';
     s.title.font_color = '#FFFFFF';
@@ -445,8 +445,8 @@ function socialFrame(
       s.title.enabled = false;
       s.title.bg_opacity = 0;
       s.export.box_width = 88;
-      s.export.box_height = 50;
-      s.export.box_y = 38;
+      s.export.box_height = 46;
+      s.export.box_y = 35;
       s.export.box_radius = 28;
     }
     tune(s);

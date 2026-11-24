@@ -40,9 +40,8 @@ for (const width of [320, 390, 768, 1440]) {
     await page.goto('/');
     await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
     // Small screens start with the project drawer closed.
-    await expect(page.getByRole('heading', { name: 'Set up your clips', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Import', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Choose video', exact: true })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Import workflow' }).locator('[aria-current="step"]')).toContainText('Video');
     await expect(page.locator('.advanced-step-card[data-state="pending"]')).toHaveCount(2);
     await expectContentFits(page);
     await page.screenshot({ path: info.outputPath(`import-empty-${width}.png`) });
@@ -70,7 +69,7 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await expect(page.getByRole('heading', { name: 'Your video is ready' })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.getByRole('list', { name: 'Import workflow' }).locator('[aria-current="step"]')).toContainText('Subtitles');
+  await expect(page.locator('.advanced-step-card[data-state="active"]')).toContainText('Get subtitles');
   await page.getByRole('button', { name: /AssemblyAI Cloud processing/ }).click();
   await expect(page.getByText('Audio is sent to AssemblyAI for transcription.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Generate AI', exact: true })).toBeDisabled();
@@ -85,7 +84,7 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   const jsonChooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose JSON File', exact: true }).click();
   await (await jsonChooser).setFiles({ name: 'clips.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ title: 'First moment', start: '00:00:00', end: '00:00:04' }])) });
-  await expect(page.getByRole('heading', { name: 'All set. Make them yours.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your clips are ready' })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(3);
 });
 

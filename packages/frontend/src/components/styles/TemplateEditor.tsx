@@ -163,8 +163,8 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
       <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-white/[0.08] shrink-0">
         <div className="flex items-center gap-3 min-w-0"><button onClick={onClose} aria-label="Back to Templates" className="flex items-center gap-2 p-2 text-text-muted hover:text-text rounded-lg hover:bg-white/5"><ArrowLeft size={18} /><span className="hidden sm:inline text-xs">Templates</span></button><span className="w-px h-7 bg-white/10" />
           <div><h2 id="template-editor-heading" className="text-sm font-semibold text-text">{template.name === 'Custom Template' ? 'Template studio' : template.name}</h2>
-            <p className="text-[11px] text-text-dim mt-0.5">Build a look that feels like you.</p></div></div>
-        <div className="flex items-center gap-1.5"><span className="hidden sm:block text-[11px] text-text-dim mr-3">{dirty ? 'Unsaved changes' : 'All changes saved'}</span>
+            <p className="text-[13px] text-text-dim mt-0.5">Build a look that feels like you.</p></div></div>
+        <div className="flex items-center gap-1.5"><span className="hidden sm:block text-[13px] text-text-dim mr-3">{dirty ? 'Unsaved changes' : 'All changes saved'}</span>
           <button className={button} onClick={undo} disabled={!canUndo} aria-label="Undo"><Undo2 size={15} /></button>
           <button className={button} onClick={redo} disabled={!canRedo} aria-label="Redo"><Redo2 size={15} /></button>
         </div>
@@ -172,7 +172,7 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
 
       <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
         <section className="template-stage flex-1 min-w-0 min-h-[310px] md:min-h-0 flex flex-col bg-background relative">
-          <div className="flex justify-between items-center px-5 py-3 text-[11px] text-text-dim shrink-0"><span className="truncate max-w-[65%]">{videoUrl && clip ? `Preview · ${clip.title}` : 'Sample preview · add a video to use your clips'}</span>
+          <div className="flex justify-between items-center px-5 py-3 text-[13px] text-text-dim shrink-0"><span className="truncate max-w-[65%]">{videoUrl && clip ? `Preview · ${clip.title}` : 'Sample preview · add a video to use your clips'}</span>
             <button onClick={() => setGuides(!guides)} aria-pressed={guides} className={cn('flex items-center gap-1.5 hover:text-text', guides && 'text-accent')}><ScanLine size={14} /> Guides</button></div>
           <div className="flex-1 min-h-0 flex items-center justify-center px-5 py-3 overflow-hidden" style={{ backgroundImage: 'radial-gradient(#ffffff0a 1px, transparent 1px)', backgroundSize: '20px 20px' }}>
             <div className="template-preview relative bg-black overflow-hidden rounded-lg shadow-2xl ring-1 ring-white/10" style={{ aspectRatio: `${dims.width}/${dims.height}` }}>
@@ -191,13 +191,13 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
               onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setComparing(true); }} onPointerUp={() => setComparing(false)} onPointerCancel={() => setComparing(false)} onLostPointerCapture={() => setComparing(false)} onBlur={() => setComparing(false)}
               onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setComparing(true); } }} onKeyUp={() => setComparing(false)}>
               <Eye size={13} />{comparing ? 'Showing default styling' : 'Hold to compare defaults'}</button>
-            <p className="text-[10px] text-text-dim">{dims.width} × {dims.height} · {comparing ? 'Release to return to your design' : 'Your current design'}</p>
+            <p className="text-xs text-text-dim">{dims.width} × {dims.height} · {comparing ? 'Release to return to your design' : 'Your current design'}</p>
           </div>
         </section>
 
         <aside className="w-full md:w-[410px] lg:w-[440px] md:shrink-0 border-t md:border-t-0 md:border-l border-white/[0.08] flex flex-col min-h-[400px] md:min-h-0">
           <div role="tablist" aria-label="Template controls" className="grid grid-cols-4 px-3 pt-3 shrink-0 border-b border-white/[0.08]">
-            {panels.map(({ id, name, icon: Icon }) => <button role="tab" aria-selected={panel === id} aria-controls={`editor-${id}`} id={`tab-${id}`} key={id} onClick={() => setPanel(id)} className={cn('flex flex-col items-center gap-1.5 px-2 py-3 text-[11px] border-b-2 transition-colors', panel === id ? 'border-accent text-accent' : 'border-transparent text-text-dim hover:text-text')}><Icon size={16} />{name}</button>)}
+            {panels.map(({ id, name, icon: Icon }) => <button role="tab" aria-selected={panel === id} aria-controls={`editor-${id}`} id={`tab-${id}`} key={id} onClick={() => setPanel(id)} className={cn('flex flex-col items-center gap-1.5 px-2 py-3 text-[13px] border-b-2 transition-colors', panel === id ? 'border-accent text-accent' : 'border-transparent text-text-dim hover:text-text')}><Icon size={16} />{name}</button>)}
           </div>
           <div role="tabpanel" id={`editor-${panel}`} aria-labelledby={`tab-${panel}`} className="flex-1 md:overflow-y-auto p-5 space-y-6">
             {panel === 'presets' && <div className="grid grid-cols-2 gap-1 bg-black/20 rounded-xl p-1" aria-label="Preset type">{(['captions', 'titles'] as const).map((type) => <button key={type} aria-pressed={lookType === type} onClick={() => setLookType(type)} className={cn('py-2 rounded-lg text-xs font-medium', lookType === type ? 'bg-white/10 text-text' : 'text-text-dim hover:text-text')}>{type === 'captions' ? 'Caption styles' : 'Title styles'}</button>)}</div>}
@@ -206,10 +206,10 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
                <div><h3 className="text-lg font-semibold text-text">Find your signature.</h3><p className="text-xs text-text-dim mt-1">Start with a look. Make every detail your own.</p></div>
                <AdvancedSubtitleGallery value={d.subtitle} onApply={(style) => update((s) => ({ ...s, subtitle: style }), 'advanced-subtitle-look')} />
                <label className="flex items-center gap-2 bg-black/20 border border-white/10 rounded-lg px-3 py-2"><Search size={14} className="text-text-dim" /><input aria-label="Search subtitle styles" placeholder="Search styles…" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full bg-transparent outline-none text-xs text-text" /></label>
-              <div className="flex gap-1.5 flex-wrap">{['All', 'Bold', 'Clean', 'Color', 'Saved'].map((f) => <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={cn('rounded-full px-3 py-1.5 text-[11px]', filter === f ? 'bg-accent text-[#1a1408]' : 'bg-white/5 text-text-muted hover:bg-white/10')}>{f}</button>)}</div>
+              <div className="flex gap-1.5 flex-wrap">{['All', 'Bold', 'Clean', 'Color', 'Saved'].map((f) => <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={cn('rounded-full px-3 py-1.5 text-[13px]', filter === f ? 'bg-accent text-[#1a1408]' : 'bg-white/5 text-text-muted hover:bg-white/10')}>{f}</button>)}</div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">{looks.map((look) => <div key={look.id} className="group relative min-w-0">
                 <button onClick={() => chooseLook(look)} className="w-full text-left rounded-xl bg-panel border border-white/[0.06] hover:border-accent/60 focus-visible:outline-accent overflow-hidden transition-colors" aria-label={`Use ${look.name}`}>
-                  <CaptionSwatch style={look.style} /><span className="block px-2 pb-2.5 text-[10px] text-text-muted truncate">{look.name}</span></button>
+                  <CaptionSwatch style={look.style} /><span className="block px-2 pb-2.5 text-xs text-text-muted truncate">{look.name}</span></button>
                 {look.category === 'Saved' && <button onClick={() => deleteLook(look.id)} aria-label={`Delete ${look.name}`} className="absolute right-1 top-1 bg-panel/90 rounded p-1 text-text-muted hover:text-rose-400"><Trash2 size={12} /></button>}
               </div>)}</div>
               {!looks.length && <p className="text-xs text-text-dim py-8 text-center">{filter === 'Saved' ? 'Save your own caption look to find it here.' : 'No matching styles. Try another name.'}</p>}
@@ -253,7 +253,7 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
               <Toggle label="Show title" checked={d.title.enabled !== false} onChange={(v) => title({ enabled: v })} />
               <button className={`${button} w-full`} onClick={() => { setPanel('presets'); setLookType('titles'); }}><Grid2X2 size={14} /> Browse 15 title styles</button>
               <Group title="Your headline"><label className="block text-xs text-text-muted">Title text for this clip<textarea aria-label="Title text" value={d.titleText} onChange={(e) => update((s) => ({ ...s, titleText: e.target.value, titleColors: autoTitleColors(e.target.value) }), 'title-text')} rows={3} className="mt-2 w-full rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-sm text-text resize-y" /></label>
-                <p className="text-[11px] text-text-dim">Click a word to cycle through your three colors.</p>
+                <p className="text-[13px] text-text-dim">Click a word to cycle through your three colors.</p>
                 <div className="flex flex-wrap gap-1.5">{d.titleText.trim().split(/\s+/).filter(Boolean).map((w, i) => <button key={i} className="px-2 py-1 rounded-md border border-white/10 bg-black/20 text-xs font-semibold" style={{ color: [d.title.font_color, d.title.highlight_color ?? '#FFD23F', d.title.accent_color ?? '#FF4D4D'][d.titleColors[i] ?? 0] }} onClick={() => update((s) => { const colors = [...s.titleColors]; colors[i] = ((colors[i] ?? 0) + 1) % 3; return { ...s, titleColors: colors }; }, `word:${i}`)}>{w}</button>)}</div>
               </Group>
               <Group title="Appearance"><FontControl value={d.title.font_name ?? 'Inter'} onChange={(v) => title({ font_name: v })} />
@@ -274,7 +274,7 @@ export function TemplateEditor({ template, onClose, onApply, totalClips, onSaved
             {panel === 'layout' && <>
               <Group title="Video layout"><div className="grid grid-cols-2 gap-2">{([{ id: 'standard', label: 'Full frame', glyph: '▯' }, { id: 'boxed', label: 'Rounded box', glyph: '▢' }, { id: 'split-2h', label: 'Stacked', glyph: '▤' }] as const).map((l) => <button key={l.id} aria-pressed={d.layout === l.id} onClick={() => update((s) => ({ ...s, layout: l.id, regionCrops: undefined, layoutRange: null }), 'layout')} className={cn('rounded-xl border p-4 flex flex-col items-center gap-2 text-xs', d.layout === l.id ? 'bg-accent-soft border-accent/60 text-accent' : 'border-white/10 text-text-muted hover:bg-white/5')}><span className="text-3xl">{l.glyph}</span>{l.label}</button>)}</div></Group>
               {d.layout === 'boxed' && <Group title="Video box"><Num label="Box width" value={d.box.width} min={20} max={100} unit="%" onChange={(v) => box({ width: v })} /><Num label="Box height" value={d.box.height} min={20} max={100} unit="%" onChange={(v) => box({ height: v })} /><Num label="Box position" value={d.box.y} min={0} max={80} unit="%" onChange={(v) => box({ y: v })} /><Num label="Box corners" value={d.box.radius} min={0} max={160} unit="px" onChange={(v) => box({ radius: v })} /></Group>}
-              {split && <Group title="Speaker framing"><p className="text-xs text-text-muted leading-relaxed">Choose the area of your source video shown in each region. You can also limit the split to part of the clip.</p><button className={`${button} w-full`} disabled={!videoUrl} onClick={() => setCropOpen(true)}><Layout size={14} /> Customize crop boxes</button>{!videoUrl && <p className="text-[11px] text-text-dim">Import a video to edit its crop boxes.</p>}{d.regionCrops && <p className="text-xs text-accent">Custom framing is active.</p>}</Group>}
+              {split && <Group title="Speaker framing"><p className="text-xs text-text-muted leading-relaxed">Choose the area of your source video shown in each region. You can also limit the split to part of the clip.</p><button className={`${button} w-full`} disabled={!videoUrl} onClick={() => setCropOpen(true)}><Layout size={14} /> Customize crop boxes</button>{!videoUrl && <p className="text-[13px] text-text-dim">Import a video to edit its crop boxes.</p>}{d.regionCrops && <p className="text-xs text-accent">Custom framing is active.</p>}</Group>}
               <p className="text-xs text-text-dim leading-relaxed">Your project’s music and logo stay in the preview. Manage them in Import. Export format is set on the Templates page.</p>
             </>}
           </div>

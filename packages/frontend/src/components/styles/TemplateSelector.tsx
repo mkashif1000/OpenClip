@@ -81,7 +81,7 @@ export function TemplateSelector() {
               <div className="flex items-center gap-2">
                 <span className="text-sm text-text">{tmpl.name}</span>
                 {tmpl.layout === 'pip' && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-green-500/20 text-green-400">PIP</span>
+                  <span className="px-1.5 py-0.5 text-xs font-semibold rounded bg-green-500/20 text-green-400">PIP</span>
                 )}
               </div>
               <div className="flex gap-1">

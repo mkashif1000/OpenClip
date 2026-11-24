@@ -79,7 +79,7 @@ export function Header() {
               <span
                 aria-hidden="true"
                 className={cn(
-                  'hidden h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold min-[400px]:flex',
+                  'hidden h-5 w-5 shrink-0 items-center justify-center rounded-full text-[13px] font-bold min-[400px]:flex',
                   active ? 'bg-accent text-[#1a1408]' : done[id] ? 'bg-success/20 text-success' : 'bg-panel-light text-text-dim',
                 )}
               >

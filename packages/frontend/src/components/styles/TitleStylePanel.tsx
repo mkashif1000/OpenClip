@@ -67,7 +67,7 @@ export function TitleStylePanel({ value, onChange }: TitleStylePanelProps = {}) 
           onChange={(e) => setTitleStyle({ position_y: Number(e.target.value) })}
           className="w-full accent-accent"
         />
-        <div className="flex justify-between text-[9px] text-text-dim mt-0.5">
+        <div className="flex justify-between text-xs text-text-dim mt-0.5">
           <span>Top</span>
           <span>Middle</span>
           <span>Bottom</span>
@@ -98,7 +98,7 @@ export function TitleStylePanel({ value, onChange }: TitleStylePanelProps = {}) 
           onChange={(e) => setTitleStyle({ border_radius: Number(e.target.value) })}
           className="w-full accent-accent"
         />
-        <div className="flex justify-between text-[9px] text-text-dim mt-0.5">
+        <div className="flex justify-between text-xs text-text-dim mt-0.5">
           <span>Square</span>
           <span>Rounded</span>
         </div>

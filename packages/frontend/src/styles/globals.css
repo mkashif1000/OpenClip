@@ -1,77 +1,65 @@
 @import "tailwindcss";
 
 @theme {
-  /* "Night studio": violet-ink surfaces like a dimmed edit bay, warm white
-     text, and two signal colors taken from the product itself — caption
-     yellow (the karaoke highlight) for primary actions and tally red for
-     record / cut states. Existing utilities (bg-surface, text-text-muted,
-     bg-white CTAs…) pick these up, so the whole app re-skins at once. */
+  /* Edit bay: neutral graphite surfaces (no tint, so footage colors read
+     true), off-white text, and one signal color — caption yellow — reserved
+     for primary actions and "selected" states. */
 
-  --color-background: #121019;
-  --color-surface: #15131f;
-  --color-panel: #1f1c2c;
-  --color-panel-light: #2a2639;
-  --color-input: #100e18;
+  --color-background: #16181d;
+  --color-surface: #16181d;
+  --color-panel: #1e2128;
+  --color-panel-light: #282c35;
+  --color-input: #121419;
 
-  --color-border: rgba(243, 241, 234, 0.08);
-  --color-border-light: rgba(243, 241, 234, 0.16);
+  --color-border: rgba(236, 238, 242, 0.08);
+  --color-border-light: rgba(236, 238, 242, 0.15);
 
-  --color-text: #f3f1ea;
-  --color-text-muted: rgba(243, 241, 234, 0.66);
-  --color-text-dim: rgba(243, 241, 234, 0.42);
+  --color-text: #eceef2;
+  --color-text-muted: #a3a8b3;
+  --color-text-dim: #7d828e;
 
   --color-accent: #ffd43b;
-  --color-accent-hover: #ffe170;
-  --color-accent-soft: rgba(255, 212, 59, 0.16);
+  --color-accent-hover: #ffde66;
+  --color-accent-soft: rgba(255, 212, 59, 0.14);
   --color-accent-blue: #ffd43b;
-  --color-accent-blue-hover: #ffe170;
-  --color-tally: #ff5a4e;
+  --color-accent-blue-hover: #ffde66;
+  --color-tally: #f0504a;
 
-  --color-success: #5ee0a0;
-  --color-warning: #ffb347;
-  --color-error: #ff6b61;
-  --color-info: rgba(243, 241, 234, 0.72);
+  --color-success: #4fd18b;
+  --color-warning: #f5a524;
+  --color-error: #f0504a;
+  --color-info: #a3a8b3;
 
-  --font-sans: "Archivo", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Archivo", "Archivo Black", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", monospace;
+  --font-sans: "Schibsted Grotesk", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Schibsted Grotesk", "Segoe UI", system-ui, sans-serif;
 
-  --shadow-soft: 0 1px 2px rgba(6, 4, 14, 0.5), 0 6px 18px rgba(6, 4, 14, 0.35);
-  --shadow-pop: 0 24px 70px rgba(6, 4, 14, 0.65);
-  --shadow-glow: 0 0 0 1px rgba(255, 212, 59, 0.25), 0 12px 40px rgba(6, 4, 14, 0.5);
+  --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --shadow-glow: 0 0 0 1px rgba(255, 212, 59, 0.3);
 }
 
 /* ─── Glass utilities (Tailwind 4 custom utilities) ─────────────────────────
    Use as `glass`, `glass-strong`, etc. Composes with normal Tailwind. */
 @utility glass {
-  background: #1b1827;
-  border: 1px solid rgba(243, 241, 234, 0.07);
-  box-shadow: 0 1px 0 rgba(243, 241, 234, 0.03) inset;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
 }
 
 @utility glass-strong {
-  background: #24203a;
-  border: 1px solid rgba(243, 241, 234, 0.12);
-  box-shadow: 0 18px 50px rgba(6, 4, 14, 0.5);
+  background: var(--color-panel-light);
+  border: 1px solid var(--color-border-light);
+  box-shadow: var(--shadow-pop);
 }
 
+/* Nested rows: a fill step, no extra outline (avoids boxes inside boxes). */
 @utility glass-subtle {
-  background: rgba(243, 241, 234, 0.025);
-  border: 1px solid rgba(243, 241, 234, 0.06);
+  background: rgba(236, 238, 242, 0.035);
+  border: 1px solid transparent;
 }
 
-/* Animated linear gradient hairline — used along the top of glass cards. */
 @utility hairline-top {
   position: relative;
-
-  &::before {
-    content: "";
-    position: absolute;
-    inset: 0 0 auto 0;
-    height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
-    pointer-events: none;
-  }
 }
 
 /* ─── Scrollbars — minimal, monochrome ──────────────────────────────────── */
@@ -104,7 +92,7 @@ body {
   background-color: var(--color-background);
   /* Layered depth: faint top vignette + ambient floor glow.
      No color — pure luminance gradients so the monochrome reads as polished. */
-  font-variation-settings: "wdth" 100;
+  font-feature-settings: "ss01";
   color: var(--color-text);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -130,7 +118,7 @@ select {
 }
 select option,
 select optgroup {
-  background-color: #15151b;
+  background-color: #1e2128;
   color: #fafafa;
 }
 
@@ -191,144 +179,17 @@ button:active:not(:disabled),
   50% { opacity: 0.7; }
 }
 
-@keyframes hero-waveform {
-  0%, 100% { transform: scaleY(.62); opacity: .58; }
-  50% { transform: scaleY(1); opacity: 1; }
-}
-
-@keyframes hero-placeholder-scan {
-  from { transform: translateX(-110%); }
-  to { transform: translateX(530%); }
-}
-
-.hero-copy-enter { animation: fade-in-up .7s cubic-bezier(.2,.8,.2,1) both; }
-
-.hero-heading-gradient {
-  background: linear-gradient(135deg, #c6c6c6 5%, #939393 55%, #6c6c6c);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-}
-
-.hero-heading-break { display: block; height: 0; }
-
-.hero-carousel {
-  --hero-card-width: clamp(238px, 20vw, 288px);
-  --hero-card-height: calc(var(--hero-card-width) * 16 / 9);
-  --hero-orbit-rise: clamp(220px, 22vw, 360px);
-  overflow: hidden;
-  margin-top: 12px;
-}
-
-.hero-carousel-glow {
-  background:
-    radial-gradient(ellipse 32% 36% at 50% 68%, #d4d4d41c, transparent),
-    radial-gradient(ellipse 40% 5% at 50% 86%, #d4d4d415, transparent);
-}
-
-.hero-carousel-stage {
-  height: calc(var(--hero-card-height) + var(--hero-orbit-rise) + 44px);
-  touch-action: pan-y pinch-zoom;
-  cursor: grab;
-}
-
-.hero-carousel-stage:active { cursor: grabbing; }
-
-.hero-clip-card {
-  top: calc(var(--hero-card-height) / 2 + var(--hero-orbit-rise) + 22px);
-  width: var(--hero-card-width);
-  height: var(--hero-card-height);
-  box-shadow: 0 20px 40px #0006, inset 0 1px 0 #ffffff0f;
-  /* The animation loop owns position and fade; CSS easing would cause lag
-     and a visible teleport when an invisible end card is recycled. */
-  transition: box-shadow .4s ease;
-  cursor: pointer;
-  backface-visibility: hidden;
-  will-change: transform, opacity;
-}
-
-.hero-clip-card[data-active="true"] {
-  box-shadow: 0 0 0 1px #d4d4d417, 0 0 42px #d4d4d424, 0 24px 60px #0009;
-}
-
-.hero-clip-card:hover { border-color: #d4d4d480 !important; }
-.hero-clip-card:focus-visible { outline: 2px solid #e5e5e5; outline-offset: 5px; }
-.hero-sample-caption { font-size: clamp(21px, 1.8vw, 26px); }
-
-.hero-carousel-control {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
-  border-radius: 999px;
-  color: #ffffffad;
-  cursor: pointer;
-}
-
-.hero-carousel-control:hover { background: #ffffff0d; color: #e5e5e5; }
-.hero-carousel-dot { cursor: pointer; }
-.hero-carousel-dot:hover > span { background: #d4d4d4; }
-
-@media (max-width: 767px) {
-  .hero-carousel {
-    --hero-card-width: clamp(218px, 65vw, 278px);
-    --hero-orbit-rise: 100px;
-    margin-top: -64px;
-  }
-  .hero-carousel-control { width: 36px; }
-}
-
-@media (min-width: 768px) and (max-width: 1199px) {
-  .hero-carousel { margin-top: -100px; }
-}
-
-@media (min-width: 1200px) {
-  /* Lift the wings alongside the copy while the middle card stays below it. */
-  .hero-carousel { margin-top: calc(24px - var(--hero-orbit-rise)); }
-}
-
-.hero-wave-bar {
-  width: 2px;
-  min-height: 3px;
-  border-radius: 999px;
-  transform-origin: bottom center;
-  animation: hero-waveform 1.15s ease-in-out infinite;
-  animation-play-state: paused;
-}
-
-.hero-placeholder-grid {
-  background-image:
-    linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: linear-gradient(to bottom, transparent, black 28%, black 72%, transparent);
-}
-
-.hero-placeholder-grid::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 24%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.13), transparent);
-  animation: hero-placeholder-scan 3.8s ease-in-out infinite;
-  animation-play-state: paused;
-}
-
-/* Only the featured card animates; stop when offscreen or explicitly paused. */
-.hero-carousel[data-playing="true"] .hero-clip-card[data-active="true"] .hero-wave-bar,
-.hero-carousel[data-playing="true"] .hero-clip-card[data-active="true"] .hero-placeholder-grid::after {
-  animation-play-state: running;
-}
+.hero-copy-enter { animation: fade-in-up .5s cubic-bezier(.2,.8,.2,1) both; }
 
 /* Stagger-friendly animation utility */
+/* Entrance animations were removed on purpose: panels appear instantly.
+   The utilities stay as no-ops so existing class names keep working. */
 @utility animate-rise {
-  animation: fade-in-up 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: none;
 }
 
 @utility animate-rise-slow {
-  animation: fade-in-up 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: none;
 }
 
 @utility animate-fade-in {
@@ -367,10 +228,6 @@ button:active:not(:disabled),
     transition-duration: 0.001ms !important;
   }
 
-  .hero-wave-bar,
-  .hero-placeholder-grid::after {
-    animation-play-state: paused !important;
-  }
 }
 
 /* ─── iOS-style toggle switch ─────────────────────────────────────────────
@@ -455,7 +312,7 @@ button:active:not(:disabled),
 /* Template studio: preview stays visible while the inspector scrolls. */
 .template-preview { height: 100%; width: auto; max-width: 100%; flex-shrink: 1; }
 .template-editor input:focus-visible, .template-editor select:focus-visible, .template-editor textarea:focus-visible {
-  outline: 2px solid #bef264; outline-offset: 2px;
+  outline: 2px solid var(--color-accent); outline-offset: 2px;
 }
 @media (max-width: 767px) {
   .template-stage { height: 400px; flex: none; }
@@ -470,8 +327,8 @@ button:active:not(:disabled),
 .bg-white.text-black:hover { background-color: var(--color-accent-hover); }
 button.bg-white:disabled { opacity: .45; }
 
-/* Display type: wide, heavy Archivo — the look of burned-in captions. */
-.font-display { font-family: var(--font-display); font-variation-settings: "wdth" 125; font-weight: 800; letter-spacing: -0.01em; }
+.font-display { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.025em; }
+.tabular, .font-mono { font-variant-numeric: tabular-nums; }
 
 :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 

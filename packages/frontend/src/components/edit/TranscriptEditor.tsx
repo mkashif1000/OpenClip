@@ -172,10 +172,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
   return (
     <div className="flex flex-col h-full min-h-0 min-w-0">
       <div className="shrink-0 px-3 py-3 border-b border-white/8 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">Transcript</h3>
-          {removedSec > 0.05 && <span className="text-[10px] text-text-muted font-mono">−{removedSec.toFixed(1)}s cut</span>}
-        </div>
+        {removedSec > 0.05 && <p className="text-xs text-text-muted tabular">{removedSec.toFixed(1)}s cut from this clip</p>}
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-black/20 p-1" role="group" aria-label="Transcript click mode">
           {(['seek', 'cut'] as const).map((value) => (
             <button
@@ -191,11 +188,11 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-text-muted leading-relaxed">
+        <p className="text-[13px] text-text-muted leading-relaxed">
           {mode === 'seek' ? 'Tap a word to jump there.' : 'Tap a word to cut or restore it. Cut words are removed from the export.'}
         </p>
         {approximate && (
-          <p className="text-[10px] text-text-dim leading-relaxed">Word timing is estimated from your subtitles. Generate an AI transcript for word-perfect cuts.</p>
+          <p className="text-xs text-text-dim leading-relaxed">Word timing is estimated from your subtitles. Generate an AI transcript for word-perfect cuts.</p>
         )}
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-text-dim pointer-events-none" />
@@ -209,7 +206,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
           />
           {query && <button type="button" aria-label="Clear transcript search" onClick={() => setQuery('')} className="absolute right-1 top-1 p-1.5 text-text-muted hover:text-text"><X className="w-3.5 h-3.5" /></button>}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-text-muted">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
           {search ? (
             <span role="status">{visibleSentences.length} matching {visibleSentences.length === 1 ? 'sentence' : 'sentences'}</span>
           ) : (
@@ -233,8 +230,8 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
             </div>
           </div>
         )}
-        {saving && <p role="status" className="text-[11px] text-text-muted flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Saving cuts…</p>}
-        {saveError && <p role="alert" className="text-[11px] text-error">{saveError}</p>}
+        {saving && <p role="status" className="text-[13px] text-text-muted flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Saving cuts…</p>}
+        {saveError && <p role="alert" className="text-[13px] text-error">{saveError}</p>}
       </div>
 
       <div ref={containerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 space-y-4">
@@ -244,7 +241,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
           return (
             <div key={`${sent[0].t0}-${si}`} className="leading-relaxed text-sm">
               <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                <button type="button" onClick={() => onSeek(sent[0].t0)} title="Seek to sentence start" className="rounded-md bg-white/5 border border-white/8 px-2 py-1 text-[10px] font-mono text-text-muted hover:text-text hover:bg-white/10">
+                <button type="button" onClick={() => onSeek(sent[0].t0)} title="Seek to sentence start" className="rounded-md bg-white/5 border border-white/8 px-2 py-1 text-xs font-mono text-text-muted hover:text-text hover:bg-white/10">
                   {formatTimestamp(sent[0].t0 - clip.start_time)}
                 </button>
                 {mode === 'cut' && (
@@ -252,7 +249,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
                     type="button"
                     disabled={saving}
                     onClick={(e) => { if (e.detail <= 1) toggleWords(sent); }}
-                    className="rounded-md border border-white/10 px-2 py-1 text-[10px] text-text-muted hover:bg-white/10 hover:text-text disabled:opacity-40"
+                    className="rounded-md border border-white/10 px-2 py-1 text-xs text-text-muted hover:bg-white/10 hover:text-text disabled:opacity-40"
                   >
                     {allDisabled ? 'Restore sentence' : 'Cut sentence'}
                   </button>

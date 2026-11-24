@@ -32,7 +32,7 @@ export function ExportFormatPanel() {
               <p className={cn('text-sm font-medium', current.format === key ? 'text-accent' : 'text-text')}>
                 {preset.label}
               </p>
-              <p className="text-[10px] text-text-muted">
+              <p className="text-xs text-text-muted">
                 {key === 'match_source' ? 'Same as your video (max 1080p)' : `${preset.width}x${preset.height}`}
               </p>
             </div>
@@ -51,7 +51,7 @@ export function ExportFormatPanel() {
             onChange={(e) => setExportSettings({ crf: Number(e.target.value) })}
             className="w-full accent-accent"
           />
-          <div className="flex justify-between text-[9px] text-text-dim">
+          <div className="flex justify-between text-xs text-text-dim">
             <span>High quality</span>
             <span>Smaller file</span>
           </div>
@@ -80,12 +80,12 @@ export function ExportFormatPanel() {
         />
         <span>
           <span className="block text-xs font-medium text-text">Normalize audio for social platforms</span>
-          <span className="mt-1 block text-[10px] leading-4 text-text-muted">Balances speech, music, and source volume around a consistent loudness target.</span>
+          <span className="mt-1 block text-xs leading-4 text-text-muted">Balances speech, music, and source volume around a consistent loudness target.</span>
         </span>
       </label>
 
       <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-input p-3">
-        <span><span className="block text-xs font-medium text-text">Face tracking strategy</span><span className="mt-1 block text-[10px] text-text-muted">Smart mode follows the same speaker before switching to a clearly closer face.</span></span>
+        <span><span className="block text-xs font-medium text-text">Face tracking strategy</span><span className="mt-1 block text-xs text-text-muted">Smart mode follows the same speaker before switching to a clearly closer face.</span></span>
         <select value={current.face_tracking_mode ?? 'smart'} onChange={(e) => setExportSettings({ face_tracking_mode: e.target.value as 'smart' | 'largest' })} className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-text">
           <option value="smart">Smart speaker</option><option value="largest">Largest face</option>
         </select>
@@ -100,7 +100,7 @@ export function ExportFormatPanel() {
         />
         <span>
           <span className="block text-xs font-medium text-text">Clean speech audio</span>
-          <span className="mt-1 block text-[10px] leading-4 text-text-muted">Applies a light voice-focused filter to reduce rumble and constant background noise.</span>
+          <span className="mt-1 block text-xs leading-4 text-text-muted">Applies a light voice-focused filter to reduce rumble and constant background noise.</span>
         </span>
       </label>
 
@@ -113,7 +113,7 @@ export function ExportFormatPanel() {
         />
         <span>
           <span className="block text-xs font-medium text-text">Show social safe zones in preview</span>
-          <span className="mt-1 block text-[10px] leading-4 text-text-muted">Preview guide only — guides are never burned into the exported video.</span>
+          <span className="mt-1 block text-xs leading-4 text-text-muted">Preview guide only — guides are never burned into the exported video.</span>
         </span>
       </label>
     </div>

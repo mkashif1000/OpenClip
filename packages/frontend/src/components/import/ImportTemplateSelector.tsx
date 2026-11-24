@@ -95,23 +95,23 @@ export function ImportTemplateSelector({ choice, onSelect }: {
           </optgroup>
         </select>
       </label>
-      <p className="text-[11px] leading-5 text-text-dim">Selection updates the live preview above. Apply when ready to use this look on all loaded clips.</p>
-      {loading && <p role="status" className="text-[11px] text-text-muted">Loading saved templates…</p>}
-      {loadError && <p role="alert" className="text-[11px] text-warning">Could not load saved templates. Premade templates are still available.</p>}
-      {!loading && !loadError && saved.length === 0 && <p className="text-[11px] text-text-dim">Save a look in the Templates tab to list it here.</p>}
+      <p className="text-[13px] leading-5 text-text-dim">Selection updates the live preview above. Apply when ready to use this look on all loaded clips.</p>
+      {loading && <p role="status" className="text-[13px] text-text-muted">Loading saved templates…</p>}
+      {loadError && <p role="alert" className="text-[13px] text-warning">Could not load saved templates. Premade templates are still available.</p>}
+      {!loading && !loadError && saved.length === 0 && <p className="text-[13px] text-text-dim">Save a look in the Templates tab to list it here.</p>}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => void apply()} disabled={!choice || !clips.length || applying || processing}
-          className="flex min-h-10 items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-[11px] font-semibold text-black hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
+          className="flex min-h-10 items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-black hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40">
           {applying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
           {applying ? 'Applying…' : 'Apply to all clips'}
         </button>
         <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || applying} aria-label="Refresh saved templates" title="Refresh saved templates"
           className="rounded-lg p-2 text-text-dim hover:bg-white/5 hover:text-white disabled:opacity-40"><RefreshCw className="h-3.5 w-3.5" /></button>
       </div>
-      {choice && !clips.length && <p className="text-[11px] text-text-muted">Previewing a sample. Load clips to apply this template.</p>}
-      {processing && <p className="text-[11px] text-text-muted">Wait for the current export to finish before applying.</p>}
-      {message && <p role="status" className="text-[11px] text-success">{message}</p>}
-      {error && <p role="alert" className="text-[11px] text-error">{error}</p>}
+      {choice && !clips.length && <p className="text-[13px] text-text-muted">Previewing a sample. Load clips to apply this template.</p>}
+      {processing && <p className="text-[13px] text-text-muted">Wait for the current export to finish before applying.</p>}
+      {message && <p role="status" className="text-[13px] text-success">{message}</p>}
+      {error && <p role="alert" className="text-[13px] text-error">{error}</p>}
     </div>
   );
 }

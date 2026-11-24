@@ -54,7 +54,7 @@ export function TimelineControls({
         >
           <ChevronsLeft className="w-3.5 h-3.5" />
           Set Start
-          <kbd className="ml-1 text-[9px] px-1 py-px rounded bg-input text-text-dim font-mono">I</kbd>
+          <kbd className="ml-1 text-xs px-1 py-px rounded bg-input text-text-dim font-mono">I</kbd>
         </button>
         <button
           onClick={handleSetOut}
@@ -64,11 +64,11 @@ export function TimelineControls({
         >
           Set End
           <ChevronsRight className="w-3.5 h-3.5" />
-          <kbd className="ml-1 text-[9px] px-1 py-px rounded bg-input text-text-dim font-mono">O</kbd>
+          <kbd className="ml-1 text-xs px-1 py-px rounded bg-input text-text-dim font-mono">O</kbd>
         </button>
 
         {selectedClip && (
-          <span className="ml-3 text-[10px] text-text-dim font-mono">
+          <span className="ml-3 text-xs text-text-dim font-mono">
             #{selectedClip.index} · {selectedClip.duration.toFixed(1)}s
           </span>
         )}
@@ -98,7 +98,7 @@ export function TimelineControls({
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
-          <span className="text-[10px] font-mono text-text-muted w-12 text-center">
+          <span className="text-xs font-mono text-text-muted w-12 text-center">
             {zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}x
           </span>
           <button

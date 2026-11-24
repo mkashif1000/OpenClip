@@ -265,14 +265,16 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
       onDrop={onDrop}
     >
       <div className="import-source-header">
+        <span className="advanced-step-icon import-source-step" data-done={done} aria-hidden="true">
+          {done ? <Check strokeWidth={2} /> : <span className="tabular">1</span>}
+        </span>
         <div className="import-source-heading">
-          <p className="import-source-eyebrow">Step 1</p>
           <h3 id={titleId} className="import-source-title">{done ? 'Your video is ready' : 'Start with the full recording'}</h3>
-          {!done && <p className="import-source-description">One source. All the moments worth sharing.</p>}
+          {!done && <p className="import-source-description">MP4, MOV, MKV or WEBM. It stays on this computer.</p>}
         </div>
         <span className="import-source-badge">
           {done ? <Check aria-hidden="true" /> : <HardDrive aria-hidden="true" />}
-          {done ? 'Imported' : 'Local import'}
+          {done ? 'Done' : 'Stays on this computer'}
         </span>
       </div>
 

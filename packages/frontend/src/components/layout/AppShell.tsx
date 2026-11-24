@@ -12,10 +12,22 @@ import { safeImport } from '@/lib/chunkReload';
 // and the editor never downloads the landing page. Big win on phones and slow
 // connections.
 const LandingPage = lazy(() => safeImport(() => import('@/components/landing/LandingPage'), 'landing').then((m) => ({ default: m.LandingPage })));
-const ImportTab = lazy(() => safeImport(() => import('@/components/tabs/ImportTab'), 'import').then((m) => ({ default: m.ImportTab })));
-const EditTab = lazy(() => safeImport(() => import('@/components/tabs/EditTab'), 'edit').then((m) => ({ default: m.EditTab })));
-const StyleTab = lazy(() => safeImport(() => import('@/components/tabs/StyleTab'), 'style').then((m) => ({ default: m.StyleTab })));
-const ProcessTab = lazy(() => safeImport(() => import('@/components/tabs/ProcessTab'), 'process').then((m) => ({ default: m.ProcessTab })));
+const loadImport = () => safeImport(() => import('@/components/tabs/ImportTab'), 'import');
+const loadEdit = () => safeImport(() => import('@/components/tabs/EditTab'), 'edit');
+const loadStyle = () => safeImport(() => import('@/components/tabs/StyleTab'), 'style');
+const loadProcess = () => safeImport(() => import('@/components/tabs/ProcessTab'), 'process');
+const ImportTab = lazy(() => loadImport().then((m) => ({ default: m.ImportTab })));
+const EditTab = lazy(() => loadEdit().then((m) => ({ default: m.EditTab })));
+const StyleTab = lazy(() => loadStyle().then((m) => ({ default: m.StyleTab })));
+const ProcessTab = lazy(() => loadProcess().then((m) => ({ default: m.ProcessTab })));
+
+/** Warm the other tabs' chunks once the browser is idle, so switching tabs
+ *  never flashes a blank loading screen. */
+function preloadTabs() {
+  const run = () => { void loadImport(); void loadEdit(); void loadStyle(); void loadProcess(); };
+  const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (ric) ric(run, { timeout: 3000 }); else setTimeout(run, 1500);
+}
 
 function Loading() {
   return (
@@ -97,10 +109,12 @@ export function AppShell() {
     };
   }, []);
 
+  useEffect(() => { if (!isLandingPage) preloadTabs(); }, [isLandingPage]);
+
   if (isLandingPage) {
     return (
-      <div className="min-h-screen bg-surface text-text relative">
-        <Suspense fallback={<Loading />}>
+      <div className="min-h-screen relative" style={{ background: '#eceef1' }}>
+        <Suspense fallback={null}>
           <LandingPage onOpenWorkspace={() => setLandingPage(false)} />
         </Suspense>
         <SettingsModal />
@@ -144,7 +158,7 @@ function UpdateAvailableBanner({ onDismiss }: { onDismiss: () => void }) {
         </div>
         <div className="min-w-0">
           <p className="text-[13px] font-semibold text-text leading-tight">A newer version of OpenClip is live</p>
-          <p className="text-[11px] text-text-muted leading-snug mt-0.5">
+          <p className="text-[13px] text-text-muted leading-snug mt-0.5">
             Reload to pick up the latest build. Your projects + media stay safe in browser storage.
           </p>
         </div>

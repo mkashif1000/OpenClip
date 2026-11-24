@@ -177,7 +177,7 @@ export function Sidebar() {
           <Plus className="w-4 h-4" strokeWidth={2.25} />
           New Project
         </button>
-        <div className="flex items-center justify-between rounded-lg border border-white/6 bg-white/[.025] px-2.5 py-2 text-[10px] text-text-dim" title="OpenClip adapts previews and scheduling to your device">
+        <div className="flex items-center justify-between rounded-lg border border-white/6 bg-white/[.025] px-2.5 py-2 text-xs text-text-dim" title="OpenClip adapts previews and scheduling to your device">
           <span className="flex items-center gap-1.5"><HardDrive className="h-3 w-3" /> {performance.tier === 'low' ? 'Battery saver' : performance.tier === 'balanced' ? 'Balanced mode' : 'Performance mode'}</span>
           <span className="font-mono text-text-muted">{performance.cores} cores</span>
         </div>
@@ -185,14 +185,14 @@ export function Sidebar() {
           <button
             onClick={() => currentProject && downloadProjectBackup(currentProject, clips)}
             disabled={!currentProject}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-[11px] text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-40"
+            className="flex items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-[13px] text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-40"
             title="Export project metadata backup"
           >
             <Download className="h-3 w-3" /> Backup
           </button>
           <button
             onClick={() => fileInput[0]?.click()}
-            className="flex items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-[11px] text-text-muted hover:bg-white/5 hover:text-text"
+            className="flex items-center justify-center gap-1.5 rounded-lg border border-border py-1.5 text-[13px] text-text-muted hover:bg-white/5 hover:text-text"
             title="Import project metadata backup"
           >
             <Upload className="h-3 w-3" /> Restore
@@ -214,7 +214,7 @@ export function Sidebar() {
           Storage Usage
         </button>
         {storageInfo && (
-          <p className="text-[10px] text-text-dim text-center">{storageInfo}</p>
+          <p className="text-xs text-text-dim text-center">{storageInfo}</p>
         )}
       </div>
     </aside>

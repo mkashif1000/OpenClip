@@ -45,7 +45,7 @@ export function SubtitleStylePanel({ value, onChange, exportFormat }: SubtitleSt
               )}
             >
               <p className={cn('text-xs font-medium', activePreset === key ? 'text-accent' : 'text-text')}>{p.label}</p>
-              <p className="text-[10px] text-text-muted">{p.description}</p>
+              <p className="text-xs text-text-muted">{p.description}</p>
             </button>
           ))}
         </div>

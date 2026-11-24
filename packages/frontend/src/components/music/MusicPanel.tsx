@@ -162,7 +162,7 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
         {importing ? 'Importing…' : tracks.length > 0 ? 'Add More Tracks' : 'Import Music Files'}
       </button>
 
-      <p className="text-[10px] text-text-dim">
+      <p className="text-xs text-text-dim">
         Music files are stored locally in your browser. Supports .mp3, .aac, .wav, .ogg
       </p>
 
@@ -212,7 +212,7 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
                         </button>
                       </div>
                     </div>
-                    <span className="text-[10px] text-text-dim font-mono">%</span>
+                    <span className="text-xs text-text-dim font-mono">%</span>
                   </div>
                 );
               })()}
@@ -237,7 +237,7 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
       )}
 
       {selectedCount > 1 && (
-        <p className="text-[10px] text-text-dim">
+        <p className="text-xs text-text-dim">
           {selectedCount} tracks selected — one randomly assigned per clip.
         </p>
       )}

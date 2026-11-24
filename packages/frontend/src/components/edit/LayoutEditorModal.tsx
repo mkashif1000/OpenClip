@@ -332,7 +332,7 @@ export function LayoutEditorModal({
                 : layout === 'split-3' ? '3-way split'
                 : '4-way grid'} layout
             </h3>
-            <p className="text-[11px] text-text-muted">
+            <p className="text-[13px] text-text-muted">
               Drag each box over what that part of the video should show. Drag a corner to zoom.
             </p>
           </div>
@@ -394,7 +394,7 @@ export function LayoutEditorModal({
                     height: `${c.h * 100}%`,
                   }}
                 >
-                  <div className="absolute -top-6 left-0 text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white text-black font-semibold">
+                  <div className="absolute -top-6 left-0 text-xs font-mono px-1.5 py-0.5 rounded-md bg-white text-black font-semibold">
                     {regions[i].label}
                   </div>
                   {/* Corner handles */}
@@ -430,13 +430,13 @@ export function LayoutEditorModal({
           <button
             onClick={() => setPlaying((p) => !p)}
             disabled={!videoUrl}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black hover:bg-accent-hover text-[11px] font-semibold disabled:opacity-50 shadow-soft"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-black hover:bg-accent-hover text-[13px] font-semibold disabled:opacity-50 shadow-soft"
           >
             {playing ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
             {playing ? 'Pause' : 'Play Clip'}
           </button>
           {hasDur && (
-            <span className="text-[10px] font-mono text-text-dim">
+            <span className="text-xs font-mono text-text-dim">
               {curT.toFixed(1)}s / {dur.toFixed(1)}s
             </span>
           )}
@@ -446,7 +446,7 @@ export function LayoutEditorModal({
               key={i}
               onClick={() => setSelected(i)}
               className={cn(
-                'px-2.5 py-1 rounded-lg text-[11px] font-medium border',
+                'px-2.5 py-1 rounded-lg text-[13px] font-medium border',
                 i === selected ? 'bg-white text-black border-white' : 'glass-subtle text-text border-white/10 hover:bg-white/8',
               )}
             >
@@ -460,9 +460,9 @@ export function LayoutEditorModal({
           <div className="px-5 pb-3 pt-2 space-y-2">
             <label className="flex items-center gap-2 cursor-pointer select-none w-fit">
               <input type="checkbox" className="switch" checked={rangeOn} onChange={(e) => setRangeOn(e.target.checked)} />
-              <span className="text-[11px] text-text">Apply split to part of the clip only</span>
+              <span className="text-[13px] text-text">Apply split to part of the clip only</span>
               {rangeOn && (
-                <span className="text-[10px] font-mono text-text-muted">
+                <span className="text-xs font-mono text-text-muted">
                   {range.start.toFixed(1)}s – {range.end.toFixed(1)}s
                 </span>
               )}
@@ -493,7 +493,7 @@ export function LayoutEditorModal({
               </div>
             )}
             {rangeOn && (
-              <p className="text-[10px] text-text-dim leading-snug">
+              <p className="text-xs text-text-dim leading-snug">
                 The split layout shows only inside this window — the rest of the clip plays full-frame.
               </p>
             )}

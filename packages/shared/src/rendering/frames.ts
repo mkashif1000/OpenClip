@@ -74,12 +74,12 @@ export function drawPostFrame(
   const u = width / 1080; // design unit: 1 px at 1080 wide
   const left = box.x;
   const right = box.x + box.w;
-  const avatarSize = Math.round(112 * u);
-  const nameSize = Math.round(44 * u);
-  const handleSize = Math.round(38 * u);
-  const textSize = Math.round(50 * u);
+  const avatarSize = Math.round(128 * u);
+  const nameSize = Math.round(50 * u);
+  const handleSize = Math.round(42 * u);
+  const textSize = Math.round(60 * u);
   const textLineH = Math.round(textSize * 1.28);
-  const gap = Math.round(30 * u);
+  const gap = Math.round(34 * u);
 
   ctx.save();
   ctx.textBaseline = 'alphabetic';

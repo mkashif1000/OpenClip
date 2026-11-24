@@ -91,7 +91,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
             <Upload className="w-4 h-4" />
             {uploading ? 'Importing...' : 'Import Logo Image'}
           </button>
-          <p className="text-[10px] text-text-dim">Logo stored locally in browser (PNG, SVG, etc.)</p>
+          <p className="text-xs text-text-dim">Logo stored locally in browser (PNG, SVG, etc.)</p>
         </>
       ) : (
         <>
@@ -103,7 +103,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
             <span className="text-xs font-medium text-text truncate flex-1">{config.filename}</span>
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="text-[10px] font-medium text-text-dim hover:text-white transition-colors shrink-0"
+              className="text-xs font-medium text-text-dim hover:text-white transition-colors shrink-0"
             >
               Change
             </button>
@@ -131,7 +131,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
               { label: 'Opacity', field: 'opacity' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.opacity * 100), suffix: '%', scale: 100 },
             ].map(({ label, field, min, max, val, suffix, scale }) => (
               <div key={field}>
-                <label className="text-[10px] text-text-dim block mb-1">{label}</label>
+                <label className="text-xs text-text-dim block mb-1">{label}</label>
                 <div className="flex items-center gap-2">
                   <div className="flex items-center justify-between bg-black/30 border border-white/10 rounded-lg p-1 w-20 shadow-inner">
                     <input
@@ -155,7 +155,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
                       </button>
                     </div>
                   </div>
-                  <span className="text-[10px] text-text-dim">{suffix}</span>
+                  <span className="text-xs text-text-dim">{suffix}</span>
                 </div>
               </div>
             ))}

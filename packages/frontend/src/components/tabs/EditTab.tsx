@@ -409,14 +409,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
               <button
                 type="button"
                 onClick={() => setPreviewCutsOn((v) => !v)}
-                className="ml-auto flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-text-muted hover:bg-white/8 hover:text-text"
+                className="ml-auto flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-white/8 hover:text-text"
                 title="Preview with or without the cuts"
               >
                 {previewCutsOn ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                 <span>Final {fmt(exportedLen)}</span>
               </button>
             )}
-            <span className="ml-auto hidden text-[10px] text-text-dim xl:inline">Space play · J/L ±5s · ←/→ frame</span>
+            <span className="ml-auto hidden text-xs text-text-dim xl:inline">Space play · J/L ±5s · ←/→ frame</span>
           </div>
 
           <ClipTimeline
@@ -447,7 +447,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 aria-selected={tool === id}
                 onClick={() => setTool(id)}
                 className={cn(
-                  'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[10px] font-medium sm:text-[11px]',
+                  'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-xs font-medium sm:text-[13px]',
                   tool === id ? 'bg-white text-black' : 'text-text-muted hover:bg-white/8 hover:text-text',
                 )}
               >
@@ -652,8 +652,8 @@ function ClipSelector({
                 className="aspect-video w-11 overflow-hidden rounded-md ring-1 ring-white/10"
               />
               <span className="text-left">
-                <span className="block max-w-[120px] truncate text-[11px] font-medium leading-tight text-text">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
-                <span className="block font-mono text-[9px] leading-tight text-text-dim">#{c.index} · {Math.round(c.duration)}s{c.status === 'completed' ? ' · ✓' : ''}</span>
+                <span className="block max-w-[120px] truncate text-[13px] font-medium leading-tight text-text">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
+                <span className="block font-mono text-xs leading-tight text-text-dim">#{c.index} · {Math.round(c.duration)}s{c.status === 'completed' ? ' · ✓' : ''}</span>
               </span>
             </button>
           );
@@ -695,13 +695,13 @@ function TitleTool({
           <button
             type="button"
             onClick={() => void updateEdits({ customTitle: hidden ? undefined : '' })}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-text-muted hover:bg-white/8 hover:text-text"
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-white/8 hover:text-text"
           >
             {hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
             {hidden ? 'Show title' : 'Hide title'}
           </button>
           {clip.edits?.customTitle != null && !hidden && (
-            <button type="button" onClick={() => void updateEdits({ customTitle: undefined })} className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-text-muted hover:bg-white/8 hover:text-text">
+            <button type="button" onClick={() => void updateEdits({ customTitle: undefined })} className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-white/8 hover:text-text">
               <RotateCcw className="h-3.5 w-3.5" /> Original
             </button>
           )}
@@ -721,7 +721,7 @@ function TitleTool({
       </div>
       {clip.reason && (
         <div className="rounded-xl border border-white/8 bg-white/[.03] p-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-text-dim">Why AI picked this</p>
+          <p className="text-xs font-semibold text-text-dim">Why AI picked this</p>
           <p className="mt-1 text-xs leading-5 text-text-muted">{clip.reason}</p>
         </div>
       )}
@@ -759,7 +759,7 @@ function LayoutTool({
             className={cn('rounded-xl border p-1.5 text-center', layout === l.id ? 'border-white/40 bg-white/12' : 'border-white/8 bg-white/[.03] hover:bg-white/8')}
           >
             <div className="mx-auto mb-1 aspect-[9/16] w-full max-w-[44px] rounded-md bg-black/40 p-1">{l.preview}</div>
-            <span className="block text-[10px] font-medium leading-tight text-text">{l.label}</span>
+            <span className="block text-xs font-medium leading-tight text-text">{l.label}</span>
           </button>
         ))}
       </div>
@@ -768,7 +768,7 @@ function LayoutTool({
           <Pencil className="h-3.5 w-3.5" /> {hasCrops ? 'Adjust framing' : 'Set framing'}
         </button>
       )}
-      <p className="text-[11px] leading-5 text-text-dim">
+      <p className="text-[13px] leading-5 text-text-dim">
         Split layouts open a framing editor: drag a box over each speaker or screen area. You can limit the layout to part of the clip.
       </p>
     </div>
@@ -788,11 +788,11 @@ function CleanupTool({
       <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
         <span>
           <span className="block text-sm font-medium text-text">Remove silences & filler words</span>
-          <span className="mt-1 block text-[11px] leading-4 text-text-muted">Cuts dead air, “um / uh”, and stutters. Applies to every clip.</span>
+          <span className="mt-1 block text-[13px] leading-4 text-text-muted">Cuts dead air, “um / uh”, and stutters. Applies to every clip.</span>
         </span>
         <input type="checkbox" className="switch mt-0.5 shrink-0" checked={enabled} disabled={!hasWords} onChange={(e) => onChange({ remove_silences: e.target.checked })} />
       </label>
-      {!hasWords && <p className="text-[11px] text-warning">Add a transcript first — cleanup needs to know where the words are.</p>}
+      {!hasWords && <p className="text-[13px] text-warning">Add a transcript first — cleanup needs to know where the words are.</p>}
       {enabled && hasWords && (
         <>
           <div>
@@ -811,18 +811,18 @@ function CleanupTool({
           </label>
           <div className="rounded-xl border border-success/25 bg-success/[.07] p-3 text-xs text-text">
             This clip gets <b>{autoSec.toFixed(1)}s</b> shorter. Press play to hear the result — the preview skips the cuts.
-            {approximate && <span className="mt-1 block text-[11px] text-text-muted">Using subtitle timing, so only pauses between lines are cut. Generate an AI transcript to also remove “um/uh” and stutters.</span>}
+            {approximate && <span className="mt-1 block text-[13px] text-text-muted">Using subtitle timing, so only pauses between lines are cut. Generate an AI transcript to also remove “um/uh” and stutters.</span>}
           </div>
         </>
       )}
       <div className="border-t border-white/8 pt-4">
         <p className="mb-2 text-xs font-medium text-text-muted">Manual cuts</p>
-        <p className="mb-2 text-[11px] leading-4 text-text-dim">In the Transcript tab, switch to “Cut” and tap words to remove them.</p>
+        <p className="mb-2 text-[13px] leading-4 text-text-dim">In the Transcript tab, switch to “Cut” and tap words to remove them.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={!manualCuts} onClick={onResetManual} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-40">
+          <button type="button" disabled={!manualCuts} onClick={onResetManual} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-40">
             Restore {manualCuts || ''} cut {manualCuts === 1 ? 'range' : 'ranges'}
           </button>
-          <button type="button" onClick={onResetAll} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] text-text-muted hover:bg-error/10 hover:text-error">
+          <button type="button" onClick={onResetAll} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-error/10 hover:text-error">
             Reset all edits for this clip
           </button>
         </div>

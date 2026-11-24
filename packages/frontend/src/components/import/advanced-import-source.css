@@ -1,17 +1,16 @@
 .import-source-card {
   min-width: 0;
   padding: 22px;
-  border: 1px solid #f3f1ea1a;
-  border-radius: 20px;
-  background: linear-gradient(145deg, #1f1c2c, #15131f 65%);
-  box-shadow: inset 0 1px 0 #f3f1ea06, 0 12px 36px #06040e18;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-panel);
   color: var(--color-text);
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .import-source-card-ready { padding: 20px; }
 .import-source-card-inactive { opacity: .55; }
-.import-source-card-dragging { border-color: #f3f1ea80; }
+.import-source-card-dragging { border-color: #eceef280; }
 
 .import-source-header {
   display: flex;
@@ -29,7 +28,7 @@
   gap: 9px;
   margin: 0 0 9px;
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
   line-height: 1.5;
@@ -59,11 +58,11 @@
   align-items: center;
   gap: 6px;
   padding: 6px 9px;
-  border: 1px solid #f3f1ea14;
+  border: 1px solid #eceef214;
   border-radius: 7px;
-  background: #f3f1ea03;
+  background: #eceef203;
   color: var(--color-text-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
@@ -79,9 +78,9 @@
   align-items: center;
   justify-content: center;
   padding: 28px 18px 22px;
-  border: 1px dashed #f3f1ea29;
+  border: 1px dashed #eceef229;
   border-radius: 14px;
-  background: radial-gradient(ellipse at 50% 28%, #f3f1ea04, transparent 66%), #f3f1ea02;
+  background: radial-gradient(ellipse at 50% 28%, #eceef204, transparent 66%), #eceef202;
   color: var(--color-text);
   font-family: inherit;
   text-align: center;
@@ -90,17 +89,17 @@
 }
 
 .import-source-card-dragging .import-source-dropzone {
-  border-color: #f3f1ea8c;
-  background-color: #f3f1ea09;
+  border-color: #eceef28c;
+  background-color: #eceef209;
 }
 
 .import-source-art { position: relative; display: block; width: 80px; height: 66px; margin-bottom: 20px; }
 .import-source-art-back {
   position: absolute;
   inset: 2px 12px 10px 0;
-  border: 1px solid #f3f1ea16;
+  border: 1px solid #eceef216;
   border-radius: 10px;
-  background: #1f1c2c;
+  background: #1e2128;
   transform: rotate(-9deg);
 }
 
@@ -110,15 +109,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid #f3f1ea29;
+  border: 1px solid #eceef229;
   border-radius: 10px;
-  background: linear-gradient(145deg, #2a2639, #1f1c2c);
-  box-shadow: 0 5px 15px #06040e20, inset 0 1px 0 #f3f1ea09;
+  background: linear-gradient(145deg, #282c35, #1e2128);
+  box-shadow: 0 5px 15px #06040e20, inset 0 1px 0 #eceef209;
   color: var(--color-text-muted);
 }
 
 .import-source-art-front > svg { width: 24px; height: 24px; stroke-width: 1.4; }
-.import-source-art-line { position: absolute; right: 10px; bottom: 7px; left: 10px; height: 1px; background: #f3f1ea10; }
+.import-source-art-line { position: absolute; right: 10px; bottom: 7px; left: 10px; height: 1px; background: #eceef210; }
 .import-source-drop-title { font-size: 19px; font-weight: 600; letter-spacing: -.03em; line-height: 1.4; overflow-wrap: anywhere; }
 .import-source-drop-hint { max-width: 320px; margin-top: 7px; color: var(--color-text-muted); font-size: 12px; line-height: 1.7; }
 .import-source-browse {
@@ -145,10 +144,10 @@
 .import-source-formats { display: flex; max-width: 100%; flex-wrap: wrap; justify-content: center; gap: 5px; margin-top: 18px; }
 .import-source-format {
   padding: 3px 7px;
-  border: 1px solid #f3f1ea0d;
+  border: 1px solid #eceef20d;
   border-radius: 5px;
   color: var(--color-text-muted);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: .055em;
   line-height: 1.5;
@@ -157,20 +156,20 @@
 .import-source-card-ready .import-source-header { margin-bottom: 16px; }
 .import-source-card-ready .import-source-title { font-size: 16px; }
 .import-source-ready { min-width: 0; }
-.import-source-file { display: flex; min-width: 0; align-items: flex-start; gap: 12px; padding-top: 16px; border-top: 1px solid #f3f1ea0d; }
-.import-source-file-icon { display: flex; width: 44px; height: 48px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #f3f1ea1a; border-radius: 9px; background: linear-gradient(145deg, #f3f1ea07, #f3f1ea02); color: var(--color-text-muted); }
+.import-source-file { display: flex; min-width: 0; align-items: flex-start; gap: 12px; padding-top: 16px; border-top: 1px solid #eceef20d; }
+.import-source-file-icon { display: flex; width: 44px; height: 48px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #eceef21a; border-radius: 9px; background: linear-gradient(145deg, #eceef207, #eceef202); color: var(--color-text-muted); }
 .import-source-file-icon > svg { width: 20px; height: 20px; stroke-width: 1.5; }
 .import-source-file-copy { min-width: 0; flex: 1; padding-top: 2px; }
 .import-source-replace { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 18px; }
-.import-source-replace-hint { min-width: 0; flex: 1 1 155px; margin: 0; color: var(--color-text-muted); font-size: 11px; line-height: 1.7; }
+.import-source-replace-hint { min-width: 0; flex: 1 1 155px; margin: 0; color: var(--color-text-muted); font-size: 13px; line-height: 1.7; }
 .import-source-card-dragging .import-source-replace-hint { color: var(--color-text); }
 .import-source-footer { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 14px; margin-top: 16px; }
-.import-source-local { display: flex; min-width: 0; flex: 1 1 220px; align-items: flex-start; gap: 7px; margin: 0; color: var(--color-text-muted); font-size: 10px; line-height: 1.7; }
+.import-source-local { display: flex; min-width: 0; flex: 1 1 220px; align-items: flex-start; gap: 7px; margin: 0; color: var(--color-text-muted); font-size: 12px; line-height: 1.7; }
 .import-source-local > svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 2px; }
-.import-source-help { display: inline-flex; min-height: 44px; max-width: 100%; align-items: center; gap: 6px; border-radius: 4px; color: var(--color-text-muted); font-size: 10px; line-height: 1.6; text-decoration: none; transition: color 160ms ease; }
+.import-source-help { display: inline-flex; min-height: 44px; max-width: 100%; align-items: center; gap: 6px; border-radius: 4px; color: var(--color-text-muted); font-size: 12px; line-height: 1.6; text-decoration: none; transition: color 160ms ease; }
 .import-source-help > svg { width: 13px; height: 13px; flex-shrink: 0; }
 .import-source-help > svg:last-of-type { width: 11px; height: 11px; }
-.import-source-help-name { color: var(--color-text-muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #f3f1ea40; }
+.import-source-help-name { color: var(--color-text-muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #eceef240; }
 
 .import-file-control { display: flex; min-width: 0; max-width: 100%; flex-direction: column; align-items: flex-start; }
 .import-file-button {
@@ -195,29 +194,29 @@
 
 .import-file-button > svg { width: 15px; height: 15px; flex-shrink: 0; }
 .import-file-button-primary { background: var(--color-accent); color: #1a1408; box-shadow: 0 2px 8px #06040e18; }
-.import-file-button-ghost { border-color: #f3f1ea24; background: #f3f1ea05; color: var(--color-text); }
+.import-file-button-ghost { border-color: #eceef224; background: #eceef205; color: var(--color-text); }
 .import-file-button:disabled, .import-source-dropzone:disabled { cursor: wait; opacity: .65; }
 .import-source-card-inactive .import-source-dropzone:disabled { cursor: default; }
 .import-file-button:focus-visible, .import-source-dropzone:focus-visible, .import-source-help:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
 
-.import-file-chip { display: flex; min-width: 0; max-width: 100%; align-items: flex-start; gap: 9px; margin-bottom: 12px; padding: 10px; border: 1px solid #f3f1ea14; border-radius: 9px; background: #f3f1ea03; }
-.import-file-chip-icon { display: flex; width: 26px; height: 26px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #f3f1ea1a; border-radius: 6px; background: #f3f1ea05; color: var(--color-text-muted); }
+.import-file-chip { display: flex; min-width: 0; max-width: 100%; align-items: flex-start; gap: 9px; margin-bottom: 12px; padding: 10px; border: 1px solid #eceef214; border-radius: 9px; background: #eceef203; }
+.import-file-chip-icon { display: flex; width: 26px; height: 26px; flex-shrink: 0; align-items: center; justify-content: center; border: 1px solid #eceef21a; border-radius: 6px; background: #eceef205; color: var(--color-text-muted); }
 .import-file-chip-icon > svg { width: 14px; height: 14px; }
 .import-file-chip-copy { min-width: 0; flex: 1; }
 .import-file-name { min-width: 0; margin: 0; color: var(--color-text); font-size: 12px; font-weight: 500; line-height: 1.7; overflow-wrap: anywhere; }
-.import-file-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-top: 6px; color: var(--color-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 1.6; }
+.import-file-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-top: 6px; color: var(--color-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1.6; }
 .import-file-meta > span { min-width: 0; overflow-wrap: anywhere; }
-.import-file-format { padding: 1px 5px; border: 1px solid #f3f1ea14; border-radius: 4px; color: var(--color-text-muted); font-size: 9px; font-weight: 500; letter-spacing: .04em; }
+.import-file-format { padding: 1px 5px; border: 1px solid #eceef214; border-radius: 4px; color: var(--color-text-muted); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
 .import-file-feedback { width: 100%; min-width: 0; text-align: left; }
 .import-file-feedback:empty { display: none; }
 .import-file-progress { min-width: 0; margin-top: 14px; }
-.import-file-progress-label { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--color-text-muted); font-size: 11px; line-height: 1.6; }
+.import-file-progress-label { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; color: var(--color-text-muted); font-size: 13px; line-height: 1.6; }
 .import-file-progress-value { color: var(--color-text); font-variant-numeric: tabular-nums; }
-.import-file-progress-track { height: 4px; margin-top: 8px; overflow: hidden; border-radius: 4px; background: #f3f1ea12; }
+.import-file-progress-track { height: 4px; margin-top: 8px; overflow: hidden; border-radius: 4px; background: #eceef212; }
 .import-file-progress-fill { height: 100%; border-radius: inherit; background: var(--color-accent); transition: width 160ms ease; }
 .import-file-error { display: flex; min-width: 0; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid #f8717140; border-radius: 9px; background: #f8717108; }
 .import-file-error-icon { width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px; color: #fca5a5; }
-.import-file-error-copy { min-width: 0; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+.import-file-error-copy { min-width: 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .import-file-error-copy > p { margin: 6px 0 0; color: var(--color-text-muted); }
 .import-file-error-copy > .import-file-error-title { margin: 0; color: #fca5a5; font-size: 12px; font-weight: 500; }
 .import-file-error-copy strong { color: var(--color-text); font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -227,10 +226,10 @@
 @keyframes import-file-spin { to { transform: rotate(360deg); } }
 
 @media (hover: hover) {
-  .import-source-dropzone:hover:not(:disabled) { border-color: #f3f1ea55; background-color: #f3f1ea05; }
+  .import-source-dropzone:hover:not(:disabled) { border-color: #eceef255; background-color: #eceef205; }
   .import-source-dropzone:hover:not(:disabled) .import-source-browse { background: var(--color-accent); }
   .import-file-button-primary:hover:not(:disabled) { background: var(--color-accent); }
-  .import-file-button-ghost:hover:not(:disabled) { border-color: #f3f1ea40; background: #f3f1ea0d; }
+  .import-file-button-ghost:hover:not(:disabled) { border-color: #eceef240; background: #eceef20d; }
   .import-source-help:hover { color: var(--color-text); }
 }
 

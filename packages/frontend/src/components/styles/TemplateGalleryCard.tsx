@@ -18,14 +18,14 @@ export function TemplateGalleryCard({ template, onClick, selected, disabled, lab
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label ?? `Use ${template.name}`} aria-pressed={selected}
       data-template-card={kind} title={template.blurb}
-      className={cn('group relative flex min-w-0 flex-col gap-2 rounded-xl border p-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-wait disabled:opacity-50',
-        selected ? 'border-accent bg-accent-soft' : 'border-border hover:border-border-light hover:bg-panel')}
+      className="group relative flex min-w-0 flex-col gap-2 rounded-xl text-left focus-visible:outline-none disabled:cursor-wait disabled:opacity-50"
       style={style}>
-      <div className="relative aspect-[9/16] w-full overflow-hidden rounded-lg bg-panel-light">
+      <div className={cn('relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-panel-light ring-offset-2 ring-offset-surface transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-accent',
+        selected ? 'ring-2 ring-accent' : 'group-hover:ring-1 group-hover:ring-border-light')}>
         <TemplateThumbnail template={template} />
       </div>
-      <p className="truncate px-0.5 text-[13px] font-semibold text-text">{template.name}</p>
-      {selected && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[#1a1408]" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
+      <p className={cn('truncate text-[13px] font-medium', selected ? 'text-text' : 'text-text-muted group-hover:text-text')}>{template.name}</p>
+      {selected && <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[#16181d]" aria-hidden="true"><Check size={12} strokeWidth={3} /></span>}
     </button>
   );
 }
@@ -65,7 +65,7 @@ function drawFrame(
   ctx.drawImage(sample.image, c.x * sample.width, c.y * sample.height, c.w * sample.width, c.h * sample.height, dx, dy, dw, dh);
 }
 
-async function renderThumb(template: PodcastTemplate, sample: SampleFrame | null, second: SampleFrame | null): Promise<string> {
+export async function renderThumb(template: PodcastTemplate, sample: SampleFrame | null, second: SampleFrame | null): Promise<string> {
   const [{ getPodcastStyleConfig }, overlays, sub, tit, scale, geo, frames, fonts] = await Promise.all([
     import('@/data/premadeTemplates'),
     import('@viral-clipper/shared/rendering/overlays'),

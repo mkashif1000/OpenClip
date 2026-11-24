@@ -92,9 +92,9 @@ export function ImportTab() {
       {/* ─── Hero ─────────────────────────────────────────────────────── */}
       <div className="advanced-import-heading">
         <div>
-          <h2>Set up your clips</h2>
+          <h2>Import</h2>
           <p className="advanced-import-intro">
-            Add a recording, get its transcript, then let AI pick the moments worth posting.
+            Add a recording, get its transcript, then pick the moments worth posting.
           </p>
         </div>
         <div className="advanced-import-local">
@@ -103,14 +103,6 @@ export function ImportTab() {
         </div>
       </div>
 
-      <ProgressStrip
-        steps={[
-          { num: 1, label: 'Video', done: hasVideo, active: currentStep === 'video' },
-          { num: 2, label: 'Subtitles', done: hasSrt, active: currentStep === 'srt' },
-          { num: 3, label: 'Clips', done: hasClips, active: currentStep === 'json' },
-          { num: 4, label: 'Export', done: false, active: currentStep === 'ready' },
-        ]}
-      />
 
       <div className="advanced-import-layout">
         {/* ─── Left column: source + step cards ───────────────────────── */}
@@ -130,7 +122,7 @@ export function ImportTab() {
           {/* Step 2: SRT */}
           <StepCard
             step={2}
-            title="Get Subtitles"
+            title="Get subtitles"
             description="Import an SRT, or transcribe with on-device Whisper or AssemblyAI."
             icon={FileText}
             done={hasSrt}
@@ -144,7 +136,7 @@ export function ImportTab() {
           {/* Step 3: AI clips (free, no key) — with JSON-file fallback */}
           <StepCard
             step={3}
-            title="Find Clips with AI"
+            title="Find clips with AI"
             description="Choose the moments worth sharing. Use a chatbot prompt or import clip JSON."
             icon={Sparkles}
             done={hasClips}
@@ -264,34 +256,10 @@ export function ImportTab() {
   );
 }
 
-// ─── Progress strip ─────────────────────────────────────────────────────
-
-function ProgressStrip({
-  steps,
-}: {
-  steps: Array<{ num: number; label: string; done: boolean; active: boolean }>;
-}) {
-  return (
-    <ol className="advanced-import-progress" aria-label="Import workflow">
-      {steps.map((s) => (
-        <li key={s.num} data-state={s.done ? 'done' : s.active ? 'active' : 'pending'} aria-current={s.active ? 'step' : undefined}>
-          <span className="advanced-progress-number" aria-hidden="true">
-            {s.done ? <Check strokeWidth={2} /> : String(s.num).padStart(2, '0')}
-          </span>
-          <div className="advanced-progress-copy">
-            <span>{s.label}</span>
-            <span>{s.done ? 'Complete' : s.active ? (s.num === 4 ? 'Ready to export' : 'Up next') : 'Pending'}</span>
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 // ─── Step card ──────────────────────────────────────────────────────────
 
 function StepCard({
-  step, title, description, icon: Icon, done, active, file, extraInfo, children,
+  step, title, description, done, active, file, extraInfo, children,
 }: {
   step: number; title: string; description: string; icon: React.ElementType;
   done: boolean; active: boolean;
@@ -307,14 +275,13 @@ function StepCard({
     >
       <div className="advanced-step-header">
         <span className="advanced-step-icon" aria-hidden="true">
-          {done ? <Check strokeWidth={2} /> : <Icon strokeWidth={1.75} />}
+          {done ? <Check strokeWidth={2} /> : <span className="tabular">{step}</span>}
         </span>
         <div className="advanced-step-copy">
-          <p className="advanced-step-kicker">Step {step}</p>
           <h3 id={`advanced-step-${step}`}>{title}</h3>
           <p>{description}</p>
         </div>
-        <span className="advanced-step-state">{done ? 'Complete' : active ? 'Up next' : 'Pending'}</span>
+        <span className="advanced-step-state">{done ? 'Done' : active ? 'Up next' : 'Waiting'}</span>
       </div>
 
       {done && (file || extraInfo) && (
@@ -342,9 +309,8 @@ function ReadyCard({
       <div className="advanced-ready-copy">
         <span className="advanced-ready-icon"><Check aria-hidden="true" strokeWidth={2} /></span>
         <div>
-          <p className="advanced-import-eyebrow">Ready for the next step</p>
-          <h3 id="advanced-ready-title">All set. Make them yours.</h3>
-          <p><strong>{count} {count === 1 ? 'clip' : 'clips'}</strong> loaded. Fine-tune your edits or start processing.</p>
+          <h3 id="advanced-ready-title">Your clips are ready</h3>
+          <p><strong>{count} {count === 1 ? 'clip' : 'clips'}</strong> found. Fine-tune them in Edit, or go straight to Export.</p>
         </div>
       </div>
       <div className="advanced-ready-actions">
@@ -354,7 +320,7 @@ function ReadyCard({
           className="advanced-import-button advanced-import-button--secondary"
         >
           <Film className="w-4 h-4" strokeWidth={1.75} />
-          Edit Clips
+          Edit clips
         </button>
         <button
           type="button"
@@ -362,7 +328,7 @@ function ReadyCard({
           className="advanced-import-button advanced-import-button--primary"
         >
           <Play className="w-4 h-4" fill="currentColor" />
-          Start Processing
+          Export clips
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

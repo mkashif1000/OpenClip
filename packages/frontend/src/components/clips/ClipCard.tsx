@@ -118,7 +118,7 @@ export function ClipCard({ clip, onEdit }: ClipCardProps) {
             {clip.title || 'Untitled Clip'}
           </h4>
         </div>
-        <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0', scoreColor)}>
+        <span className={cn('text-xs font-bold px-1.5 py-0.5 rounded-full shrink-0', scoreColor)}>
           {clip.score}
         </span>
       </div>
@@ -130,7 +130,7 @@ export function ClipCard({ clip, onEdit }: ClipCardProps) {
         className="flex items-center gap-1.5 mb-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <label className="text-[10px] text-text-dim font-mono">In</label>
+        <label className="text-xs text-text-dim font-mono">In</label>
         <input
           type="number"
           step={0.1}
@@ -138,9 +138,9 @@ export function ClipCard({ clip, onEdit }: ClipCardProps) {
           value={startDraft}
           onChange={(e) => handleStartChange(e.target.value)}
           onBlur={handleTimeBlur}
-          className="w-16 px-1.5 py-0.5 rounded bg-input border border-border text-text text-[11px] font-mono focus:outline-none focus:border-accent"
+          className="w-16 px-1.5 py-0.5 rounded bg-input border border-border text-text text-[13px] font-mono focus:outline-none focus:border-accent"
         />
-        <label className="text-[10px] text-text-dim font-mono ml-1">Out</label>
+        <label className="text-xs text-text-dim font-mono ml-1">Out</label>
         <input
           type="number"
           step={0.1}
@@ -148,13 +148,13 @@ export function ClipCard({ clip, onEdit }: ClipCardProps) {
           value={endDraft}
           onChange={(e) => handleEndChange(e.target.value)}
           onBlur={handleTimeBlur}
-          className="w-16 px-1.5 py-0.5 rounded bg-input border border-border text-text text-[11px] font-mono focus:outline-none focus:border-accent"
+          className="w-16 px-1.5 py-0.5 rounded bg-input border border-border text-text text-[13px] font-mono focus:outline-none focus:border-accent"
         />
-        <span className="text-[10px] text-text-dim font-mono ml-auto">
+        <span className="text-xs text-text-dim font-mono ml-auto">
           {draftDuration.toFixed(1)}s
         </span>
       </div>
-      {error && <p className="text-[10px] text-error mb-2">{error}</p>}
+      {error && <p className="text-xs text-error mb-2">{error}</p>}
 
       <div className="flex items-center justify-end">
         <div className="flex items-center gap-1">
@@ -179,7 +179,7 @@ export function ClipCard({ clip, onEdit }: ClipCardProps) {
       {/* Status indicator */}
       {clip.status !== 'pending' && (
         <div className={cn(
-          'mt-2 text-[10px] font-medium px-2 py-0.5 rounded-full inline-block',
+          'mt-2 text-xs font-medium px-2 py-0.5 rounded-full inline-block',
           clip.status === 'completed' ? 'bg-success/15 text-success' :
           clip.status === 'processing' ? 'bg-info/15 text-info' :
           clip.status === 'failed' ? 'bg-error/15 text-error' : ''

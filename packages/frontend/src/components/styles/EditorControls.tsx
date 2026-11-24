@@ -23,7 +23,7 @@ export function NumberControl({ label, value, min, max, step = 1, unit = '', onC
           onChange={(e) => { setText(e.target.value); const n = Number(e.target.value); if (e.target.value !== '' && n >= min && n <= max) onChange(n); }}
           onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit(); }}
           className="w-14 bg-transparent text-right text-xs text-text outline-none" />
-        <span className="text-[10px] text-text-dim">{unit}</span>
+        <span className="text-xs text-text-dim">{unit}</span>
       </div>
     </div>
     <input id={id} type="range" min={min} max={max} step={step} value={value}
@@ -37,7 +37,7 @@ export function EditorColor({ label, value, onChange }: { label: string; value: 
     <label htmlFor={id} className="text-xs text-text-muted">{label}</label>
     <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 p-2">
       <input aria-label={`${label} picker`} type="color" value={/^#[\da-f]{6}/i.test(value) ? value.slice(0, 7) : '#000000'} onChange={(e) => onChange(e.target.value)} className="w-6 h-6 bg-transparent p-0 border-0 shrink-0 cursor-pointer" />
-      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className="min-w-0 w-full bg-transparent text-[11px] font-mono text-text outline-none" />
+      <input id={id} value={value} onChange={(e) => onChange(e.target.value)} className="min-w-0 w-full bg-transparent text-[13px] font-mono text-text outline-none" />
     </div>
   </div>;
 }
@@ -58,5 +58,5 @@ export function Toggle({ label, checked, onChange }: { label: string; checked: b
 }
 
 export function ControlGroup({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="space-y-4 border-b border-white/[0.07] pb-6 last:border-0"><h3 className="text-[11px] font-medium uppercase tracking-widest text-text-dim">{title}</h3>{children}</section>;
+  return <section className="space-y-4 border-b border-white/[0.07] pb-6 last:border-0"><h3 className="text-[13px] font-medium text-text-dim">{title}</h3>{children}</section>;
 }

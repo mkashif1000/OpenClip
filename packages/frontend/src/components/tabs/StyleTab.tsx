@@ -248,9 +248,9 @@ export function StyleTab() {
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 space-y-7">
       {/* ─── Hero ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-end justify-between gap-4 animate-rise">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="font-display text-3xl text-text mb-1.5">Templates</h2>
+          <h2 className="font-display text-[28px] leading-tight text-text mb-1.5">Templates</h2>
           <p className="text-sm text-text-muted max-w-2xl">
             Pick a look, tweak it, then apply it to every clip. You can still change any single clip in Edit.
           </p>
@@ -266,7 +266,7 @@ export function StyleTab() {
             onClick={() => saveStyles()}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white text-black hover:bg-accent-hover text-sm font-medium shadow-soft"
           >
-            <Save className="w-3.5 h-3.5" /> Save as Default
+            <Save className="w-3.5 h-3.5" /> Save as default
           </button>
         </div>
       </div>
@@ -418,9 +418,9 @@ function SavedTemplateCard({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[13px] font-medium text-text truncate">{tmpl.name}</span>
-            {tmpl.layout === 'pip' && <span className="px-1 py-px text-[9px] font-semibold rounded bg-success/20 text-success shrink-0">PIP</span>}
+            {tmpl.layout === 'pip' && <span className="px-1 py-px text-xs font-semibold rounded bg-success/20 text-success shrink-0">PIP</span>}
           </div>
-          <p className="text-[10px] text-text-dim truncate">
+          <p className="text-xs text-text-dim truncate">
             {sub?.font_name || 'Arial'} · {sub?.preset || 'karaoke'}
           </p>
         </div>

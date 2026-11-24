@@ -117,7 +117,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     <div className={appearance === 'quick' ? 'quick-ai-flow' : 'w-full space-y-3'}>
       {/* ── Step 1 · Customize ─────────────────────────────────────── */}
       <Step n={1} title="Customize" subtitle="Tell the AI what you want.">
-        <label className="block text-[11px] text-text-dim mb-1.5">Extra instructions (optional)</label>
+        <label className="block text-[13px] text-text-dim mb-1.5">Extra instructions (optional)</label>
         <textarea
           aria-label="Extra instructions"
           value={extra}
@@ -140,7 +140,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
             onChange={(v) => setMaxLen(Math.max(v, minLen))}
           />
           <label className="flex flex-col justify-center gap-1.5 px-3 py-2 rounded-lg bg-black/30 border border-white/10 cursor-pointer select-none">
-            <span className="text-[10px] uppercase tracking-wide text-text-dim">Titles</span>
+            <span className="text-xs text-text-dim">Titles</span>
             <div className="flex items-center gap-2">
               <input type="checkbox" className="switch" checked={wantTitles} onChange={(e) => setWantTitles(e.target.checked)} />
               <span className="text-[12px] text-text">{wantTitles ? 'On' : 'Off'}</span>
@@ -175,7 +175,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           </div>
         </div>
         {tooLong && (
-          <p className="flex items-start gap-1.5 text-[11px] text-warning mt-2.5">
+          <p className="flex items-start gap-1.5 text-[13px] text-warning mt-2.5">
             <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
             Long transcript (~{words.toLocaleString()} words). Some free chatbots truncate — if results look thin, run it in two halves.
           </p>
@@ -216,7 +216,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           )}
         </div>
         {error && (
-          <p className="flex items-start gap-1.5 text-[11px] text-error mt-2">
+          <p className="flex items-start gap-1.5 text-[13px] text-error mt-2">
             <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" /> {error}
           </p>
         )}
@@ -237,7 +237,7 @@ function Step({
         </span>
         <div className="min-w-0">
           <p className="text-[13px] font-semibold text-text leading-tight">{title}</p>
-          {subtitle && <p className="text-[11px] text-text-dim leading-tight">{subtitle}</p>}
+          {subtitle && <p className="text-[13px] text-text-dim leading-tight">{subtitle}</p>}
         </div>
       </div>
       {children}
@@ -256,7 +256,7 @@ function NumField({
   const clamp = (v: number) => Math.max(min, Math.min(max, v));
   return (
     <div className="flex flex-col gap-1 px-3 py-2 rounded-lg bg-black/30 border border-white/10 focus-within:border-white/30">
-      <span className="text-[10px] uppercase tracking-wide text-text-dim">{label}</span>
+      <span className="text-xs text-text-dim">{label}</span>
       <div className="flex items-center gap-1">
         <input
           type="number" min={min} max={max} value={value}
@@ -264,7 +264,7 @@ function NumField({
           className="w-full min-w-0 bg-transparent text-text text-sm font-semibold focus:outline-none
                      [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
-        {suffix && <span className="text-[11px] text-text-muted shrink-0">{suffix}</span>}
+        {suffix && <span className="text-[13px] text-text-muted shrink-0">{suffix}</span>}
         <div className="flex flex-col -my-0.5 shrink-0">
           <button
             type="button" tabIndex={-1} aria-label={`Increase ${label}`}

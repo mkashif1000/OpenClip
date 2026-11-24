@@ -40,7 +40,7 @@ export function OutputGallery() {
             <Film className="w-4 h-4 text-text/90" strokeWidth={1.75} />
           </div>
           <h3 className="text-sm font-semibold text-text tracking-tight">Rendered Clips</h3>
-          <span className="text-[10px] text-text-dim px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8 font-mono">
+          <span className="text-xs text-text-dim px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8 font-mono">
             {completed.length} TOTAL
           </span>
         </div>
@@ -79,19 +79,19 @@ export function OutputGallery() {
                     <Play className="w-5 h-5 text-white" fill="currentColor" />
                   </div>
                 </div>
-                <div className="absolute top-1.5 right-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur text-white border border-white/15">
+                <div className="absolute top-1.5 right-1.5 text-xs font-mono px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur text-white border border-white/15">
                   SCORE {clip.score}
                 </div>
               </div>
               <div className="p-2.5">
                 <p className="text-xs text-text font-medium truncate">{clip.title || clip.output_file}</p>
                 <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-[10px] text-text-dim font-mono">
+                  <span className="text-xs text-text-dim font-mono">
                     {clip.duration.toFixed(0)}s · {blob ? (blob.size / (1024 * 1024)).toFixed(1) + ' MB' : ''}
                   </span>
                   <button
                     onClick={(e) => { e.stopPropagation(); blob && downloadBlob(blob, getClipFilename(clip, clip.index)); }}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-text-muted hover:text-text hover:bg-white/8"
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-text-muted hover:text-text hover:bg-white/8"
                     title="Download"
                   >
                     <Download className="w-3 h-3" />

@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import {
   Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
-  Square as SquareIcon, Layers, Download, Cpu, SlidersHorizontal, Crosshair,
-  AudioLines, Film, Captions, Monitor, Settings as SettingsIcon,
+  Square as SquareIcon, Layers, Download, Crosshair,
+  AudioLines, Film, Captions, Monitor,
   Search, ArrowUpDown, Star, Bookmark,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
@@ -173,33 +173,30 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
         {clips.length > 0 && (
           <section className={cn('rounded-2xl p-5 animate-rise', compact ? 'quick-panel-soft' : 'glass hairline-top')} style={{ animationDelay: '140ms' }}>
             <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2.5">
-                <span className={cn('w-2 h-2 rounded-full', compact ? 'bg-[#9aefc1]' : 'bg-white/80 animate-soft-pulse')} />
-                <h3 className="text-sm font-semibold text-text tracking-tight">Active Queue</h3>
-              </div>
+              <h3 className="text-[15px] font-semibold text-text">Clips <span className="ml-1 font-normal text-text-dim tabular">{clips.length}</span></h3>
               {!isProcessing && (
                 <button
                   onClick={toggleAll}
                   className="flex items-center gap-1.5 text-xs text-text-muted hover:text-text"
                 >
                   {allSelected ? <CheckSquare className="w-3.5 h-3.5" /> : <SquareIcon className="w-3.5 h-3.5" />}
-                  {allSelected ? 'Deselect All' : 'Select All'}
+                  {allSelected ? 'Deselect all' : 'Select all'}
                 </button>
               )}
             </div>
 
             {/* One template for every clip in the queue. */}
-            <label className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent-soft px-3 py-2.5">
-              <span className="text-xs font-semibold text-text">Template for all clips</span>
+            <label className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="text-[13px] font-medium text-text-muted">Template for all clips</span>
               <select
                 aria-label="Template for all clips"
                 value={(() => { const ids = new Set(clips.map((c) => assignments[c.clip_id] ?? '')); return ids.size === 1 ? [...ids][0] : 'mixed'; })()}
                 onChange={(e) => { if (e.target.value !== 'mixed') clips.forEach((c) => assignTemplate(c, e.target.value)); }}
                 disabled={isProcessing}
-                className="min-w-0 flex-1 rounded-lg border border-border-light bg-panel px-2.5 py-1.5 text-xs text-text focus:outline-none disabled:opacity-50"
+                className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text focus:outline-none focus:border-accent disabled:opacity-50"
               >
                 <option value="mixed" disabled>Mixed — pick one to apply to all</option>
-                <option value="">Default (Project Styles)</option>
+                <option value="">Project style (from Templates)</option>
                 <TemplateOptionGroups />
                 {templates.length > 0 && (
                   <optgroup label="Saved">
@@ -291,7 +288,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             >
                               {compact ? <Bookmark className={cn('h-4 w-4', clip.favorite && 'fill-[#9aefc1] text-[#9aefc1]')} /> : <Star className={cn('h-3.5 w-3.5', clip.favorite && 'fill-warning text-warning')} />}
                             </button>
-                            <span className="text-[10px] text-text-dim shrink-0 px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8">
+                            <span className="text-xs text-text-dim shrink-0 px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8">
                               {clip.duration.toFixed(0)}s
                             </span>
                           </div>
@@ -299,8 +296,8 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             {isActive && (
                               <>
                                 <Loader2 className="w-3.5 h-3.5 text-text/80 animate-spin" />
-                                {currFps > 0 && <span className="text-[10px] text-text-dim font-mono">{currFps}fps</span>}
-                                {eta > 0 && <span className="text-[10px] text-text-muted font-mono">ETA: {Math.ceil(eta)}s</span>}
+                                {currFps > 0 && <span className="text-xs text-text-dim font-mono">{currFps}fps</span>}
+                                {eta > 0 && <span className="text-xs text-text-muted font-mono">ETA: {Math.ceil(eta)}s</span>}
                               </>
                             )}
                             {isCompleted && <CheckCircle2 className="w-4 h-4 text-success" />}
@@ -311,7 +308,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                         {clip.scoreReasons && clip.scoreReasons.length > 0 && (
                           <div className="mb-2 flex flex-wrap gap-1">
                             {clip.scoreReasons.slice(0, 3).map((reason) => (
-                              <span key={reason} className="rounded-md border border-white/8 bg-white/[.035] px-1.5 py-0.5 text-[9px] text-text-dim" title="Why this clip was selected">
+                              <span key={reason} className="rounded-md border border-white/8 bg-white/[.035] px-1.5 py-0.5 text-xs text-text-dim" title="Why this clip was selected">
                                 {reason}
                               </span>
                             ))}
@@ -320,7 +317,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
                         {/* Phase label */}
                         {phase && isActive && (
-                          <p className="text-[10px] text-text-dim mb-1.5 capitalize">{phase}…</p>
+                          <p className="text-xs text-text-dim mb-1.5 capitalize">{phase}…</p>
                         )}
 
                         {/* Template + action buttons */}
@@ -332,7 +329,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             disabled={isActive}
                             className="min-w-0 flex-1 max-w-xs px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-text text-xs focus:outline-none focus:border-white/30 disabled:opacity-50"
                           >
-                            <option value="">Default (Project Styles)</option>
+                            <option value="">Project style (from Templates)</option>
                             <TemplateOptionGroups />
                             {templates.length > 0 && (
                               <optgroup label="Saved">
@@ -410,60 +407,39 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
             className="rounded-2xl glass p-5 animate-rise hairline-top"
             style={{ animationDelay: '40ms' }}
           >
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center">
-                  <SlidersHorizontal className="w-4 h-4 text-text/90" strokeWidth={1.75} />
-                </div>
-                <h3 className="text-sm font-semibold text-text tracking-tight">Batch Processing Options</h3>
-              </div>
-              <span className="flex items-center gap-1.5 text-[10px] text-text-dim uppercase tracking-wider">
-                <Cpu className="w-3 h-3" />
-                On-device
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-2.5">
+            <h3 className="text-[15px] font-semibold text-text">Clip options</h3>
+            <p className="mt-1 mb-2 text-[13px] text-text-dim">Applied to every clip you export. All processing runs on this computer.</p>
+            <div className="flex flex-col divide-y divide-border">
               <OptionToggle
                 icon={<Crosshair className="w-3.5 h-3.5" />}
                 title="Auto-center speaker"
-                subtitle="Face-tracking optimization"
+                subtitle="Keeps the speaker’s face in frame."
                 checked={styles.export.face_tracking !== false}
                 onChange={(v) => setExportSettings({ face_tracking: v })}
                 disabled={isProcessing}
               />
-              <div role="group" aria-label="Automatic split options" className="space-y-2.5">
+              <div role="group" aria-label="Automatic split options" className="flex flex-col divide-y divide-border">
                 <OptionToggle
                   icon={<Layers className="w-3.5 h-3.5" />}
                   title="Auto-split two faces"
-                  subtitle="Splits only sustained, clear two-person shots after frame-by-frame verification. Slower analysis."
+                  subtitle="When two people are on screen, shows them stacked. Checked frame by frame, so exports take longer. Clips with a layout you set in Edit keep it."
                   checked={!!styles.export.auto_split_faces}
                   onChange={(v) => setExportSettings({ auto_split_faces: v })}
                   disabled={isProcessing}
-                  extra={
-                    <p className="text-[10px] text-text-dim leading-snug">
-                      Portrait standard layouts only; manual layouts preserved. Requires frame-accurate MP4/WebCodecs decoding. Uncertain or unsupported frames stay unsplit.
-                    </p>
-                  }
                 />
                 <OptionToggle
                   icon={<Monitor className="w-3.5 h-3.5" />}
                   title="Auto-split screen share"
-                  subtitle="Detects a corner webcam: shared content above, enlarged speaker below."
+                  subtitle="When a screen share has a webcam in the corner, shows the screen on top and the speaker below."
                   checked={!!styles.export.auto_split_screen_share}
                   onChange={(v) => setExportSettings({ auto_split_screen_share: v })}
                   disabled={isProcessing}
-                  extra={
-                    <p className="text-[10px] text-text-dim leading-snug">
-                      Strict frame checks leave normal or uncertain footage unchanged. Portrait standard MP4/WebCodecs only; manual layouts preserved. Independent of face tracking and two-face splitting.
-                    </p>
-                  }
                 />
-                <div className="ml-4 border-l border-white/8 pl-3">
+                <div className="pl-11">
                   <OptionToggle
                     icon={<Captions className="w-3.5 h-3.5" />}
                     title="Center captions while split"
-                    subtitle="Place enabled captions at the seam only during an active split in either mode."
+                    subtitle="Moves captions to the middle while the screen is split."
                     checked={!!styles.export.auto_split_center_captions}
                     onChange={(v) => setExportSettings({ auto_split_center_captions: v })}
                     disabled={isProcessing || !(styles.export.auto_split_faces || styles.export.auto_split_screen_share)}
@@ -473,7 +449,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               <OptionToggle
                 icon={<AudioLines className="w-3.5 h-3.5" />}
                 title="Remove silences & fillers"
-                subtitle={hasTranscript ? 'Cut dead air, “um/uh” and stutters' : 'Add a transcript first'}
+                subtitle={hasTranscript ? 'Cuts dead air, “um”, “uh” and stutters.' : 'Needs a transcript. Add one in Import.'}
                 checked={!!styles.export.remove_silences && hasTranscript}
                 onChange={(v) => setExportSettings({ remove_silences: v })}
                 disabled={isProcessing || !hasTranscript}
@@ -483,8 +459,8 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 title="Add B-roll footage"
                 subtitle={
                   !hasBrollKey
-                    ? 'Add a free Pexels/Pixabay key in Settings'
-                    : 'Stock footage on AI-picked moments (clips without B-roll)'
+                    ? 'Needs a free Pexels or Pixabay key.'
+                    : 'Adds stock footage at the moments the AI picked, on clips without B-roll.'
                 }
                 checked={!!styles.export.broll && brollReady}
                 onChange={(v) => setExportSettings({ broll: v })}
@@ -493,10 +469,9 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                   !hasBrollKey && (
                     <button
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); openSettings(); }}
-                      className="text-[10px] text-text/90 underline underline-offset-2 hover:text-text"
+                      className="text-xs text-text/90 underline underline-offset-2 hover:text-text"
                     >
-                      Open Settings
-                      <SettingsIcon className="inline-block w-2.5 h-2.5 ml-1 -mt-0.5" />
+                      Add a key in Settings
                     </button>
                   )
                 }
@@ -505,7 +480,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 <OptionToggle
                   icon={<AudioLines className="w-3.5 h-3.5" />}
                   title="Whoosh on B-roll cuts"
-                  subtitle="Soft sound effect at each cutaway"
+                  subtitle="A soft sound at each cutaway."
                   checked={!!styles.export.broll_sfx}
                   onChange={(v) => setExportSettings({ broll_sfx: v })}
                   disabled={isProcessing}
@@ -521,11 +496,11 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
           style={{ animationDelay: '90ms' }}
         >
           <div className="flex items-center justify-between mb-4">
-            <span className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">
+            <span className="text-xs font-semibold text-text-dim">
               Queue Status
             </span>
             <span className={cn(
-              'px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider border',
+              'px-2 py-0.5 rounded-md text-xs font-semibold border',
               queueStatus.tone,
             )}>
               {queueStatus.label}
@@ -547,7 +522,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 style={{ width: clips.length ? `${(selectedClips.size / clips.length) * 100}%` : '0%' }}
               />
             </div>
-            <p className="text-[10px] text-text-dim mt-1.5">
+            <p className="text-xs text-text-dim mt-1.5">
               {selectedClips.size} of {clips.length} selected
             </p>
           </div>
@@ -607,22 +582,22 @@ function OptionToggle({
   return (
     <label
       className={cn(
-        'group flex items-center gap-3 p-3 rounded-xl glass-subtle border border-white/8 select-none',
-        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-white/4 hover:border-white/15',
+        'group flex items-start gap-3 py-3.5 select-none',
+        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
       )}
     >
-      <div className="w-8 h-8 rounded-lg bg-white/6 border border-white/8 flex items-center justify-center text-text shrink-0">
+      <div className="mt-0.5 w-8 h-8 rounded-full bg-white/[0.05] flex items-center justify-center text-text-muted shrink-0 [&>svg]:w-4 [&>svg]:h-4">
         {icon}
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm text-text font-medium leading-tight">{title}</p>
-        {subtitle && <p className="text-[11px] text-text-dim leading-snug mt-0.5">{subtitle}</p>}
+        {subtitle && <p className="text-[13px] text-text-dim leading-snug mt-1">{subtitle}</p>}
         {extra && <div className="mt-1">{extra}</div>}
       </div>
       <input
         type="checkbox"
         aria-label={title}
-        className="switch"
+        className="switch mt-1.5"
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
@@ -644,7 +619,7 @@ function ActionPill({
     <button
       onClick={onClick}
       className={cn(
-        'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium shrink-0 border',
+        'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-medium shrink-0 border',
         tone === 'success'
           ? 'bg-success/15 text-success border-success/25 hover:bg-success/25'
           : 'bg-white/6 text-text border-white/10 hover:bg-white/12 hover:border-white/20',

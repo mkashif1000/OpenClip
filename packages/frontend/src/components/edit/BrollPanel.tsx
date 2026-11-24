@@ -208,7 +208,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-sm font-medium text-text">Auto B-roll</p>
-            <p className="mt-0.5 text-[11px] leading-4 text-text-muted">
+            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">
               {cues.length
                 ? `${cues.length} AI-suggested ${cues.length === 1 ? 'moment' : 'moments'} for this clip`
                 : 'Finds visual moments from the transcript'}
@@ -231,7 +231,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
                 key={`${c.at}-${i}`}
                 type="button"
                 onClick={() => { onSeek(c.at); if (hasKey) void runSearch(c.query); else setQuery(c.query); }}
-                className="flex items-center gap-1 rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[11px] text-text-muted hover:bg-white/10 hover:text-text"
+                className="flex items-center gap-1 rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[13px] text-text-muted hover:bg-white/10 hover:text-text"
                 title={`Jump to ${fmt(c.at - clip.start_time)} and search “${c.query}”`}
               >
                 <Sparkles className="h-3 w-3" />
@@ -241,7 +241,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
             ))}
           </div>
         )}
-        {status && <p className="mt-2.5 flex items-start gap-1.5 text-[11px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
+        {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
       </div>
 
       {/* Search */}
@@ -268,7 +268,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         </form>
         {results && results.length > 0 && (
           <>
-            <p className="mb-1.5 mt-2.5 text-[11px] text-text-dim">Tap a clip to add it at the playhead ({fmt(playheadSec - clip.start_time)}).</p>
+            <p className="mb-1.5 mt-2.5 text-[13px] text-text-dim">Tap a clip to add it at the playhead ({fmt(playheadSec - clip.start_time)}).</p>
             <div className="grid grid-cols-3 gap-1.5">
               {results.map((c) => {
                 const tag = `${c.provider}:${c.id}`;
@@ -286,13 +286,13 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
                     ) : (
                       <Play className="absolute inset-0 m-auto h-5 w-5 text-text-dim" />
                     )}
-                    <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 font-mono text-[9px] text-white">{Math.round(c.durationSec)}s</span>
+                    <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 font-mono text-xs text-white">{Math.round(c.durationSec)}s</span>
                     {adding === tag && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin text-white" /></span>}
                   </button>
                 );
               })}
             </div>
-            <p className="mt-1.5 text-[10px] text-text-dim">Footage from Pexels / Pixabay — free to use.</p>
+            <p className="mt-1.5 text-xs text-text-dim">Footage from Pexels / Pixabay — free to use.</p>
           </>
         )}
       </div>
@@ -307,11 +307,11 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         Upload your own clip
       </button>
 
-      {error && <p role="alert" className="flex items-start gap-1.5 text-[11px] leading-4 text-error"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{error}</p>}
+      {error && <p role="alert" className="flex items-start gap-1.5 text-[13px] leading-4 text-error"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{error}</p>}
 
       {/* Current items */}
       <div>
-        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-text-dim">In this clip ({brolls.length})</p>
+        <p className="mb-1.5 text-xs font-semibold text-text-dim">In this clip ({brolls.length})</p>
         {!brolls.length ? (
           <p className="text-xs text-text-dim">No B-roll yet. Drag items on the timeline to move or resize them.</p>
         ) : (
@@ -326,7 +326,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
               >
                 <button type="button" onClick={() => { onSelect(b.id); onSeek(b.startSec); }} className="min-w-0 flex-1 text-left">
                   <span className="block truncate text-xs font-medium text-text">{b.label || 'B-roll'}</span>
-                  <span className="font-mono text-[10px] text-text-dim">{fmt(b.startSec - clip.start_time)} – {fmt(b.endSec - clip.start_time)}</span>
+                  <span className="font-mono text-xs text-text-dim">{fmt(b.startSec - clip.start_time)} – {fmt(b.endSec - clip.start_time)}</span>
                 </button>
                 <button type="button" onClick={() => remove(b.id)} aria-label={`Remove ${b.label || 'B-roll'}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error">
                   <Trash2 className="h-3.5 w-3.5" />

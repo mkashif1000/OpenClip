@@ -174,7 +174,7 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
                       {mode === 'partial' && (
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-[10px] text-text-muted mb-1">PIP Start (s)</label>
+                            <label className="block text-xs text-text-muted mb-1">PIP Start (s)</label>
                             <input
                               type="number" min={0} max={clip.duration}
                               value={startSec}
@@ -183,7 +183,7 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-text-muted mb-1">PIP End (s)</label>
+                            <label className="block text-xs text-text-muted mb-1">PIP End (s)</label>
                             <input
                               type="number" min={0} max={clip.duration}
                               value={endSec}
@@ -191,7 +191,7 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
                               className="w-full px-2 py-1 rounded bg-input border border-border text-text text-xs focus:outline-none focus:border-accent"
                             />
                           </div>
-                          <p className="col-span-2 text-[10px] text-text-dim">
+                          <p className="col-span-2 text-xs text-text-dim">
                             Normal: 0–{startSec}s → PIP: {startSec}–{endSec}s → Normal: {endSec}–{Math.round(clip.duration)}s
                           </p>
                         </div>
@@ -252,7 +252,7 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
                 </div>
               )}
             </div>
-            <p className="text-[10px] text-text-dim mt-2 text-center">
+            <p className="text-xs text-text-dim mt-2 text-center">
               {isVertical ? '9:16 vertical preview' : '16:9 horizontal preview'}
             </p>
           </div>

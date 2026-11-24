@@ -399,10 +399,10 @@ export function ClipTimeline({
     <div ref={containerRef} className="rounded-2xl glass p-3 hairline-top touch-pan-y select-none">
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-3">
-          <span className="text-[10px] font-semibold text-text-dim uppercase tracking-[0.15em]">
+          <span className="text-xs font-semibold text-text-dim">
             Timeline
           </span>
-          <span className="text-[10px] text-text-muted font-mono">
+          <span className="text-xs text-text-muted font-mono">
             {clipDur.toFixed(1)}s
           </span>
         </div>
@@ -433,7 +433,7 @@ export function ClipTimeline({
           </div>
           <button
             onClick={onBrollAdd}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 text-text text-[11px] font-medium border border-white/10"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 text-text text-[13px] font-medium border border-white/10"
           >
             <Plus className="w-3 h-3" />
             B-roll
@@ -498,8 +498,8 @@ export function ClipTimeline({
                 <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-l', id: b.id }); }} className="absolute left-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-l-md" />
                 <div data-role="resize" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onSelectBroll(b.id); setDrag({ type: 'broll-resize-r', id: b.id }); }} className="absolute right-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/30 hover:bg-white/60 rounded-r-md" />
                 <div className="absolute inset-0 flex items-center px-2 gap-1 pointer-events-none">
-                  <span className="text-[10px] text-text font-medium truncate">{b.label || 'B-roll'}</span>
-                  <span className="text-[9px] text-text-muted font-mono ml-auto">{(b.endSec - b.startSec).toFixed(1)}s</span>
+                  <span className="text-xs text-text font-medium truncate">{b.label || 'B-roll'}</span>
+                  <span className="text-xs text-text-muted font-mono ml-auto">{(b.endSec - b.startSec).toFixed(1)}s</span>
                 </div>
                 {selected && (
                   <button
@@ -514,7 +514,7 @@ export function ClipTimeline({
             );
           })}
           {!brolls.length && (
-            <div className="absolute inset-0 flex items-center justify-center text-[10px] text-text-dim">
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-text-dim">
               No B-roll yet · tap "+ B-roll"
             </div>
           )}
@@ -577,7 +577,7 @@ export function ClipTimeline({
                 {waveform.map((height, i) => <span key={i} className="flex-1 rounded-full bg-white/45" style={{ height: `${height * 80}%` }} />)}
               </div>
               <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
-                <span className="text-[10px] text-text-muted font-medium uppercase tracking-wider">Source</span>
+                <span className="text-xs text-text-muted font-medium">Source</span>
               </div>
             </div>
           )}
@@ -611,7 +611,7 @@ export function ClipTimeline({
             }
           >
             <div className="w-px h-4 bg-black/30" />
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[9px] font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
+            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-xs font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
               {clipStart.toFixed(1)}s
             </div>
           </div>
@@ -629,7 +629,7 @@ export function ClipTimeline({
             }
           >
             <div className="w-px h-4 bg-black/30" />
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-[9px] font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
+            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-xs font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
               {clipEnd.toFixed(1)}s
             </div>
           </div>
@@ -651,10 +651,10 @@ export function ClipTimeline({
       </div>
 
       {/* Footer: clip times + zoom readout + interaction hints */}
-      <div className="flex items-center justify-between mt-2 text-[10px] text-text-dim font-mono">
+      <div className="flex items-center justify-between mt-2 text-xs text-text-dim font-mono">
         <span>{clipStart.toFixed(2)}s – {clipEnd.toFixed(2)}s</span>
         <span className="text-text-muted">▶ {playheadSec.toFixed(2)}s</span>
-        <span className="hidden sm:inline font-sans text-[9px] text-text-dim">
+        <span className="hidden sm:inline font-sans text-xs text-text-dim">
           scroll = zoom · shift+scroll / drag background = pan
         </span>
         <span>{effectiveZoom.toFixed(1)}×</span>
@@ -682,13 +682,13 @@ function DisplayLane({
           style={{ left: `${leftPct}%`, width: `${Math.max(0.5, widthPct)}%` }}
         >
           <Icon className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
-          <span className="text-[9px] font-medium truncate">{label}</span>
+          <span className="text-xs font-medium truncate">{label}</span>
         </div>
       )}
       {empty && (
         <div className="absolute inset-0 flex items-center pl-2">
           <Icon className="w-2.5 h-2.5 text-text-dim mr-1.5 shrink-0" strokeWidth={1.5} />
-          <span className="text-[9px] text-text-dim italic">{label}</span>
+          <span className="text-xs text-text-dim italic">{label}</span>
         </div>
       )}
     </div>

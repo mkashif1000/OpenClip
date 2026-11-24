@@ -265,7 +265,7 @@ export function Timeline({ zoom, onZoomChange, followPlayhead }: TimelineProps) 
             {markers.map((m, i) => (
               <div
                 key={i}
-                className="absolute text-[10px] text-text-dim font-mono -translate-x-1/2 select-none"
+                className="absolute text-xs text-text-dim font-mono -translate-x-1/2 select-none"
                 style={{ left: `${m.pct}%` }}
               >
                 {formatTime(m.time)}
@@ -335,7 +335,7 @@ export function Timeline({ zoom, onZoomChange, followPlayhead }: TimelineProps) 
                   </div>
 
                   {/* Label */}
-                  <div className="px-2.5 pt-0.5 text-[9px] text-white truncate font-medium pointer-events-none">
+                  <div className="px-2.5 pt-0.5 text-xs text-white truncate font-medium pointer-events-none">
                     {clip.title || `Clip ${clip.index}`}
                   </div>
                   <div className="px-2.5 text-[8px] text-white/70 pointer-events-none">
@@ -369,7 +369,7 @@ export function Timeline({ zoom, onZoomChange, followPlayhead }: TimelineProps) 
       {/* Drag tooltip */}
       {tooltipText && (
         <div
-          className="pointer-events-none absolute z-50 bg-accent text-black text-[10px] font-mono px-2 py-1 rounded shadow-lg -translate-x-1/2 -translate-y-full whitespace-nowrap"
+          className="pointer-events-none absolute z-50 bg-accent text-black text-xs font-mono px-2 py-1 rounded shadow-lg -translate-x-1/2 -translate-y-full whitespace-nowrap"
           style={{ left: tooltipX, top: 30 }}
         >
           {tooltipText}

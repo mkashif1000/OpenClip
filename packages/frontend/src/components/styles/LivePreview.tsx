@@ -95,7 +95,7 @@ export function LivePreview({ template, musicSrc, musicVolume, logoSrc, logoX, l
               const idx = selectedClip ? clips.findIndex((c) => c.clip_id === selectedClip.clip_id) : -1;
               setSelectedClipId(clips[(idx + 1) % clips.length].clip_id);
             }}
-            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] text-text-muted hover:text-accent transition-colors"
+            className="flex items-center gap-1 px-2 py-1 rounded text-xs text-text-muted hover:text-accent transition-colors"
           >
             <RefreshCw className="w-3 h-3" />
             Next Clip
@@ -147,7 +147,7 @@ export function LivePreview({ template, musicSrc, musicVolume, logoSrc, logoX, l
         )}
       </div>
 
-      <p className="text-[10px] text-text-dim text-center">
+      <p className="text-xs text-text-dim text-center">
         {!selectedClip ? 'Sample title and captions on your video. Load clips to preview your own text.' : 'Previewing: ' + (selectedClip.edits?.customTitle || selectedClip.title)}
       </p>
     </section>
