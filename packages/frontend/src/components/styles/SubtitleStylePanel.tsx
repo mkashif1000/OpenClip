@@ -1,10 +1,10 @@
 import { useStyleStore } from '@/stores/styleStore';
 import { ColorInput } from './ColorInput';
-import { CAPTION_PRESETS, type CaptionPreset } from '@/types';
+import { CAPTION_PRESETS, formatAspect, type CaptionPreset } from '@/types';
 import { cn } from '@/lib/cn';
 import { FONT_OPTIONS } from '@/data/fonts';
 import type { SubtitleStyle } from '@/types';
-import { AdvancedSubtitleGallery } from './AdvancedSubtitleGallery';
+import { CAPTION_LOOKS } from '@/data/captionLooks';
 
 interface SubtitleStylePanelProps {
   value?: SubtitleStyle;
@@ -17,7 +17,7 @@ export function SubtitleStylePanel({ value, onChange, exportFormat }: SubtitleSt
   const sub = value ?? globalStore.styles.subtitle;
   const setSubtitleStyle = onChange ?? globalStore.setSubtitleStyle;
   const format = exportFormat ?? globalStore.styles.export.format;
-  const isVertical = format !== 'horizontal';
+  const isVertical = formatAspect(format) <= 1;
   const effectiveSize = sub.font_size ?? (isVertical ? 62 : 36);
   const effectiveMargin = sub.margin_v ?? (isVertical ? 120 : 60);
 
@@ -27,7 +27,14 @@ export function SubtitleStylePanel({ value, onChange, exportFormat }: SubtitleSt
     <div className="space-y-4">
       <h3 className="text-sm font-semibold text-text">Subtitle Style</h3>
 
-      <AdvancedSubtitleGallery value={sub} onApply={(style) => setSubtitleStyle(style)} />
+      <label className="block text-xs text-text-muted">
+        Caption style
+        <select value={sub.look_id ?? ''} onChange={(e) => { const l = CAPTION_LOOKS.find((x) => x.id === e.target.value); if (l) setSubtitleStyle({ ...l.style, margin_v: sub.margin_v ?? l.style.margin_v }); }}
+          className="mt-1.5 w-full rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text">
+          <option value="" disabled>Choose a style…</option>
+          {CAPTION_LOOKS.map((l) => <option key={l.id} value={l.id}>{l.category} · {l.name}</option>)}
+        </select>
+      </label>
 
       {/* Caption look presets — applied identically in preview and export */}
       <div>

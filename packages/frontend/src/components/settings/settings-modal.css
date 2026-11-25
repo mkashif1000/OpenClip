@@ -95,3 +95,28 @@
   .settings-modal-dialog,
   .settings-modal-dialog * { scroll-behavior: auto; transition: none; }
 }
+
+/* ─── AI models ─────────────────────────────────────────────────────────── */
+.models-panel header h2 { font-size: 17px; font-weight: 650; color: var(--color-text); }
+.models-panel header p { margin-top: 6px; font-size: 13px; line-height: 1.6; color: var(--color-text-muted); max-width: 60ch; }
+.models-list { list-style: none; margin: 18px 0 0; padding: 0; border-top: 1px solid var(--color-border); }
+.models-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--color-border); }
+.models-row-main { min-width: 0; }
+.models-row-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--color-text); }
+.models-row-purpose { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--color-text-muted); }
+.models-row-size { margin-top: 4px; font-size: 12px; color: var(--color-text-dim); font-variant-numeric: tabular-nums; }
+.models-row-error { margin-top: 6px; font-size: 12px; color: var(--color-error); }
+.models-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: rgba(236, 238, 242, 0.06); color: var(--color-text-muted); }
+.models-pill svg { width: 12px; height: 12px; }
+.models-pill--on { background: rgba(79, 209, 139, 0.14); color: var(--color-success); }
+.models-row-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.models-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--color-border-light); background: transparent; color: var(--color-text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.models-btn svg { width: 14px; height: 14px; }
+.models-btn:disabled { opacity: .6; cursor: default; }
+.models-btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: #16181d; font-weight: 600; }
+.models-btn--danger { border-color: rgba(240, 80, 74, 0.5); color: var(--color-error); }
+.models-subhead { margin: 24px 0 0; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--color-text-muted); }
+.models-note { margin-top: 16px; font-size: 12px; line-height: 1.6; color: var(--color-text-dim); }
+.models-note ul { margin: 4px 0; padding-left: 18px; }
+.models-note strong { color: var(--color-text-muted); font-weight: 600; }
+@media (max-width: 520px) { .models-row { flex-direction: column; } }

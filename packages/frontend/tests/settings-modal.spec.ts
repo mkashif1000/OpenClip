@@ -84,7 +84,7 @@ test('dialog supports keyboard tabs, focus containment, Escape and backdrop dism
   await page.keyboard.press('ArrowDown');
   await expect(dialog.getByRole('tab', { name: 'Stock footage', exact: true })).toBeFocused();
   await page.keyboard.press('End');
-  await expect(dialog.getByRole('tab', { name: 'Privacy & storage', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('tab', { name: 'Privacy', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Home');
   await expect(dialog.getByRole('tab', { name: 'Transcription', exact: true })).toBeFocused();
   await dialog.getByRole('button', { name: 'Done', exact: true }).focus();
@@ -116,7 +116,7 @@ for (const [width, height] of [[320, 568], [390, 844], [768, 600], [1440, 1000],
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     expect(bounds.y + bounds.height).toBeLessThanOrEqual(height);
-    for (const name of ['Transcription', 'Stock footage', 'Privacy & storage']) {
+    for (const name of ['Transcription', 'Stock footage', 'Storage', 'Privacy']) {
       await dialog.getByRole('tab', { name, exact: true }).click();
       const panel = dialog.getByRole('tabpanel', { name, exact: true });
       await expect(panel).toBeVisible();
@@ -156,7 +156,7 @@ test('provider links stay explicit and security information is available without
   await expect(dialog.getByRole('link', { name: 'Get AssemblyAI key', exact: true })).toHaveAttribute('href', 'https://www.assemblyai.com/dashboard/api-keys');
   await expect(dialog.getByRole('link', { name: 'View AssemblyAI sign-up offer', exact: true })).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(dialog.getByText(/\$100|400 hours/)).toHaveCount(0);
-  await dialog.getByRole('tab', { name: 'Privacy & storage', exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Privacy', exact: true }).click();
   await expect(dialog.getByText('unencrypted in localStorage', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/not included in project files or backups/)).toBeVisible();
   await expect(dialog.getByText(/revoke it with its provider/)).toBeVisible();

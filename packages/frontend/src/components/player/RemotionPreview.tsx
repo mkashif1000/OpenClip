@@ -1,6 +1,9 @@
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
+import { captionEntries, entrySpeakers, isTranslated } from '@/lib/captionEntries';
+import { buildClipExtras } from '@/lib/clipExtras';
+import { censorText } from '@viral-clipper/shared/rendering/captionExtras';
 import { Player, type PlayerRef } from '@remotion/player';
 import {
   ClipComposition, PIPComposition, HybridComposition, MultiSplitComposition,
@@ -33,6 +36,8 @@ interface RemotionPreviewProps {
   width?: number;
   height?: number;
   autoPlay?: boolean;
+  /** Start the paused preview this many seconds in (so animated captions are visible). */
+  initialSec?: number;
   controls?: boolean;
   loop?: boolean;
   style?: React.CSSProperties;
@@ -43,7 +48,7 @@ interface RemotionPreviewProps {
   /** Forwarded ref to the underlying Remotion Player for external control. */
   playerRef?: React.Ref<PlayerRef>;
   /** Per-clip B-roll inserts, in OUTPUT-frame coordinates. */
-  brolls?: Array<{ src: string; startFrame: number; durationInFrames: number }>;
+  brolls?: import('@viral-clipper/shared/compositions').BrollInsert[];
   /** Override the title font family (clip.edits.titleFont). */
   titleFontName?: string;
   /** Force a multi-source split layout (gameplay / split-2v / split-2h / split-3 / split-4). */
@@ -66,6 +71,10 @@ interface RemotionPreviewProps {
   boxWidthPct?: number;
   boxHeightPct?: number;
   boxYPct?: number;
+  /** Override the export switches for keyword colors / emoji (demos). */
+  captionExtras?: { keywordHighlight?: boolean; autoEmoji?: boolean; autoZoom?: boolean };
+  /** Real word times per caption entry (see lib/wordTimes), for on-beat word styles. */
+  wordTimes?: Array<Array<[number, number]> | null>;
 }
 
 export function RemotionPreview({
@@ -81,6 +90,7 @@ export function RemotionPreview({
   width,
   height,
   autoPlay = true,
+  initialSec,
   controls = true,
   loop = true,
   style,
@@ -101,6 +111,8 @@ export function RemotionPreview({
   boxWidthPct,
   boxHeightPct,
   boxYPct,
+  captionExtras,
+  wordTimes,
 }: RemotionPreviewProps) {
   const { styles } = useStyleStore();
   const { export: exp } = styles;
@@ -131,8 +143,10 @@ export function RemotionPreview({
 
   const baseProps: Record<string, any> = {
     videoSrc: videoSegmentUrl,
-    title: clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines',
-    entries: clip?.entries ?? [],
+    title: (exp.censor_captions ? censorText : (t: string) => t)(clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines'),
+    entries: captionEntries(clip, exp.caption_language),
+    extras: buildClipExtras(clip, exp),
+    ...((captionExtras?.autoZoom ?? exp.auto_zoom) ? { autoZoom: true, zoomEntries: clip?.entries ?? [], zoomKeywords: clip?.keywords } : {}),
     clipStartSec: clip?.start_time ?? 0,
     // Title style
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
@@ -162,7 +176,15 @@ export function RemotionPreview({
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
     ...(splitLayout && splitRange ? { splitStartSec: splitRange.start, splitEndSec: splitRange.end } : {}),
     // Subtitle style
-    subtitleStyle: subtitleStyleFromConfig(scaleSubtitleConfig(subtitle, compWidth, compHeight), compWidth, compHeight),
+    subtitleStyle: {
+      ...subtitleStyleFromConfig(scaleSubtitleConfig(subtitle, compWidth, compHeight), compWidth, compHeight),
+      // Per-clip caption data and export switches (never part of the saved style).
+      keywordHighlight: captionExtras?.keywordHighlight ?? !!exp.keyword_highlight,
+      autoEmoji: captionExtras?.autoEmoji ?? !!exp.auto_emoji,
+      censor: !!exp.censor_captions,
+      ...(clip?.edits?.speakerTurns?.length ? { entrySpeakers: entrySpeakers(captionEntries(clip, exp.caption_language), clip.edits.speakerTurns) } : {}),
+      ...(isTranslated(exp.caption_language, clip) ? {} : { keywords: clip?.keywords, emojis: clip?.emojis, ...(wordTimes ? { wordTimes } : {}) }),
+    },
     subtitlePrimaryColor: subtitle.primary_color,
     subtitleHighlightColor: subtitle.highlight_color,
     subtitleOutlineColor: subtitle.outline_color,
@@ -202,7 +224,11 @@ export function RemotionPreview({
       style={{ width: '100%', ...style }}
       controls={controls}
       autoPlay={autoPlay}
+      initialFrame={initialSec ? Math.min(durationInFrames - 1, Math.max(0, Math.round(initialSec * fps))) : undefined}
       loop={loop}
+      // Demos autoplay without a click; browsers only allow that (and the
+      // loop restart) for muted media.
+      initiallyMuted={!controls && autoPlay}
     />
   );
 }

@@ -101,6 +101,13 @@ export async function loadClipsFromJsonFile(
     output_file: null,
     ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
     ...(c.broll.length ? { brollCues: c.broll } : {}),
+    ...(c.keywords.length ? { keywords: c.keywords } : {}),
+    ...(c.emojis.length ? { emojis: c.emojis } : {}),
+    ...(c.scores ? { scores: c.scores } : {}),
+    ...(c.description ? { description: c.description } : {}),
+    ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
+    ...(c.hook ? { hook_text: c.hook } : {}),
+    ai_duration: c.duration,
   }));
 }
 
@@ -129,6 +136,13 @@ export async function loadClipsFromJsonData(
     output_file: null,
     ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
     ...(c.broll.length ? { brollCues: c.broll } : {}),
+    ...(c.keywords.length ? { keywords: c.keywords } : {}),
+    ...(c.emojis.length ? { emojis: c.emojis } : {}),
+    ...(c.scores ? { scores: c.scores } : {}),
+    ...(c.description ? { description: c.description } : {}),
+    ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
+    ...(c.hook ? { hook_text: c.hook } : {}),
+    ai_duration: c.duration,
   }));
 }
 
@@ -139,13 +153,18 @@ export async function loadClipsFromJsonData(
  */
 export async function buildTranscriptForPrompt(
   srtFileId: string,
+  visualNotes?: Array<{ t: number; text: string }>,
 ): Promise<{ text: string; words: number }> {
   const entries = await readSrtEntries(srtFileId);
-  const lines: string[] = [];
+  const rows: Array<{ t: number; line: string }> = [];
   for (const e of entries) {
     const sec = timeToSeconds(e.start);
-    lines.push(`[${formatStamp(sec)}] ${e.text.replace(/\s+/g, ' ').trim()}`);
+    rows.push({ t: sec, line: `[${formatStamp(sec)}] ${e.text.replace(/\s+/g, ' ').trim()}` });
   }
+  // Visual notes interleave by time, clearly marked as the picture, not speech.
+  for (const n of visualNotes ?? []) rows.push({ t: n.t, line: `[${formatStamp(n.t)}] (On screen: ${n.text})` });
+  rows.sort((a, b) => a.t - b.t);
+  const lines = rows.map((r) => r.line);
   const text = lines.join('\n');
   return { text, words: text.split(/\s+/).filter(Boolean).length };
 }

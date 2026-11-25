@@ -16,12 +16,15 @@ import type { FaceCenter } from './encodeCore';
 import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { LayoutType } from './canvasRenderer';
 import { ensureFontsLoaded } from './fontLoader';
+import { registerFontPayload } from './customFonts';
 import type { AutoSplitFrame } from './autoSplitPolicy';
 
 export interface RenderWorkerRequest {
   type: 'render';
   file: File;
   logoFile: File | null;
+  /** User-uploaded fonts used by this clip (bytes, registered in the worker). */
+  customFonts?: Array<{ family: string; data: ArrayBuffer }>;
   clip: ClipData;
   styleConfig: StyleConfig;
   logoConfig: { x: number; y: number; size: number; opacity: number } | null;
@@ -83,6 +86,7 @@ ctx.onmessage = async (e: MessageEvent) => {
     // Load the chosen caption/title fonts into the worker's FontFaceSet so the
     // OffscreenCanvas can actually draw them (the document's <link> doesn't
     // reach here). Best-effort — falls back to a system font on failure.
+    await registerFontPayload(req.customFonts);
     await ensureFontsLoaded([
       req.styleConfig?.subtitle?.font_name || 'Arial',
       req.styleConfig?.subtitle?.accent_font_name,

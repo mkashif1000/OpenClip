@@ -1,5 +1,6 @@
 import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleStyle } from '../rendering/overlays';
-import { AbsoluteFill, Audio, Sequence, OffthreadVideo, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, useCurrentFrame, useVideoConfig } from 'remotion';
+import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { useEffect, useState } from 'react';
@@ -7,12 +8,8 @@ import { getBoxRect } from '../rendering/geometry';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
 
-/** Single B-roll insert overlaid on the source. */
-export interface BrollInsert {
-  src: string;            // blob URL of the B-roll clip
-  startFrame: number;     // output frame index (0-based, fps=30)
-  durationInFrames: number;
-}
+import { BrollLayer, type BrollInsert } from './BrollLayer';
+export type { BrollInsert };
 
 interface SubtitleEntry {
   start: string;
@@ -84,6 +81,12 @@ export interface ClipCompositionProps {
   subtitleBold?: boolean;
   subtitleMarginV?: number;
   subtitlePreset?: string;
+  /** Intro/end cards, text overlays and fades. */
+  extras?: import('../rendering/cards').ClipExtras | null;
+  /** Punch-in zooms keyed to the (original-language) caption lines. */
+  autoZoom?: boolean;
+  zoomEntries?: SubtitleEntry[];
+  zoomKeywords?: string[];
 }
 
 export function ClipComposition(props: ClipCompositionProps) {
@@ -94,6 +97,11 @@ export function ClipComposition(props: ClipCompositionProps) {
   const frame = props.boxed ? props.frame : undefined;
   const post = !!frame && isPostFrame(frame.style);
   const avatar = useImage(post ? props.logoSrc : undefined);
+  const frameNo = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const zoomSrc = props.zoomEntries ?? props.entries;
+  const zoom = props.autoZoom && !props.boxed
+    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + frameNo / fps) : 1;
   return <AbsoluteFill style={{ backgroundColor: frameBackground(frame) }}>
     {props.boxed && frame?.style === 'blur' && <AbsoluteFill style={{ overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',
@@ -104,17 +112,15 @@ export function ClipComposition(props: ClipCompositionProps) {
     {props.boxed ? <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w,
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
       <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
-    </div> : <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />}
+    </div> : <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 ? `scale(${zoom})` : undefined }}>
+      <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
+    </div>}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
     }} />}
     {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
-    {brolls?.map((b, i) => <Sequence key={i} from={b.startFrame} durationInFrames={b.durationInFrames} layout="none">
-      <AbsoluteFill style={{ backgroundColor: 'black' }}>
-        <OffthreadVideo src={b.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
-      </AbsoluteFill>
-    </Sequence>)}
+    <BrollLayer brolls={brolls} />
     <CompositionOverlays {...props} logoSrc={post ? undefined : props.logoSrc} />
   </AbsoluteFill>;
 }

@@ -2,6 +2,9 @@ import { TitleOverlay } from './TitleOverlay';
 import { SubtitleOverlay } from './SubtitleOverlay';
 import { LogoOverlay } from './LogoOverlay';
 import type { ClipCompositionProps } from './ClipComposition';
+import { useCurrentFrame, useVideoConfig } from 'remotion';
+import { CanvasOverlay } from './CanvasOverlay';
+import { drawClipExtras, hasClipExtras, type ClipExtras } from '../rendering/cards';
 
 export function CompositionOverlays(p: ClipCompositionProps) {
   return <>
@@ -16,5 +19,14 @@ export function CompositionOverlays(p: ClipCompositionProps) {
       outlineColor={p.subtitleOutlineColor} outlineWidth={p.subtitleOutlineWidth}
       fontSize={p.subtitleFontSize} fontName={p.subtitleFontName} bold={p.subtitleBold}
       marginV={p.subtitleMarginV} maxWidthPct={p.subtitleMaxWidthPct} preset={p.subtitlePreset} {...p.subtitleStyle} />
+    {hasClipExtras(p.extras) && <ExtrasOverlay extras={p.extras} clipStartSec={p.clipStartSec} />}
   </>;
+}
+
+/** Intro/end cards, text overlays and fades: the same drawing as the export. */
+function ExtrasOverlay({ extras, clipStartSec }: { extras: ClipExtras; clipStartSec: number }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const t = clipStartSec + frame / fps;
+  return <CanvasOverlay label="Overlays" fonts={['Inter']} draw={(ctx, w, h) => drawClipExtras(ctx, extras, t, w, h)} />;
 }

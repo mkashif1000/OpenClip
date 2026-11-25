@@ -1,52 +1,82 @@
 /**
- * Landing page. Quiet type on a cool studio grey; the one loud thing is the
- * hero demo, which shows the product's actual job — a long recording with
- * marked moments, and the vertical clip each one becomes.
+ * Landing page. A hero with a drop bar, then a tabbed showcase where every
+ * feature gets its own working demo (real renderer, real sample footage),
+ * then the rest of the toolkit, why it's free, and how it works.
  */
 
-import { Suspense, lazy, useRef, useState } from 'react';
-import { Upload, Loader2 } from 'lucide-react';
+import { Suspense, lazy, useEffect, useRef, useState, type DragEvent } from 'react';
+import { Upload, Loader2, Moon, Sun, Clapperboard, FileCode2, Share2, Palette, Type, Gauge, Film } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { BrandLogo } from '@/components/brand/BrandLogo';
-import { TemplateThumbnail } from '@/components/styles/TemplateGalleryCard';
-import { PODCAST_TEMPLATES, getPodcastTemplate } from '@/data/premadeTemplates';
 import './landing.css';
 
-const LandingShowcase = lazy(() => import('./LandingShowcase').then((m) => ({ default: m.LandingShowcase })));
+const LandingFeatures = lazy(() => import('./LandingFeatures').then((m) => ({ default: m.LandingFeatures })));
 
 interface Props {
   onOpenWorkspace: () => void;
 }
 
 const STEPS = [
-  { title: 'Add a recording', text: 'A podcast, interview, stream or lecture. MP4, MOV, MKV or WEBM. It stays on your computer.' },
-  { title: 'Find the moments', text: 'Paste one prompt into any free AI chatbot and get back the best clips, titles and B-roll ideas. Or let OpenClip pick them on your device.' },
-  { title: 'Polish each clip', text: 'Captions, silence and filler removal, B-roll, speaker framing and split screens, previewed exactly as they export.' },
-  { title: 'Export', text: 'Vertical 1080×1920 MP4s rendered in your browser. No watermark, no queue, no monthly limit.' },
+  { title: 'Add a recording', text: 'Any long video with talking in it: a podcast, stream, lecture, vlog or webinar. MP4, MOV, MKV or WEBM, and it stays on your computer.' },
+  { title: 'Get the transcript', text: 'Made on your computer by a free speech model, or upload an .srt file you already have.' },
+  { title: 'Find the moments', text: 'Paste one prompt into any free AI chatbot and paste its reply back. You get clips, titles and scores.' },
+  { title: 'Polish and export', text: 'Pick a template, fix anything by editing the text, and export MP4s with no watermark.' },
 ];
 
-const SHOWN_TEMPLATES = [
-  'pod_title_captions', 'social_post_dark', 'creator_hormozi', 'pod_two_speaker_split',
-  'social_color', 'creator_yellow_box', 'pod_white_header', 'creator_cinematic',
+const TOOLKIT = [
+  { icon: Type, title: 'Edit by text', text: 'Delete a word in the transcript and it’s cut from the clip. Trim on the timeline.' },
+  { icon: Gauge, title: 'Viral score', text: 'Every AI pick comes with a score and the reasons: hook, flow, value and trend.' },
+  { icon: Film, title: 'B-roll on the right word', text: 'The AI suggests what to show and when; footage comes from Pexels or Pixabay with your free key.' },
+  { icon: Palette, title: 'Brand kit', text: 'Save your templates, logo and style as one file and share it so your team’s clips match.' },
+  { icon: FileCode2, title: 'Premiere and Resolve', text: 'Send clips to your editor as an XML timeline with captions, cut from the original video.' },
+  { icon: Share2, title: 'Share to your apps', text: 'On a phone, send a finished clip straight to TikTok, Instagram or YouTube from the share sheet.' },
 ];
 
-const FEATURES = [
-  { title: 'Captions people actually read', text: 'Word-by-word highlights, pop-in words, one word at a time, post cards. Every template is editable.' },
-  { title: 'B-roll on the right word', text: 'The AI suggests what to show and when, and OpenClip finds matching stock footage on Pexels or Pixabay with your free key.' },
-  { title: 'No dead air', text: 'Removes silences, “um”, “uh” and stutters, with natural or fast jump-cut pacing.' },
-  { title: 'Two people, one frame', text: 'Detects two-person shots and screen shares frame by frame and splits them, switching exactly on the cut.' },
-  { title: 'Edit by text', text: 'Delete words in the transcript to cut them from the clip. Trim on the timeline. Rewrite the hook.' },
-  { title: 'Private by design', text: 'Transcription, editing and rendering run in your browser. Your footage is never uploaded.' },
+const MODELS = [
+  { name: 'Speech to text', size: '80 MB', use: 'Writes the transcript and captions' },
+  { name: 'Face detection', size: '3 MB', use: 'Keeps the speaker in frame' },
+  { name: 'Translation', size: '113 MB per language', use: 'Translates captions' },
 ];
 
 const FAQ = [
-  { q: 'Is it really free?', a: 'Yes. OpenClip is open source under the MIT license. There is no account, no watermark and no export limit. Stock B-roll uses your own free Pexels or Pixabay key.' },
-  { q: 'Does my video get uploaded?', a: 'No. The video is stored in your browser and processed there. Audio only leaves your computer if you choose AssemblyAI transcription, using your own key.' },
+  { q: 'Is it really free?', a: 'Yes. OpenClip is open source under the MIT license. There is no account, no watermark and no export limit. It can be free because your computer does the work, not a paid server.' },
+  { q: 'Does my video get uploaded?', a: 'No. The video is stored in your browser and processed there. Audio only leaves your computer if you choose AssemblyAI transcription with your own key, and text only if you paste the prompt into a chatbot.' },
+  { q: 'What gets downloaded?', a: 'The app itself, and the AI models you choose. Each model is downloaded only after you click Download, and you can delete it any time in Settings → AI models.' },
+  { q: 'Can I import from YouTube?', a: 'Browsers can’t download from YouTube directly. Paste the link and OpenClip gives you a ready-made command for the free yt-dlp tool; direct links to video files import straight away.' },
   { q: 'Which browser should I use?', a: 'A recent Chrome or Edge on a laptop or desktop works best. Phones work for editing; long exports are faster on a computer.' },
-  { q: 'How long does an export take?', a: 'About the length of the clip or less on a typical laptop. Exports run in the background while the tab stays open.' },
 ];
 
+type Theme = 'light' | 'dark';
+const THEME_KEY = 'openclip_landing_theme';
+
+/** Saved choice first, otherwise the system setting. */
+function initialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch { /* storage blocked */ }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function useLandingTheme() {
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  // Match the browser chrome (mobile address bar) to the page.
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const previous = meta?.getAttribute('content');
+    meta?.setAttribute('content', theme === 'dark' ? '#16181d' : '#eceef1');
+    return () => { if (meta && previous) meta.setAttribute('content', previous); };
+  }, [theme]);
+  const toggle = () => setTheme((t) => {
+    const next = t === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* storage blocked */ }
+    return next;
+  });
+  return [theme, toggle] as const;
+}
+
 export function LandingPage({ onOpenWorkspace }: Props) {
+  const [theme, toggleTheme] = useLandingTheme();
   const createProject = useProjectStore((s) => s.createProject);
   const setFile = useProjectStore((s) => s.setFile);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -73,50 +103,115 @@ export function LandingPage({ onOpenWorkspace }: Props) {
   };
 
   const chooseVideo = () => inputRef.current?.click();
+  const [dragging, setDragging] = useState(false);
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const f = e.dataTransfer.files?.[0];
+    if (f) void handleVideo(f);
+  };
 
   return (
-    <div className="landing">
+    <div className="landing" data-theme={theme}>
       <header className="landing-nav">
         <a href="#top" className="landing-brand" aria-label="OpenClip home"><BrandLogo /></a>
         <nav aria-label="Page sections" className="landing-links">
-          <a href="#how">How it works</a>
-          <a href="#templates">Templates</a>
+          <a href="#features">Features</a>
+          <a href="#free">Why it’s free</a>
           <a href="#faq">Questions</a>
         </nav>
+        <button
+          type="button"
+          className="landing-theme"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+        >
+          {theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+        </button>
         <button type="button" className="landing-btn landing-btn--quiet" onClick={onOpenWorkspace}>Open workspace</button>
       </header>
 
       <main id="top">
-        <section className="landing-hero">
-          <div className="landing-hero-copy">
-            <h1 className="landing-headline">Turn one podcast episode into a week of clips.</h1>
-            <div className="landing-hero-side">
-            <p className="landing-lede">
-              OpenClip finds the moments worth posting, then frames, captions and exports them as vertical videos.
-              Free, open source, and it runs in your browser.
-            </p>
-            <div className="landing-ctas">
-              <button type="button" className="landing-btn landing-btn--primary" disabled={uploading} onClick={chooseVideo}>
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                {uploading ? 'Importing…' : 'Choose a video'}
-              </button>
-              <button type="button" className="landing-btn landing-btn--quiet" onClick={onOpenWorkspace}>Go to my projects</button>
-            </div>
-            <p className="landing-fineprint">No account, no watermark, and your footage is never uploaded.</p>
-            {error && <p role="alert" className="landing-error">{error}</p>}
-            <input
-              ref={inputRef}
-              type="file"
-              accept="video/*,.mkv"
-              className="hidden"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handleVideo(f); }}
-            />
-            </div>
-          </div>
+        <section className="landing-hero landing-hero--center">
+          <h1 className="landing-headline">Turn one long video into a week of clips.</h1>
+          <p className="landing-lede">
+            Podcasts, interviews, streams, lectures, vlogs, webinars: OpenClip finds the moments worth posting,
+            then frames, captions and exports them for every feed. Free, open source, and it runs on your computer.
+          </p>
 
-          <Suspense fallback={<div className="demo demo--loading" />}>
-            <LandingShowcase />
+          <div
+            className="landing-drop"
+            data-dragging={dragging}
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+          >
+            <span className="landing-drop-icon" aria-hidden="true"><Clapperboard /></span>
+            <span className="landing-drop-text">
+              <strong>{dragging ? 'Drop to start' : 'Drop a long video here'}</strong>
+              <span>MP4, MOV, MKV or WEBM. It never leaves your computer.</span>
+            </span>
+            <button type="button" className="landing-btn landing-btn--primary" disabled={uploading} onClick={chooseVideo}>
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              {uploading ? 'Importing…' : 'Choose a video'}
+            </button>
+          </div>
+          <p className="landing-fineprint">
+            No account, no watermark, no limits. <button type="button" className="landing-link" onClick={onOpenWorkspace}>Go to my projects</button>
+          </p>
+          {error && <p role="alert" className="landing-error">{error}</p>}
+          <input
+            ref={inputRef}
+            type="file"
+            accept="video/*,.mkv"
+            className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handleVideo(f); }}
+          />
+        </section>
+
+        <section id="features" className="landing-showcase" aria-label="Features">
+          <Suspense fallback={<div className="feat feat--loading" />}>
+            <LandingFeatures />
           </Suspense>
+        </section>
+
+        <section className="landing-section">
+          <div className="landing-section-head">
+            <h2 className="landing-h2">Everything else a clipper needs</h2>
+            <p>The rest of the toolkit, in the same free app.</p>
+          </div>
+          <ul className="landing-toolkit">
+            {TOOLKIT.map((t) => (
+              <li key={t.title}>
+                <span className="landing-toolkit-icon" aria-hidden="true"><t.icon /></span>
+                <h3>{t.title}</h3>
+                <p>{t.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="free" className="landing-section landing-free">
+          <div>
+            <h2 className="landing-h2">Free, because your computer does the work</h2>
+            <p className="landing-free-lede">
+              Clipping tools charge because their servers process your video. OpenClip runs the same kind of work in your
+              browser: transcription, face tracking, translation, editing and rendering. Your footage never leaves your computer.
+            </p>
+            <p className="landing-free-lede">
+              The AI models are small and download only when you click Download. You can see and delete them any time.
+            </p>
+          </div>
+          <table className="landing-models">
+            <caption>AI models on your computer</caption>
+            <thead><tr><th scope="col">Model</th><th scope="col">Used for</th><th scope="col">Size</th></tr></thead>
+            <tbody>
+              {MODELS.map((m) => (
+                <tr key={m.name}><th scope="row">{m.name}</th><td>{m.use}</td><td className="tabular">{m.size}</td></tr>
+              ))}
+            </tbody>
+          </table>
         </section>
 
         <section id="how" className="landing-section">
@@ -130,37 +225,6 @@ export function LandingPage({ onOpenWorkspace }: Props) {
               </li>
             ))}
           </ol>
-        </section>
-
-        <section id="templates" className="landing-section">
-          <div className="landing-section-head">
-            <h2 className="landing-h2">{PODCAST_TEMPLATES.length} templates, all editable</h2>
-            <p>Captions, podcast layouts and social post frames. Pick one for every clip, or a different one per clip.</p>
-          </div>
-          <ul className="landing-templates">
-            {SHOWN_TEMPLATES.map((id) => {
-              const t = getPodcastTemplate(id);
-              if (!t) return null;
-              return (
-                <li key={id}>
-                  <div className="landing-template-thumb"><TemplateThumbnail template={t} /></div>
-                  <span>{t.name}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        <section id="features" className="landing-section">
-          <h2 className="landing-h2">What’s included</h2>
-          <dl className="landing-features">
-            {FEATURES.map((f) => (
-              <div key={f.title}>
-                <dt>{f.title}</dt>
-                <dd>{f.text}</dd>
-              </div>
-            ))}
-          </dl>
         </section>
 
         <section id="faq" className="landing-section landing-section--split">

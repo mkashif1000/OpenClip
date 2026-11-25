@@ -17,16 +17,30 @@ export interface FontOption {
   label: string;
   /** Whether it must be loaded from Google Fonts. */
   google: boolean;
+  /** Ships in one weight only (requesting 700 would fail). */
+  single?: boolean;
 }
 
 export const FONT_OPTIONS: FontOption[] = [
   // ── Bold / display (great for titles + punchy captions) ──
-  { value: 'Anton', label: 'Anton — Heavy Impact', google: true },
-  { value: 'Archivo Black', label: 'Archivo Black', google: true },
-  { value: 'Bebas Neue', label: 'Bebas Neue — Tall', google: true },
+  { value: 'Anton', label: 'Anton — Heavy Impact', google: true, single: true },
+  { value: 'Archivo Black', label: 'Archivo Black', google: true, single: true },
+  { value: 'Bebas Neue', label: 'Bebas Neue — Tall', google: true, single: true },
   { value: 'Oswald', label: 'Oswald — Condensed', google: true },
   { value: 'Teko', label: 'Teko — Narrow', google: true },
-  { value: 'Bangers', label: 'Bangers — Comic', google: true },
+  { value: 'Bangers', label: 'Bangers — Comic', google: true, single: true },
+  { value: 'Luckiest Guy', label: 'Luckiest Guy — Cartoon', google: true, single: true },
+  { value: 'Titan One', label: 'Titan One — Chunky', google: true, single: true },
+  { value: 'Lilita One', label: 'Lilita One — Rounded', google: true, single: true },
+  { value: 'Bungee', label: 'Bungee — Signage', google: true, single: true },
+  { value: 'Russo One', label: 'Russo One — Tech', google: true, single: true },
+  { value: 'Paytone One', label: 'Paytone One', google: true, single: true },
+  { value: 'Bowlby One', label: 'Bowlby One — Fat', google: true, single: true },
+  { value: 'Dela Gothic One', label: 'Dela Gothic One', google: true, single: true },
+  { value: 'Black Ops One', label: 'Black Ops One — Stencil', google: true, single: true },
+  { value: 'Rubik Mono One', label: 'Rubik Mono One', google: true, single: true },
+  { value: 'Righteous', label: 'Righteous — Retro', google: true, single: true },
+  { value: 'Kanit', label: 'Kanit', google: true },
   { value: 'Impact', label: 'Impact', google: false },
 
   // ── Modern sans (clean, versatile) ──
@@ -36,6 +50,17 @@ export const FONT_OPTIONS: FontOption[] = [
   { value: 'Roboto', label: 'Roboto', google: true },
   { value: 'Rubik', label: 'Rubik', google: true },
   { value: 'Barlow', label: 'Barlow', google: true },
+  { value: 'Outfit', label: 'Outfit', google: true },
+  { value: 'Space Grotesk', label: 'Space Grotesk', google: true },
+  { value: 'Nunito', label: 'Nunito — Soft', google: true },
+  { value: 'Fredoka', label: 'Fredoka — Friendly', google: true },
+
+  // ── Personality (handwritten, script, serif) ──
+  { value: 'Permanent Marker', label: 'Permanent Marker', google: true, single: true },
+  { value: 'Caveat', label: 'Caveat — Handwritten', google: true },
+  { value: 'Pacifico', label: 'Pacifico — Script', google: true, single: true },
+  { value: 'Playfair Display', label: 'Playfair Display — Serif', google: true },
+  { value: 'DM Serif Display', label: 'DM Serif Display', google: true, single: true },
 
   // ── System classics ──
   { value: 'Arial', label: 'Arial', google: false },
@@ -48,6 +73,12 @@ export const FONT_OPTIONS: FontOption[] = [
 ];
 
 const GOOGLE = new Set(FONT_OPTIONS.filter((f) => f.google).map((f) => f.value));
+const SINGLE = new Set(FONT_OPTIONS.filter((f) => f.single).map((f) => f.value));
+
+/** True if the family ships in one weight only. */
+export function isSingleWeightFont(family: string): boolean {
+  return SINGLE.has(family);
+}
 
 /** True if a family must be fetched from Google Fonts (vs. a system font). */
 export function isGoogleFont(family: string): boolean {

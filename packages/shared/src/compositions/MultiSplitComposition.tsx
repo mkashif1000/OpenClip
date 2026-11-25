@@ -1,5 +1,6 @@
-import { AbsoluteFill, Audio, OffthreadVideo, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, useCurrentFrame, useVideoConfig } from 'remotion';
 import { VideoLayer } from './VideoLayer';
+import { BrollLayer } from './BrollLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { getSplitRegions, getRegionRect, coverCrop, type Rect01 } from '../rendering/geometry';
@@ -31,11 +32,7 @@ export function MultiSplitComposition(props: MultiSplitCompositionProps) {
     })
       : <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />}
     {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
-    {brolls?.map((b, i) => <Sequence key={i} from={b.startFrame} durationInFrames={b.durationInFrames} layout="none">
-      <AbsoluteFill style={{ backgroundColor: 'black' }}>
-        <OffthreadVideo src={b.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} muted />
-      </AbsoluteFill>
-    </Sequence>)}
+    <BrollLayer brolls={brolls} />
     <CompositionOverlays {...props} />
   </AbsoluteFill>;
 }

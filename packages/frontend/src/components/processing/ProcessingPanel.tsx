@@ -2,14 +2,21 @@ import { useState, useEffect } from 'react';
 import {
   Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
   Square as SquareIcon, Layers, Download, Crosshair,
-  AudioLines, Film, Captions, Monitor,
-  Search, ArrowUpDown, Star, Bookmark,
+  AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Blend, Drum, ScanEye, Maximize2, AlertTriangle,
+  Search, ArrowUpDown, Heart, Bookmark, ChevronDown,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useClipTemplateStore } from '@/stores/clipTemplateStore';
 import { useStyleStore } from '@/stores/styleStore';
+import { FORMAT_PRESETS, formatAspect } from '@/types';
+import { AspectGlyph } from '@/components/styles/ExportFormatPanel';
+import { TranslatePanel } from './TranslatePanel';
+import { dubVoiceFor } from '@/lib/dubVoice';
+import { ExportFormatPanel } from '@/components/styles/ExportFormatPanel';
+import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
+import { FACE_MODEL, OBJECT_MODEL } from '@/services/modelManager';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import { RePIPModal } from './RePIPModal';
@@ -57,6 +64,24 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const hasBrollKey = !!(pexelsKey || pixabayKey);
   const hasTranscript = !!(project?.whisper_words || project?.srt_file);
   const brollReady = hasBrollKey;
+  const exp = styles.export;
+  const faceNeeded = exp.face_tracking !== false || !!exp.auto_split_faces || !!exp.auto_split_screen_share;
+  const { ready: faceReady } = useModelStatus(FACE_MODEL);
+  const { ready: objectReady } = useModelStatus(OBJECT_MODEL);
+  const heavySummary = listOrNone([exp.subject_tracking && 'Subject tracking', exp.export_4k && '4K', dubVoiceFor(exp) && 'Dubbed']);
+  const framingSummary = listOrNone([
+    exp.face_tracking !== false && (exp.face_tracking_mode === 'active' ? 'Follows the speaker' : 'Auto-center'),
+    exp.auto_split_faces && 'Two-face split', exp.auto_split_screen_share && 'Screen-share split', exp.auto_zoom && 'Auto zoom',
+  ]) + (faceNeeded && faceReady === false ? ' · needs face detection' : '');
+  const captionSummary = listOrNone([
+    exp.caption_language && exp.caption_language !== 'original' && `Translated (${exp.caption_language.toUpperCase()})`,
+    exp.keyword_highlight && 'Keywords', exp.auto_emoji && 'Emoji', exp.censor_captions && (exp.censor_bleep ? 'Censored + bleep' : 'Censored'),
+  ]);
+  const extrasSummary = listOrNone([exp.intro_card && 'Intro card', exp.outro_card && 'End card', exp.fade_transitions && 'Fades']);
+  const audioSummary = listOrNone([
+    exp.remove_silences && 'Silence removal', exp.clean_audio && 'Enhanced speech', exp.normalize_audio && 'Even loudness',
+    exp.broll && brollReady && 'B-roll', exp.sound_effects && 'Sound effects',
+  ]);
 
   const [templates, setTemplates] = useState<Template[]>([]);
   const [selectedClips, setSelectedClips] = useState<Set<string>>(new Set());
@@ -286,7 +311,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                               title={clip.favorite ? 'Remove favorite' : 'Favorite clip'}
                               aria-label={clip.favorite ? 'Remove favorite' : 'Favorite clip'}
                             >
-                              {compact ? <Bookmark className={cn('h-4 w-4', clip.favorite && 'fill-[#9aefc1] text-[#9aefc1]')} /> : <Star className={cn('h-3.5 w-3.5', clip.favorite && 'fill-warning text-warning')} />}
+                              {compact ? <Bookmark className={cn('h-4 w-4', clip.favorite && 'fill-[#9aefc1] text-[#9aefc1]')} /> : <Heart className={cn('h-3.5 w-3.5', clip.favorite && 'fill-warning text-warning')} />}
                             </button>
                             <span className="text-xs text-text-dim shrink-0 px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8">
                               {clip.duration.toFixed(0)}s
@@ -402,14 +427,81 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
       {/* ─── Right Column: Batch Options + Queue Status ────────────── */}
       <div className={cn('flex min-w-0 flex-col gap-6', compact ? 'xl:sticky xl:top-28' : 'sticky top-6')}>
+        {/* Export action: the one primary action of this page, kept at the top. */}
+        <section className="rounded-2xl glass p-5" aria-label="Export">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold text-text">
+                {isProcessing ? 'Exporting…' : `${selectedClips.size} of ${clips.length} ${clips.length === 1 ? 'clip' : 'clips'} selected`}
+              </p>
+              <p className="mt-0.5 text-[13px] text-text-dim">{FORMAT_LABEL[styles.export.format] ?? '9:16 vertical'} · rendered on this computer</p>
+            </div>
+            <span className={cn('shrink-0 px-2 py-0.5 rounded-md text-xs font-semibold border', queueStatus.tone)}>{queueStatus.label}</span>
+          </div>
+          <div className="mt-4">
+            {isProcessing ? (
+              <button
+                onClick={cancelRendering}
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-error/15 hover:bg-error/25 text-error font-semibold text-sm border border-error/30"
+              >
+                <Square className="w-3.5 h-3.5" />
+                Cancel Processing
+              </button>
+            ) : (
+              <button
+                onClick={handleStart}
+                disabled={clips.length === 0 || selectedClips.size === 0}
+                className={cn(
+                  'w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl font-semibold text-sm',
+                  clips.length === 0 || selectedClips.size === 0
+                    ? 'bg-white/8 text-text-dim cursor-not-allowed'
+                    : 'bg-white text-black hover:bg-accent-hover',
+                )}
+              >
+                <Play className="w-3.5 h-3.5" strokeWidth={2.25} fill="currentColor" />
+                {selectedClips.size > 1 ? `Export ${selectedClips.size} clips` : 'Export clip'}
+              </button>
+            )}
+          </div>
+        </section>
+
         {!compact && (
           <section
             className="rounded-2xl glass p-5 animate-rise hairline-top"
             style={{ animationDelay: '40ms' }}
           >
             <h3 className="text-[15px] font-semibold text-text">Clip options</h3>
-            <p className="mt-1 mb-2 text-[13px] text-text-dim">Applied to every clip you export. All processing runs on this computer.</p>
-            <div className="flex flex-col divide-y divide-border">
+            <p className="mt-1 mb-3 text-[13px] text-text-dim">Applied to every clip you export. All processing runs on this computer.</p>
+            <div role="radiogroup" aria-label="Clip shape" className="grid grid-cols-4 gap-1.5 pb-3">
+              {SHAPES.map((shape) => {
+                const active = (styles.export.format || 'match_source') === shape.key
+                  || (shape.key === 'match_source' && ['vertical_9_16', 'tiktok', 'instagram_reels'].includes(styles.export.format));
+                const preset = FORMAT_PRESETS[shape.key];
+                return (
+                  <button
+                    key={shape.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={isProcessing}
+                    onClick={() => setExportSettings({ format: shape.key, width: preset.width, height: preset.height })}
+                    className={cn('flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-xs disabled:opacity-50',
+                      active ? 'bg-accent-soft text-text' : 'text-text-muted hover:bg-white/[0.05] hover:text-text')}
+                  >
+                    <AspectGlyph aspect={formatAspect(shape.key)} active={active} />
+                    <span className="font-medium">{shape.label}</span>
+                    <span className="text-text-dim">{shape.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <OptionGroup title="Framing" summary={framingSummary}>
+              {faceNeeded && faceReady === false && (
+                <div className="py-3">
+                  <ModelPrompt model={FACE_MODEL} compact />
+                  <p className="mt-1.5 text-xs text-text-dim">Without it, clips are center-cropped and the face options below are skipped.</p>
+                </div>
+              )}
               <OptionToggle
                 icon={<Crosshair className="w-3.5 h-3.5" />}
                 title="Auto-center speaker"
@@ -418,6 +510,16 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 onChange={(v) => setExportSettings({ face_tracking: v })}
                 disabled={isProcessing}
               />
+              <div className="pl-11">
+                <OptionToggle
+                  icon={<Users className="w-3.5 h-3.5" />}
+                  title="Follow whoever is talking"
+                  subtitle="With two or more people in the shot, cuts to the person whose mouth is moving."
+                  checked={styles.export.face_tracking_mode === 'active'}
+                  onChange={(v) => setExportSettings({ face_tracking_mode: v ? 'active' : 'smart' })}
+                  disabled={isProcessing || styles.export.face_tracking === false}
+                />
+              </div>
               <div role="group" aria-label="Automatic split options" className="flex flex-col divide-y divide-border">
                 <OptionToggle
                   icon={<Layers className="w-3.5 h-3.5" />}
@@ -447,12 +549,75 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 </div>
               </div>
               <OptionToggle
+                icon={<ZoomIn className="w-3.5 h-3.5" />}
+                title="Auto zoom"
+                subtitle="Punches in and out as the speaker talks, tighter on key words. Full-frame clips only."
+                checked={!!styles.export.auto_zoom}
+                onChange={(v) => setExportSettings({ auto_zoom: v })}
+                disabled={isProcessing}
+              />
+            </OptionGroup>
+            <OptionGroup title="Captions" summary={captionSummary}>
+              <TranslatePanel disabled={isProcessing} />
+              <OptionToggle
+                icon={<Highlighter className="w-3.5 h-3.5" />}
+                title="Highlight keywords"
+                subtitle="Colors the important words in the captions. Uses the AI’s keywords, or picks them itself."
+                checked={!!styles.export.keyword_highlight}
+                onChange={(v) => setExportSettings({ keyword_highlight: v })}
+                disabled={isProcessing}
+              />
+              <OptionToggle
+                icon={<Smile className="w-3.5 h-3.5" />}
+                title="Emoji in captions"
+                subtitle={clips.some((c) => c.emojis?.length) ? 'Pops an emoji above the captions on the words the AI picked.' : 'Needs clips found with the AI prompt, which suggests the emoji.'}
+                checked={!!styles.export.auto_emoji}
+                onChange={(v) => setExportSettings({ auto_emoji: v })}
+                disabled={isProcessing}
+              />
+              <OptionToggle
+                icon={<ShieldAlert className="w-3.5 h-3.5" />}
+                title="Censor swear words"
+                subtitle="Masks them in captions, the title and caption files, e.g. “f***”."
+                checked={!!styles.export.censor_captions}
+                onChange={(v) => setExportSettings({ censor_captions: v, ...(v ? {} : { censor_bleep: false }) })}
+                disabled={isProcessing}
+              />
+              <div className="pl-11">
+                <OptionToggle
+                  icon={<AudioLines className="w-3.5 h-3.5" />}
+                  title="Bleep them in the audio"
+                  subtitle="Replaces each swear word with a beep."
+                  checked={!!styles.export.censor_bleep}
+                  onChange={(v) => setExportSettings({ censor_bleep: v })}
+                  disabled={isProcessing || !styles.export.censor_captions}
+                />
+              </div>
+            </OptionGroup>
+            <OptionGroup title="Audio and B-roll" summary={audioSummary}>
+              <OptionToggle
                 icon={<AudioLines className="w-3.5 h-3.5" />}
                 title="Remove silences & fillers"
                 subtitle={hasTranscript ? 'Cuts dead air, “um”, “uh” and stutters.' : 'Needs a transcript. Add one in Import.'}
                 checked={!!styles.export.remove_silences && hasTranscript}
                 onChange={(v) => setExportSettings({ remove_silences: v })}
                 disabled={isProcessing || !hasTranscript}
+              />
+              <OptionToggle
+                icon={<Wand2 className="w-3.5 h-3.5" />}
+                title="Enhance speech"
+                subtitle="Reduces hum, hiss and room noise, and evens out the voice."
+                checked={!!styles.export.clean_audio}
+                onChange={(v) => setExportSettings({ clean_audio: v })}
+                disabled={isProcessing}
+              />
+              <OptionToggle
+                icon={<Volume2 className="w-3.5 h-3.5" />}
+                title="Even out loudness"
+                subtitle="Matches the volume social apps expect, so clips aren’t too quiet or too loud."
+                checked={!!styles.export.normalize_audio}
+                onChange={(v) => setExportSettings({ normalize_audio: v })}
+                disabled={isProcessing}
               />
               <OptionToggle
                 icon={<Film className="w-3.5 h-3.5" />}
@@ -476,6 +641,14 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                   )
                 }
               />
+              <OptionToggle
+                icon={<Drum className="w-3.5 h-3.5" />}
+                title="Sound effects"
+                subtitle="A soft pop on emoji moments and a whoosh when the picture punches in. Made by the app, not AI, so they’re simple."
+                checked={!!styles.export.sound_effects}
+                onChange={(v) => setExportSettings({ sound_effects: v })}
+                disabled={isProcessing}
+              />
               {styles.export.broll && brollReady && (
                 <OptionToggle
                   icon={<AudioLines className="w-3.5 h-3.5" />}
@@ -486,74 +659,75 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                   disabled={isProcessing}
                 />
               )}
-            </div>
+            </OptionGroup>
+            <OptionGroup title="Cards and transitions" summary={extrasSummary}>
+              <OptionToggle
+                icon={<Clapperboard className="w-3.5 h-3.5" />}
+                title="Intro card"
+                subtitle="Shows the clip’s title big over the first 1.6 seconds, as a hook."
+                checked={!!styles.export.intro_card}
+                onChange={(v) => setExportSettings({ intro_card: v })}
+                disabled={isProcessing}
+              />
+              <OptionToggle
+                icon={<Flag className="w-3.5 h-3.5" />}
+                title="End card"
+                subtitle="A call to action over the last 2 seconds. Doesn’t make the clip longer."
+                checked={!!styles.export.outro_card}
+                onChange={(v) => setExportSettings({ outro_card: v })}
+                disabled={isProcessing}
+              />
+              {styles.export.outro_card && (
+                <div className="grid grid-cols-2 gap-2 py-3 pl-11">
+                  <input aria-label="End card text" value={styles.export.outro_text ?? ''} placeholder="Follow for more"
+                    onChange={(e) => setExportSettings({ outro_text: e.target.value })}
+                    className="min-w-0 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text focus:border-accent focus:outline-none" />
+                  <input aria-label="End card handle" value={styles.export.outro_handle ?? ''} placeholder="@yourhandle"
+                    onChange={(e) => setExportSettings({ outro_handle: e.target.value })}
+                    className="min-w-0 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text focus:border-accent focus:outline-none" />
+                </div>
+              )}
+              <OptionToggle
+                icon={<Blend className="w-3.5 h-3.5" />}
+                title="Fade transitions"
+                subtitle="Fades in and out, and dips briefly to black around B-roll cutaways."
+                checked={!!styles.export.fade_transitions}
+                onChange={(v) => setExportSettings({ fade_transitions: v })}
+                disabled={isProcessing}
+              />
+            </OptionGroup>
+            <OptionGroup title="Heavy extras (optional)" summary={heavySummary}>
+              <p className="flex gap-2 py-3 text-xs leading-5 text-text-muted">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                <span>These run on this computer and make exports noticeably slower. On an older laptop or a phone, try one clip first.
+                  Dubbing is under Captions → Caption language; voice-over is in Edit → Text.</span>
+              </p>
+              <OptionToggle
+                icon={<ScanEye className="w-3.5 h-3.5" />}
+                title="Track the subject when there’s no face"
+                subtitle={`For pets, products, sports or someone facing away: follows the main person or object instead. Needs a ${OBJECT_MODEL.sizeMB} MB model and adds a few seconds per clip.`}
+                checked={!!styles.export.subject_tracking}
+                onChange={(v) => setExportSettings({ subject_tracking: v })}
+                disabled={isProcessing}
+              />
+              {styles.export.subject_tracking && objectReady === false && (
+                <div className="pb-3 pl-11"><ModelPrompt model={OBJECT_MODEL} compact /></div>
+              )}
+              <OptionToggle
+                icon={<Maximize2 className="w-3.5 h-3.5" />}
+                title="Export in 4K"
+                subtitle="2160×3840 for vertical clips. Text and captions get sharper; the video itself can’t be sharper than your source. About 3–4× slower, 2–3× larger files, and may run out of memory on low-end devices."
+                checked={!!styles.export.export_4k}
+                onChange={(v) => setExportSettings({ export_4k: v })}
+                disabled={isProcessing}
+              />
+            </OptionGroup>
+            <OptionGroup title="Quality" summary={`${styles.export.preset === 'slow' ? 'Best' : styles.export.preset === 'ultrafast' ? 'Fastest' : 'Balanced'} encoding`}>
+              <div className="py-3"><ExportFormatPanel hideFormats /></div>
+            </OptionGroup>
           </section>
         )}
 
-        {/* Queue Status */}
-        <section
-          className={cn('rounded-2xl p-5 animate-rise flex flex-col', compact ? 'quick-panel-soft' : 'glass hairline-top')}
-          style={{ animationDelay: '90ms' }}
-        >
-          <div className="flex items-center justify-between mb-4">
-            <span className="text-xs font-semibold text-text-dim">
-              Queue Status
-            </span>
-            <span className={cn(
-              'px-2 py-0.5 rounded-md text-xs font-semibold border',
-              queueStatus.tone,
-            )}>
-              {queueStatus.label}
-            </span>
-          </div>
-
-          <div className="flex items-baseline gap-2 mb-1">
-            <span className="text-4xl font-semibold text-text tracking-tight tabular-nums">
-              {clips.length}
-            </span>
-            <span className="text-xs text-text-muted">Clips in queue</span>
-          </div>
-
-          {/* Selection vs queue capacity */}
-          <div className="mt-2 mb-4">
-            <div className="h-1 rounded-full bg-white/8 overflow-hidden">
-              <div
-                className="h-full bg-white/80 transition-all duration-500 rounded-full"
-                style={{ width: clips.length ? `${(selectedClips.size / clips.length) * 100}%` : '0%' }}
-              />
-            </div>
-            <p className="text-xs text-text-dim mt-1.5">
-              {selectedClips.size} of {clips.length} selected
-            </p>
-          </div>
-
-          <div className="mt-auto pt-3 border-t border-white/8">
-            {isProcessing ? (
-              <button
-                onClick={cancelRendering}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-error/15 hover:bg-error/25 text-error font-medium text-sm border border-error/30"
-              >
-                <Square className="w-3.5 h-3.5" />
-                Cancel Processing
-              </button>
-            ) : (
-              <button
-                onClick={handleStart}
-                disabled={clips.length === 0 || selectedClips.size === 0}
-                className={cn(
-                  'w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-medium text-sm transition-all',
-                  clips.length === 0 || selectedClips.size === 0
-                    ? 'bg-white/8 text-text-dim cursor-not-allowed border border-white/5'
-                     : 'bg-white text-black hover:bg-accent-hover shadow-soft',
-                  compact && 'quick-button-primary',
-                )}
-              >
-                <Play className="w-3.5 h-3.5" strokeWidth={2.25} fill="currentColor" />
-                Process All Clips
-              </button>
-            )}
-          </div>
-        </section>
       </div>
 
       {repipClip && (
@@ -566,6 +740,39 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     </div>
   );
 }
+
+/** A collapsed settings group whose header says what's turned on inside. */
+function OptionGroup({ title, summary, children }: { title: string; summary: string; children: React.ReactNode }) {
+  return (
+    <details className="group border-t border-border">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3.5 [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block text-sm font-semibold text-text">{title}</span>
+          <span className="mt-0.5 block truncate text-xs text-text-dim">{summary}</span>
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-text-dim transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="flex flex-col divide-y divide-border pb-2">{children}</div>
+    </details>
+  );
+}
+
+const FORMAT_LABEL: Record<string, string> = {
+  match_source: '9:16 vertical', vertical_9_16: '9:16 vertical', tiktok: '9:16 vertical', instagram_reels: '9:16 vertical',
+  portrait_4_5: '4:5 feed', square: '1:1 square', horizontal: '16:9 wide',
+};
+
+function listOrNone(items: Array<string | false | undefined | null>): string {
+  const on = items.filter(Boolean) as string[];
+  return on.length ? on.join(', ') : 'Nothing on';
+}
+
+const SHAPES = [
+  { key: 'match_source', label: 'Vertical', hint: '9:16' },
+  { key: 'portrait_4_5', label: 'Feed', hint: '4:5' },
+  { key: 'square', label: 'Square', hint: '1:1' },
+  { key: 'horizontal', label: 'Wide', hint: '16:9' },
+] as const;
 
 /* ─── Toggle row card (icon + title + subtitle + switch) ────────────────── */
 function OptionToggle({

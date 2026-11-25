@@ -1,8 +1,10 @@
+import { drawLookCaption, type CaptionActive, type CaptionEntrance } from './captionLook';
 import type { SubtitleEntry } from '../types/index';
 import { fontStack } from './fonts';
 import { roundRect } from './geometry';
 import type { DuoCaptionConfig } from './duoConfig';
 import { drawDuoCaption } from './duoRenderer';
+import { EMOJI_FONT, censorWord, keywordSet, normWord } from './captionExtras';
 
 /** Defaults depend on the output aspect ratio, never its pixel width. */
 export function resolveTitleStyle(style: Partial<TitleStyle>, width: number, height: number): TitleStyle {
@@ -247,6 +249,36 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   /** Max caption width as a % of frame width (controls wrapping). */
   maxWidthPct?: number;
   preset?: string;
+  /** Color important words (AI keywords, or derived ones). */
+  keywordHighlight?: boolean;
+  keywordColor?: string;
+  /** Pop an emoji above the captions when a matching word is spoken. */
+  autoEmoji?: boolean;
+  /** Per-clip data, attached at render time; never persisted in a template. */
+  keywords?: string[];
+  emojis?: Array<{ word: string; emoji: string }>;
+  /** Mask swear words ("f***"). */
+  censor?: boolean;
+  /** Per-entry speaker (0/1) and the second speaker's caption color. */
+  entrySpeakers?: number[];
+  speaker2Color?: string;
+  /** Real word times per entry (absolute source seconds), when a word-level transcript exists. */
+  wordTimes?: Array<Array<[number, number]> | null>;
+  // ── Animated "look" captions (preset 'look'; see captionLook.ts) ──
+  wordsPerPage?: number;
+  reveal?: 'page' | 'word';
+  entrance?: CaptionEntrance;
+  activeStyle?: CaptionActive;
+  activeScale?: number;
+  glowColor?: string;
+  glowBlur?: number;
+  gradientTo?: string;
+  outline2Color?: string;
+  outline2Width?: number;
+  upcomingOpacity?: number;
+  wordBg?: boolean;
+  spokenColor?: string;
+  tilt?: number;
 }
 
 export function drawSubtitleOverlay(
@@ -271,6 +303,10 @@ export function drawSubtitleOverlay(
     }
   }
   if (!activeEntry) return;
+  // Second speaker: their lines use their own base color.
+  if (style.entrySpeakers?.[entries.indexOf(activeEntry)] === 1) {
+    style = { ...style, primaryColor: style.speaker2Color || '#7DD3FC' };
+  }
 
   const entryStart = Math.max(timeToSec(activeEntry.start) - clipStartSec, 0);
   const entryEnd = Math.max(timeToSec(activeEntry.end) - clipStartSec, 0);
@@ -292,15 +328,35 @@ export function drawSubtitleOverlay(
     return slot;
   });
 
+  // Real word timings beat the character-length estimate when they line up.
+  const real = style.wordTimes?.[entries.indexOf(activeEntry)];
+  if (real && real.length === words.length) {
+    real.forEach(([s0, s1], i) => { wordSlots[i] = { start: s0 - clipStartSec, end: Math.max(s1, s0 + 0.04) - clipStartSec }; });
+  }
+
+  if (style.preset === 'look') {
+    const keysL = style.keywordHighlight ? keywordSet(style.keywords, entries) : null;
+    drawLookCaption(ctx, {
+      words: style.censor ? words.map(censorWord) : words,
+      isKeyword: keysL ? (i) => keysL.has(normWord(words[i])) : undefined,
+      slots: wordSlots, relTime, entryEnd, style, width, height: _height,
+      afterDraw: (cx, topY) => drawCaptionEmoji(ctx, words, wordSlots, relTime, style, cx, topY),
+    });
+    return;
+  }
+
   let activeIdx = wordSlots.findIndex((s) => relTime >= s.start && relTime < s.end);
   if (activeIdx === -1 && relTime >= wordSlots[wordSlots.length - 1]?.start) {
     activeIdx = wordSlots.length - 1;
   }
 
   if (style.accent_font_name) {
-    drawDuoCaption(ctx, words, wordSlots, activeIdx, relTime, style, width, _height);
+    drawDuoCaption(ctx, style.censor ? words.map(censorWord) : words, wordSlots, activeIdx, relTime, style, width, _height);
+    drawCaptionEmoji(ctx, words, wordSlots, relTime, style, width / 2, _height - style.marginV - style.fontSize * 2.6);
     return;
   }
+
+  const keys = style.keywordHighlight ? keywordSet(style.keywords, entries) : null;
 
   const preset = style.preset || 'karaoke';
   const fontWeight = style.bold ? 'bold' : 'normal';
@@ -324,7 +380,9 @@ export function drawSubtitleOverlay(
     else for (const ch of text) { paint(ch, x); x += ctx.measureText(ch).width + spacing; }
     ctx.restore();
   };
-  const upperWords = words.map((w) => style.textCase === 'original' ? w : style.textCase === 'lower' ? w.toLowerCase() : w.toUpperCase());
+  // Censoring only changes what is drawn; keyword and emoji matching above use the real words.
+  const shownWords = style.censor ? words.map(censorWord) : words;
+  const upperWords = shownWords.map((w) => style.textCase === 'original' ? w : style.textCase === 'lower' ? w.toLowerCase() : w.toUpperCase());
   const spaceW = measureText(' ') + spacing;
   const maxLineWidth = width * ((style.maxWidthPct ?? 90) / 100);
 
@@ -452,11 +510,49 @@ export function drawSubtitleOverlay(
       } else {
         ctx.fillStyle = isActive && preset !== 'minimal' && preset !== 'plain' ? style.highlightColor : style.primaryColor;
       }
+      if (keys && !(isActive && preset === 'box') && !(isActive && preset !== 'minimal' && preset !== 'plain') && keys.has(normWord(words[it.gi]))) {
+        ctx.fillStyle = style.keywordColor || '#4ADE80';
+      }
       paintText(it.text, x, baseline);
       x += it.w + spaceW;
     }
     ctx.font = baseFont;
   });
+  ctx.restore();
+
+  const topBaseline = bottomBaseline - (lines.length - 1) * lineHeight;
+  drawCaptionEmoji(ctx, words, wordSlots, relTime, style, centerX, topBaseline - style.fontSize * 1.25);
+}
+
+/** Emoji above the caption block, popping in when its word is spoken. */
+function drawCaptionEmoji(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  words: string[],
+  slots: Array<{ start: number; end: number }>,
+  relTime: number,
+  style: SubtitleStyle,
+  cx: number,
+  bottomY: number,
+): void {
+  if (!style.autoEmoji || !style.emojis?.length) return;
+  let hit: { emoji: string; start: number } | null = null;
+  for (let i = 0; i < words.length; i++) {
+    const w = normWord(words[i]);
+    const m = style.emojis.find((e) => e.word === w);
+    if (m && slots[i] && relTime >= slots[i].start) { hit = { emoji: m.emoji, start: slots[i].start }; break; }
+  }
+  if (!hit) return;
+  const t = Math.min(1, (relTime - hit.start) / 0.18);
+  const pop = t < 1 ? 0.6 + 0.55 * t - 0.15 * Math.sin(t * Math.PI) : 1;
+  const size = Math.round(style.fontSize * 1.45 * pop);
+  ctx.save();
+  ctx.font = `${size}px ${EMOJI_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.globalAlpha = Math.min(1, t * 1.6);
+  ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  ctx.shadowBlur = Math.round(style.fontSize * 0.15);
+  ctx.fillText(hit.emoji, cx, Math.max(size, bottomY));
   ctx.restore();
 }
 

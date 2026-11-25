@@ -24,10 +24,20 @@ import {
   type FaceCenter,
   type BrollSegment,
 } from './encodeCore';
-import { buildBrollSfxTrack } from './sfxBuilder';
 import { ensureFontsLoaded } from './fontLoader';
 import { getPerformanceProfile, yieldToBrowser } from './performanceProfile';
 import type { AutoSplitFrame } from './autoSplitPolicy';
+
+/** One user B-roll item ready to render (file read from browser storage). */
+export interface BrollPlanItem {
+  startSec: number;
+  endSec: number;
+  file: File;
+  clipDurationSec: number;
+  kind?: 'video' | 'image';
+  transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  placement?: { x: number; y: number; w: number; h: number } | null;
+}
 
 export interface RenderJob {
   videoOpfsId: string;
@@ -51,7 +61,7 @@ export interface RenderJob {
   /** Smoothed face track for auto-centering the speaker. */
   faceTrack?: { at(t: number): { x: number; y: number } | null } | null;
   /** Planned B-roll inserts (source-time spans + downloaded clip files). */
-  brollPlan?: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> | null;
+  brollPlan?: BrollPlanItem[] | null;
   /** Add a soft whoosh at each B-roll cut. */
   brollSfx?: boolean;
   /** Per-region source crops for split / gameplay layouts. */
@@ -239,7 +249,10 @@ export async function renderClip(
             if (t < item.endSec) endFrame = i + 1;
           }
           if (startFrame >= 0 && endFrame > startFrame) {
-            brolls.push({ file: item.file, startFrame, endFrame, clipDurationSec: item.clipDurationSec });
+            brolls.push({
+              file: item.file, startFrame, endFrame, clipDurationSec: item.clipDurationSec,
+              kind: item.kind, transition: item.transition, placement: item.placement,
+            });
           }
         }
         if (brolls.length) {
@@ -321,16 +334,74 @@ export async function renderClip(
 
   const SFX_SR = 44100;
   let sfx: { pcm: Uint8Array; sampleRate: number } | null = null;
-  if (brollOutSec.length && job.brollSfx) {
-    try {
-      const pcm = await buildBrollSfxTrack(brollOutSec, effectiveDuration, SFX_SR);
-      if (pcm) sfx = { pcm, sampleRate: SFX_SR };
-    } catch (err) {
-      console.warn('SFX track build failed; rendering without whoosh:', err);
+  let dubbed = false;
+  {
+    // B-roll whooshes plus the automatic sound effects (synthesised, not AI).
+    const events: Array<{ t: number; kind: 'whoosh' | 'pop' }> = [];
+    if (job.brollSfx) for (const t of brollOutSec) events.push({ t, kind: 'whoosh' });
+    if (styleConfig.export?.sound_effects) {
+      const { sfxEvents } = await import('@/lib/sfxEvents');
+      events.push(...sfxEvents(clip, styleConfig, keeps));
     }
+    let track: Float32Array | null = null;
+    if (events.length) {
+      try {
+        const { buildSfxTrack } = await import('./sfxBuilder');
+        const pcm = await buildSfxTrack(events, effectiveDuration, SFX_SR);
+        if (pcm) track = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4);
+      } catch (err) {
+        console.warn('SFX track build failed; rendering without sound effects:', err);
+      }
+    }
+    // Voice-overs and dubbing are mixed into the same added track.
+    const voiceovers = clip.edits?.voiceovers ?? [];
+    const dubLang = styleConfig.export?.caption_language;
+    const dubVoice = await (await import('@/lib/dubVoice')).resolveDubVoice(styleConfig.export, clip);
+    if (styleConfig.export?.dub_voice && !dubVoice) console.warn('Dubbing skipped: the voice isn’t downloaded or doesn’t match the caption language.');
+    const dubLines = dubVoice && dubLang ? clip.translations?.[dubLang] : undefined;
+    if (voiceovers.length || dubLines) {
+      const { makeSrcToOut, placeSpeech } = await import('@/lib/voiceTrack');
+      const toOut = makeSrcToOut(clip, keeps);
+      track ??= new Float32Array(Math.ceil(effectiveDuration * SFX_SR) * 2);
+      for (const vo of voiceovers) {
+        try {
+          const file = await opfsReadFile(vo.fileId);
+          const decoded = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await file.arrayBuffer());
+          const at = toOut(vo.at);
+          if (at != null) placeSpeech(track, decoded.getChannelData(0), decoded.sampleRate, at);
+        } catch (err) { console.warn('Voice-over skipped:', err); }
+      }
+      if (dubLines) {
+        const { speak } = await import('./ttsService');
+        const { timeToSeconds } = await import('@viral-clipper/shared/utils');
+        for (let i = 0; i < clip.entries.length; i++) {
+          signal.throwIfAborted();
+          const text = dubLines[i]?.trim();
+          if (!text) continue;
+          const startOut = toOut(timeToSeconds(clip.entries[i].start));
+          if (startOut == null) continue;
+          const nextOut = i + 1 < clip.entries.length ? toOut(timeToSeconds(clip.entries[i + 1].start)) : effectiveDuration;
+          const slot = Math.max(0.3, (nextOut ?? effectiveDuration) - startOut);
+          try {
+            const { samples, sampleRate } = await speak(text, dubVoice);
+            const natural = samples.length / sampleRate;
+            // Up to 30 % faster to fit the line's slot; anything longer is cut at the next line.
+            const speed = Math.min(1.3, Math.max(1, natural / slot));
+            placeSpeech(track, samples, sampleRate, startOut, { speed, maxSec: slot + 0.15 });
+            dubbed = true;
+          } catch (err) { console.warn('Dub line skipped:', err); }
+        }
+      }
+    }
+    if (track) sfx = { pcm: new Uint8Array(track.buffer, track.byteOffset, track.byteLength), sampleRate: SFX_SR };
   }
 
   let audioAac: Uint8Array | null = null;
+  // Only duck the original when a dub track was actually built.
+  const dubbing = dubbed;
+  const ffm = await import('./ffmpegService');
+  // Dubbing keeps the original quietly underneath for room sound and laughs.
+  ffm.setSourceVolume(dubbing ? 0.12 : 1);
   if (!silentSources.has(videoOpfsId)) try {
     audioAac = keeps
       ? await extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio)
@@ -343,8 +414,22 @@ export async function renderClip(
     if (!lastRunHadNoAudio()) throw err;
     console.warn('Source has no audio stream; exporting with a silent track.');
     silentSources.add(videoOpfsId);
+  } finally {
+    ffm.setSourceVolume(1);
   }
+  ffm.setSourceVolume(1);
   if (!audioAac) audioAac = await (await import('./ffmpegService')).makeSilentAac(effectiveDuration);
+  // (When dubbing, the original is already quiet, so the bleep would only cut the dub.)
+  else if (styleConfig.export?.censor_bleep && !dubbing) {
+    // Bleep swear words on the output timeline (after any silence cuts).
+    try {
+      const { swearRangesOut } = await import('@/lib/censorRanges');
+      const ranges = swearRangesOut(clip, keeps);
+      if (ranges.length) audioAac = await (await import('./ffmpegService')).bleepAac(audioAac, ranges, effectiveDuration);
+    } catch (err) {
+      console.warn('Bleep failed; exporting without it:', err);
+    }
+  }
 
   if (videoH264) {
     onProgress({ clipId: clip.clip_id, percent: 95, eta: 0, currentFps: 0, phase: 'muxing' });
@@ -383,7 +468,7 @@ export async function renderClip(
  * Rejects (so the caller falls back) if the worker can't be created, errors, or
  * the platform lacks Worker/OffscreenCanvas.
  */
-function renderViaWorker(opts: {
+async function renderViaWorker(opts: {
   file: File;
   logoFile: File | null;
   spec: ClipEncodeSpec;
@@ -393,6 +478,12 @@ function renderViaWorker(opts: {
   onFrames: (framesDone: number) => void;
 }): Promise<Uint8Array> {
   const { file, logoFile, spec, demuxStartSec, demuxDurationSec, signal, onFrames } = opts;
+  // Uploaded fonts have to travel with the job: the worker has its own font set.
+  const { customFontPayload } = await import('./customFonts');
+  const customFonts = await customFontPayload([
+    spec.styleConfig?.subtitle?.font_name, spec.styleConfig?.subtitle?.accent_font_name,
+    spec.clip?.edits?.titleFont, spec.styleConfig?.title?.font_name,
+  ]);
 
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') {
     return Promise.reject(new Error('Worker/OffscreenCanvas unavailable'));
@@ -431,6 +522,7 @@ function renderViaWorker(opts: {
         type: 'render',
         file,
         logoFile,
+        customFonts,
         clip: spec.clip,
         styleConfig: spec.styleConfig,
         logoConfig: spec.logoConfig ?? null,

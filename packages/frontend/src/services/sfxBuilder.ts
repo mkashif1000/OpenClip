@@ -104,3 +104,45 @@ export async function buildBrollSfxTrack(
   // Float32 view → byte view for the ffmpeg input.
   return new Uint8Array(track.buffer, track.byteOffset, track.byteLength);
 }
+
+/** A short, soft "pop": a fast downward sine sweep with a quick decay (synthesised, not AI). */
+function renderPop(sampleRate: number): Float32Array {
+  const dur = 0.11;
+  const n = Math.floor(dur * sampleRate);
+  const out = new Float32Array(n * 2);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sampleRate;
+    const f = 900 - 650 * (t / dur);
+    phase += (2 * Math.PI * f) / sampleRate;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t * 38);
+    const v = Math.sin(phase) * env * 0.35;
+    out[i * 2] = v; out[i * 2 + 1] = v;
+  }
+  return out;
+}
+
+/**
+ * Sound-effect track from timed events on the output timeline: whooshes and
+ * pops, mixed additively. Returns f32le stereo bytes for ffmpeg, or null.
+ */
+export async function buildSfxTrack(
+  events: Array<{ t: number; kind: 'whoosh' | 'pop' }>,
+  outputDurationSec: number,
+  sampleRate = 44100,
+): Promise<Uint8Array | null> {
+  if (!events.length || outputDurationSec <= 0) return null;
+  let whoosh: Float32Array | null = null;
+  try { whoosh = await renderWhoosh(sampleRate); } catch { whoosh = null; }
+  const pop = renderPop(sampleRate);
+  const track = new Float32Array(Math.ceil(outputDurationSec * sampleRate) * 2);
+  for (const e of events) {
+    const sample = e.kind === 'pop' ? pop : whoosh;
+    if (!sample) continue;
+    const lead = e.kind === 'whoosh' ? 0.08 : 0;
+    const start = Math.max(0, Math.floor((e.t - lead) * sampleRate)) * 2;
+    const len = Math.min(sample.length, track.length - start);
+    for (let i = 0; i < len; i++) track[start + i] += sample[i];
+  }
+  return new Uint8Array(track.buffer, track.byteOffset, track.byteLength);
+}

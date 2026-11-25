@@ -2,95 +2,85 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function openStudio(page: Page, query = '') {
   await page.goto(`/tests/template-editor.html${query}`);
-  await page.getByRole('button', { name: 'Open Style Editor', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Template studio' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Style controls' })).toBeVisible();
 }
+const tab = (page: Page, name: string) => page.getByRole('region', { name: 'Style controls' }).getByRole('tab', { name, exact: true });
+const state = (page: Page) => page.evaluate(() => (window as any).studio.state());
+const saved = (page: Page) => page.evaluate(() => (window as any).studio.saved());
 
-test('studio styles, history, saved presets, template storage and applying to clips', async ({ page }, info) => {
+test('templates, caption looks, undo/redo, title, layout and saved templates all apply to the project', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 950 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openStudio(page);
-  expect(await page.getByRole('button', { name: /^Use / }).count()).toBeGreaterThanOrEqual(23);
   await expect(page.locator('video').first()).toBeVisible();
-  await page.screenshot({ path: info.outputPath('studio-desktop.png') });
-  await page.getByRole('button', { name: 'Use Mint Marker', exact: true }).click();
-  await page.getByRole('tab', { name: 'Captions', exact: true }).click();
-  await expect(page.getByLabel('Highlight animation')).toHaveValue('box');
-  await page.getByLabel('Font size value', { exact: true }).fill('74');
+
+  // A ready-made template sets the look and every clip's layout.
+  await page.getByRole('button', { name: 'Use Boxed Video', exact: true }).click();
+  await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['boxed', 'boxed']);
+  await expect(page.getByRole('button', { name: 'Use Boxed Video', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // Caption library + controls.
+  await tab(page, 'Captions').click();
+  expect(await page.getByRole('button', { name: /^Use caption style / }).count()).toBeGreaterThanOrEqual(40);
+  await page.getByRole('button', { name: 'Use caption style Comic', exact: true }).click();
+  await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ preset: 'look', look_id: 'comic', font_name: 'Bangers' });
+  await page.getByRole('radiogroup', { name: 'Words on screen' }).getByRole('radio', { name: '1', exact: true }).click();
+  await page.getByLabel('Size value', { exact: true }).first().fill('90');
+  await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ words_per_page: 1, font_size: 90 });
+  await page.screenshot({ path: info.outputPath('studio-captions.png') });
+
+  // Undo walks back through the size and the words-per-page change; redo restores.
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByLabel('Font size value', { exact: true })).toHaveValue('58');
+  await expect.poll(async () => (await state(page)).styles.subtitle.font_size).not.toBe(90);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
-  await expect(page.getByLabel('Font size value', { exact: true })).toHaveValue('74');
-  await page.getByLabel('Letter spacing value', { exact: true }).fill('2.5');
-  await page.getByLabel('Rotation value', { exact: true }).fill('-8');
-  await page.getByLabel('Background opacity value', { exact: true }).fill('40');
-  await page.getByRole('tab', { name: 'Title', exact: true }).click();
-  await page.getByLabel('Title text', { exact: true }).fill('My custom headline');
-  await page.getByRole('button', { name: 'Browse 15 title styles' }).click();
-  await expect(page.getByRole('button', { name: /^Use title style/ })).toHaveCount(15);
-  await page.screenshot({ path: info.outputPath('studio-title-styles.png') });
+  await expect.poll(async () => (await state(page)).styles.subtitle.font_size).toBe(90);
+
+  // Save a caption style; it shows under Yours.
+  await page.getByRole('button', { name: 'Save style', exact: false }).click();
+  await page.getByLabel('Style name', { exact: true }).fill('My Comic');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use caption style My Comic', exact: true })).toBeVisible();
+
+  // Title text for this clip, and a title style.
+  await tab(page, 'Title').click();
+  await page.getByLabel('Title of this clip', { exact: true }).fill('My custom headline');
   await page.getByRole('button', { name: 'Use title style Violet Neon', exact: true }).click();
-  await page.getByRole('button', { name: 'Save current title as a preset' }).click();
-  await page.getByLabel('Preset name', { exact: true }).fill('My Neon Title');
-  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Title preset saved');
-  await page.getByRole('tab', { name: 'Title', exact: true }).click();
-  await expect(page.getByLabel('Title text', { exact: true })).toHaveValue('My custom headline');
-  await page.getByLabel('Title rotation value', { exact: true }).fill('6');
-  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
-  await page.getByRole('button', { name: 'Rounded box', exact: false }).click();
-  await page.getByLabel('Box width value', { exact: true }).fill('79');
-  await page.getByRole('button', { name: 'Save as template', exact: true }).click();
-  await page.getByLabel('Template name', { exact: true }).fill('Mint Studio');
-  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Template saved');
-  await page.getByRole('tab', { name: 'Presets', exact: true }).click();
-  await page.getByRole('button', { name: 'Caption styles', exact: true }).click();
-  await page.getByRole('button', { name: 'Save current captions as a preset' }).click();
-  await page.getByLabel('Preset name', { exact: true }).fill('My Mint');
-  await page.getByRole('region', { name: 'Template studio' }).getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Use My Mint', exact: true })).toBeVisible();
-  const compare = page.getByRole('button', { name: 'Hold to compare defaults' });
-  await compare.focus();
-  await page.keyboard.down('Space');
-  await expect(page.getByRole('button', { name: 'Showing default styling' })).toHaveAttribute('aria-pressed', 'true');
-  await page.keyboard.up('Space');
-  await expect(compare).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Apply to 2 clips', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Template studio' })).toHaveCount(0);
-  const saved = await page.evaluate(() => (window as any).studio.saved());
-  expect(saved.styles.subtitle).toMatchObject({ font_size: 74, rotation: -8, letter_spacing: 2.5, bg_opacity: 0.4, preset: 'box' });
-  expect(saved.styles.title).toMatchObject({ shadow_color: '#CA4DFF', shadow_blur: 24, rotation: 6 });
-  expect(saved.clips[0].edits).toMatchObject({ customTitle: 'My custom headline', layout: 'boxed' });
-  expect(saved.clips[1].edits.layout).toBe('boxed');
-  expect(saved.templates[0]).toMatchObject({ name: 'Mint Studio', layout: 'boxed', styles: { export: { box_width: 79 }, subtitle: { rotation: -8 } } });
-  await page.getByRole('button', { name: 'Open Style Editor', exact: true }).click();
-  await page.getByRole('button', { name: 'Saved', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Use My Mint', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Title styles', exact: true }).click();
-  await page.getByRole('button', { name: 'Saved', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Use title style My Neon Title', exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Rounded box', exact: false })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('tab', { name: 'Captions', exact: true }).click();
-  await expect(page.getByLabel('Font size value', { exact: true })).toHaveValue('74');
+  await expect.poll(async () => (await state(page)).clips[0].edits.customTitle).toBe('My custom headline');
+  await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#CA4DFF', shadow_blur: 24 });
+
+  // Layout applies to every clip.
+  await tab(page, 'Layout').click();
+  await page.getByRole('radio', { name: /Stacked/ }).click();
+  await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['split-2h', 'split-2h']);
+
+  // Save the whole look as a template, change it, then bring it back.
+  await tab(page, 'Templates').click();
+  await page.getByLabel('Template name', { exact: true }).fill('Comic Studio');
+  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Saved');
+  await page.getByRole('button', { name: 'Use Clean Captions', exact: true }).click();
+  await expect.poll(async () => (await state(page)).styles.subtitle.look_id).not.toBe('comic');
+  await page.getByRole('button', { name: 'Use Comic Studio', exact: true }).click();
+  await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ look_id: 'comic', words_per_page: 1 });
+  await expect.poll(async () => (await state(page)).clips[1].edits.layout).toBe('split-2h');
+
+  // Everything is saved to the project without an apply step.
+  await expect.poll(async () => (await saved(page)).styles.subtitle.look_id).toBe('comic');
+  const db = await saved(page);
+  expect(db.templates.some((t: any) => t.name === 'Comic Studio' && t.layout === 'split-2h')).toBe(true);
   expect(errors).toEqual([]);
 });
 
-test('mobile studio has usable preview and controls without horizontal overflow', async ({ page }, info) => {
+test('phone layout keeps the preview visible and nothing overflows', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStudio(page, '?sample');
-  await expect(page.getByLabel('Sample template preview')).toBeVisible();
-  const preview = await page.locator('.template-preview').boundingBox();
-  expect(preview!.width).toBeGreaterThan(100);
-  expect(preview!.height).toBeGreaterThan(200);
+  const preview = await page.getByRole('region', { name: 'Preview' }).boundingBox();
+  expect(preview!.height).toBeGreaterThan(220);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await tab(page, 'Captions').click();
+  await page.getByRole('button', { name: 'Use caption style Sticker', exact: true }).click();
+  await expect.poll(async () => (await state(page)).styles.subtitle.look_id).toBe('sticker');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('studio-mobile.png') });
-  await page.getByRole('tab', { name: 'Captions', exact: true }).click();
-  await page.getByLabel('Font size value', { exact: true }).fill('68');
-  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Settings saved');
-  await page.getByRole('button', { name: 'Back to Templates', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Template studio' })).toHaveCount(0);
 });

@@ -48,6 +48,76 @@ function parseBrollCues(raw: unknown, clipStart: number, clipEnd: number) {
   return out.sort((a, b) => a.at - b.at);
 }
 
+/** Words worth coloring in the captions: short, de-duplicated, lower-case. */
+export function parseKeywords(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,;]/) : [];
+  const seen = new Set<string>();
+  for (const k of list) {
+    if (typeof k !== 'string') continue;
+    const w = k.toLowerCase().replace(/[^\p{L}\p{N}'’ -]/gu, '').replace(/\s+/g, ' ').trim();
+    if (w && w.length <= 30) seen.add(w);
+    if (seen.size >= 12) break;
+  }
+  return [...seen];
+}
+
+/** Emoji cues: [{ "word": "money", "emoji": "💰" }] (also accepts { money: "💰" }). */
+export function parseEmojis(raw: unknown): Array<{ word: string; emoji: string }> {
+  const out: Array<{ word: string; emoji: string }> = [];
+  const push = (word: unknown, emoji: unknown) => {
+    if (typeof word !== 'string' || typeof emoji !== 'string') return;
+    const w = word.toLowerCase().replace(/[^\p{L}\p{N}'’]/gu, '').trim();
+    // Keep only emoji characters, so no stray text gets drawn.
+    const e = [...emoji.trim()].filter((ch) => /[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/u.test(ch)).join('');
+    if (w && e && e.length <= 16 && !out.some((x) => x.word === w)) out.push({ word: w, emoji: e });
+  };
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (item && typeof item === 'object') {
+        const o = item as Record<string, unknown>;
+        push(firstDefined(o.word, o.keyword, o.text, o.trigger), firstDefined(o.emoji, o.icon));
+      }
+    }
+  } else if (raw && typeof raw === 'object') {
+    for (const [w, e] of Object.entries(raw as Record<string, unknown>)) push(w, e);
+  }
+  return out.slice(0, 8);
+}
+
+/** "#money #mindset" or ["money", "#mindset"] → ["#money", "#mindset"] (max 8). */
+export function parseHashtags(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,]+/) : [];
+  const out: string[] = [];
+  for (const h of list) {
+    if (typeof h !== 'string') continue;
+    const tag = h.replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '');
+    if (tag && tag.length <= 40 && !out.includes(`#${tag}`)) out.push(`#${tag}`);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+export interface ScoreBreakdown { hook?: number; flow?: number; value?: number; trend?: number }
+
+/** Sub-scores 0–100 (a 0–10 scale is scaled up); missing or invalid ones are left out. */
+export function parseScoreBreakdown(raw: unknown): ScoreBreakdown | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const nums: Partial<Record<keyof ScoreBreakdown, number>> = {};
+  for (const key of ['hook', 'flow', 'value', 'trend'] as const) {
+    const n = Number(o[key] ?? o[`${key}_score`]);
+    if (Number.isFinite(n) && n >= 0) nums[key] = n;
+  }
+  const vals = Object.values(nums) as number[];
+  if (!vals.length) return undefined;
+  const tenScale = vals.every((v) => v <= 10);
+  const out: ScoreBreakdown = {};
+  for (const [k, v] of Object.entries(nums) as Array<[keyof ScoreBreakdown, number]>) {
+    out[k] = Math.round(Math.min(100, tenScale ? v * 10 : v));
+  }
+  return out;
+}
+
 function firstDefined<T>(...vals: T[]): T | undefined {
   for (const v of vals) if (v !== undefined && v !== null) return v;
   return undefined;
@@ -79,6 +149,12 @@ export function loadClipsFromJson(
     score: number; title: string; preview: string; entries: SubtitleEntry[];
     reason: string;
     broll: Array<{ at: number; query: string; duration?: number }>;
+    keywords: string[];
+    emojis: Array<{ word: string; emoji: string }>;
+    scores?: ScoreBreakdown;
+    description: string;
+    hashtags: string[];
+    hook: string;
   }> = [];
 
   let idx = 0;
@@ -112,6 +188,12 @@ export function loadClipsFromJson(
       entries: window,
       reason: String(firstDefined(item.reason, item.why, '') ?? '').slice(0, 240),
       broll: parseBrollCues(firstDefined(item.broll, item.b_roll, item.brolls, item.visuals), startSec, endSec),
+      keywords: parseKeywords(firstDefined(item.keywords, item.highlight_words, item.highlights)),
+      emojis: parseEmojis(firstDefined(item.emojis, item.emoji)),
+      scores: parseScoreBreakdown(firstDefined(item.scores, item.score_breakdown, item.breakdown)),
+      description: String(firstDefined(item.description, item.caption, item.post_text, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 400),
+      hashtags: parseHashtags(firstDefined(item.hashtags, item.tags)),
+      hook: String(firstDefined(item.hook, item.hook_text, item.text_hook, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
     });
   }
 

@@ -1,47 +1,23 @@
 /**
- * Hero demo: the product's whole job in one picture. A wide podcast
- * recording plays with its episode timeline underneath; three moments are
- * marked on it, and the selected one plays beside it as a finished vertical
- * clip, rendered by OpenClip's own renderer. Visitors switch moments to see
- * different templates. Only one player is mounted, and both videos pause
- * while the demo is off-screen.
+ * Hero demo: the product's whole job in one picture. A wide recording plays
+ * with its timeline underneath; three moments are marked on it, and the
+ * selected one plays beside it as a finished vertical clip.
+ *
+ * The clips are real OpenClip exports (rendered once by the app's own export
+ * pipeline into public/samples/demos), played as plain <video> elements.
+ * Running the live renderer here made the landing page lag on ordinary
+ * laptops; a video costs the browser almost nothing.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PlayerRef } from '@remotion/player';
-import { RemotionPreview } from '@/components/player/RemotionPreview';
-import { getPodcastStyleConfig, getPodcastTemplate } from '@/data/premadeTemplates';
+import { useEffect, useRef, useState } from 'react';
 import { SAMPLE_VIDEO } from '@/services/sampleFrame';
-import { autoTitleColors } from '@/lib/titleColors';
-import type { ClipData } from '@/types';
 
-const FPS = 30;
 const DURATION = 9; // seconds of bundled sample footage
 
-const srt = (sec: number) => {
-  const ms = Math.round(sec * 1000);
-  const s = Math.floor(ms / 1000);
-  return `00:00:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`;
-};
-
-function sampleClip(id: string, title: string, lines: string[]): ClipData {
-  const step = DURATION / lines.length;
-  return {
-    clip_id: `demo-${id}`, index: 1, title, start_time: 0, end_time: DURATION, duration: DURATION,
-    score: 0, preview_text: '', status: 'completed', output_file: null,
-    entries: lines.map((text, i) => ({ start: srt(i * step), end: srt((i + 1) * step - 0.05), text })),
-    edits: { titleColors: autoTitleColors(title) },
-  };
-}
-
-/** Example copy, not quotes of the people on screen. */
 const MOMENTS = [
-  { template: 'pod_title_captions', at: 0.14, width: 0.07, length: '0:41',
-    title: 'Why most people quit right before it works', lines: ['Most people quit', 'right before', 'it starts to work'] },
-  { template: 'social_post_light', at: 0.46, width: 0.05, length: '0:28',
-    title: 'The habit that quietly changed my whole year', lines: ['You don’t need motivation', 'you need a system', 'that works on bad days'] },
-  { template: 'social_blur', at: 0.74, width: 0.08, length: '0:52',
-    title: 'Nobody tells you this part', lines: ['Discipline is', 'doing it anyway', 'when nobody’s watching'] },
+  { name: 'Title + Captions', file: 'clip-title', at: 0.14, width: 0.07, length: '0:41' },
+  { name: 'Post Card', file: 'clip-post', at: 0.46, width: 0.05, length: '0:28' },
+  { name: 'Blurred Background', file: 'clip-blur', at: 0.74, width: 0.08, length: '0:52' },
 ];
 
 /** A fixed, speech-like waveform for the episode strip (no randomness at render). */
@@ -52,47 +28,55 @@ const WAVE = Array.from({ length: 160 }, (_, i) => {
 
 export function LandingShowcase() {
   const [active, setActive] = useState(0);
-  const [progress, setProgress] = useState(0);
-  const playerRef = useRef<PlayerRef>(null);
+  const clipRef = useRef<HTMLVideoElement>(null);
   const sourceRef = useRef<HTMLVideoElement>(null);
+  const playheadRef = useRef<HTMLSpanElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const moment = MOMENTS[active];
 
-  const styles = useMemo(() => getPodcastStyleConfig(moment.template)!, [moment.template]);
-  const template = getPodcastTemplate(moment.template)!;
-  const clip = useMemo(() => sampleClip(moment.template, moment.title, moment.lines), [moment]);
-
-  // Keep the wide source in step with the clip, and move the playhead.
+  // Playhead + source sync from the clip's clock, without React re-renders.
   useEffect(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    const onFrame = (e: { detail: { frame: number } }) => {
-      const t = e.detail.frame / FPS;
-      setProgress(t / DURATION);
+    const clip = clipRef.current;
+    if (!clip) return;
+    const onTime = () => {
+      const t = clip.currentTime;
+      const m = MOMENTS[activeRef.current];
+      if (playheadRef.current) playheadRef.current.style.left = `${(m.at + m.width * Math.min(1, t / DURATION)) * 100}%`;
       const v = sourceRef.current;
-      if (v && Math.abs(v.currentTime - t) > 0.25) v.currentTime = t;
+      if (v && Math.abs(v.currentTime - t) > 0.3) v.currentTime = t;
     };
-    player.addEventListener('frameupdate', onFrame);
-    return () => player.removeEventListener('frameupdate', onFrame);
-  }, [active]);
+    clip.addEventListener('timeupdate', onTime);
+    return () => clip.removeEventListener('timeupdate', onTime);
+  }, []);
 
-  // Pause both videos when the demo scrolls out of view.
+  // Switching moments keeps the clock running, so the demo never flashes black.
+  useEffect(() => {
+    const clip = clipRef.current;
+    if (!clip) return;
+    const t = clip.currentTime;
+    clip.src = `/samples/demos/${moment.file}.mp4`;
+    clip.currentTime = t;
+    void clip.play().catch(() => {});
+  }, [moment.file]);
+
+  // Pause both videos while the demo is off-screen.
   useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(([entry]) => {
-      const p = playerRef.current, v = sourceRef.current;
-      if (entry.isIntersecting) { p?.play(); void v?.play().catch(() => {}); }
-      else { p?.pause(); v?.pause(); }
+      for (const v of [clipRef.current, sourceRef.current]) {
+        if (!v) continue;
+        if (entry.isIntersecting) void v.play().catch(() => {}); else v.pause();
+      }
     }, { threshold: 0.15 });
     io.observe(el);
     return () => io.disconnect();
   }, []);
 
-  const playhead = moment.at + moment.width * progress;
-
   return (
-    <div ref={rootRef} className="demo" aria-label="Example: one episode turned into vertical clips">
+    <div ref={rootRef} className="demo" aria-label="Example: one recording turned into vertical clips">
       <div className="demo-source">
         <div className="demo-screen demo-screen--wide">
           <video ref={sourceRef} src={SAMPLE_VIDEO.rogan} muted loop playsInline autoPlay preload="auto" aria-hidden="true" />
@@ -104,7 +88,7 @@ export function LandingShowcase() {
           </svg>
           {MOMENTS.map((m, i) => (
             <button
-              key={m.template}
+              key={m.file}
               type="button"
               className="demo-range"
               data-active={i === active}
@@ -113,41 +97,28 @@ export function LandingShowcase() {
               aria-label={`Play moment ${i + 1}`}
             />
           ))}
-          <span className="demo-playhead" style={{ left: `${playhead * 100}%` }} aria-hidden="true" />
+          <span ref={playheadRef} className="demo-playhead" style={{ left: `${moment.at * 100}%` }} aria-hidden="true" />
         </div>
         <p className="demo-timeline-caption">
-          <span>Full episode</span>
+          <span>Full recording</span>
           <span>{MOMENTS.length} moments worth posting</span>
         </p>
       </div>
 
       <div className="demo-clip">
         <div className="demo-screen demo-screen--tall">
-          <RemotionPreview
-            key={moment.template}
-            playerRef={playerRef}
-            clip={clip}
-            videoSegmentUrl={SAMPLE_VIDEO.rogan}
-            width={1080}
-            height={1920}
-            sourceAspect={16 / 9}
-            overrideSubtitle={styles.subtitle}
-            overrideTitle={styles.title}
-            boxed={template.layout === 'boxed'}
-            boxWidthPct={styles.export.box_width}
-            boxHeightPct={styles.export.box_height}
-            boxYPct={styles.export.box_y}
-            boxRadiusPx={styles.export.box_radius}
-            frame={{ style: styles.export.frame ?? 'none', name: 'Daily Discipline', handle: 'dailydiscipline', verified: true, bg: styles.export.frame_bg }}
-            controls={false}
-            autoPlay
-            loop
+          <video
+            ref={clipRef}
+            src={`/samples/demos/${MOMENTS[0].file}.mp4`}
+            poster={`/samples/demos/${MOMENTS[0].file}.jpg`}
+            muted loop playsInline autoPlay preload="auto"
+            aria-label={`Exported clip, ${moment.name} template`}
           />
         </div>
         <div className="demo-picker" role="group" aria-label="Clip template">
           {MOMENTS.map((m, i) => (
-            <button key={m.template} type="button" aria-pressed={i === active} onClick={() => setActive(i)}>
-              {getPodcastTemplate(m.template)?.name}
+            <button key={m.file} type="button" aria-pressed={i === active} onClick={() => setActive(i)}>
+              {m.name}
               <span className="tabular">{m.length}</span>
             </button>
           ))}

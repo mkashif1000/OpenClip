@@ -12,9 +12,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  Wand2, Search, Upload, Loader2, Trash2, KeyRound, Sparkles, Play, AlertTriangle, Check,
+  Wand2, Search, Loader2, Trash2, KeyRound, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
 } from 'lucide-react';
+import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
 import type { ClipBroll, ClipData, Project } from '@/types';
+import { isPortraitFormat } from '@/types';
 import type { BrollCandidate } from '@/services/brollService';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useStyleStore } from '@/stores/styleStore';
@@ -37,7 +39,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
   const pixabayKey = useSettingsStore((s) => s.pixabayKey);
   const openSettings = useSettingsStore((s) => s.openSettings);
   const format = useStyleStore((s) => s.styles.export.format);
-  const vertical = (format || 'match_source') !== 'horizontal';
+  const vertical = isPortraitFormat(format);
   const hasKey = !!(pexelsKey || pixabayKey);
 
   const brolls = clip.edits?.brolls ?? [];
@@ -154,9 +156,11 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
     }
   };
 
-  const uploadOwn = async () => {
-    const file = await pickVideoFile();
+  const uploadOwn = async (picked?: File | null) => {
+    const file = picked ?? await pickMediaFile();
     if (!file) return;
+    const isImage = file.type.startsWith('image/');
+    if (!isImage && !file.type.startsWith('video/')) { setError('That isn’t a video or a photo.'); return; }
     setError(null);
     setAdding('upload');
     try {
@@ -167,6 +171,8 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         ...placeAtPlayhead(DEFAULT_LEN),
         fileId,
         label: file.name.replace(/\.[^.]+$/, ''),
+        kind: isImage ? 'image' : 'video',
+        transition: 'fade',
       };
       onChange([...(await latestBrolls()), item].sort((a, b) => a.startSec - b.startSec));
       onSelect(item.id);
@@ -177,6 +183,12 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
     }
   };
 
+  const patchItem = (id: string, patch: Partial<ClipBroll>) => {
+    onChange(brolls.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  };
+  const selected = brolls.find((b) => b.id === selectedId) ?? null;
+  const [dragOver, setDragOver] = useState(false);
+
   const remove = (id: string) => {
     const next = brolls.filter((b) => b.id !== id);
     onChange(next.length ? next : undefined);
@@ -185,6 +197,40 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
 
   return (
     <div className="space-y-4">
+      {/* Your own footage first: works with no keys at all. */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); void uploadOwn(e.dataTransfer.files?.[0] ?? null); }}
+        className={cn('rounded-xl border border-dashed p-3.5 transition-colors', dragOver ? 'border-accent bg-accent/10' : 'border-white/15 bg-white/[.02]')}
+      >
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-text">Add your own</p>
+            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">A video or photo, placed at the playhead. Or drop a file here.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void uploadOwn()}
+            disabled={!!adding}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-50"
+          >
+            {adding === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+            Choose file
+          </button>
+        </div>
+      </div>
+
+      {selected && (
+        <BrollItemEditor
+          item={selected}
+          clipStart={clip.start_time}
+          clipEnd={clip.end_time}
+          onPatch={(patch) => patchItem(selected.id, patch)}
+          onRemove={() => remove(selected.id)}
+        />
+      )}
+
       {!hasKey && (
         <div className="rounded-xl border border-white/10 bg-white/[.04] p-3.5">
           <div className="flex items-start gap-2.5">
@@ -234,7 +280,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
                 className="flex items-center gap-1 rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[13px] text-text-muted hover:bg-white/10 hover:text-text"
                 title={`Jump to ${fmt(c.at - clip.start_time)} and search “${c.query}”`}
               >
-                <Sparkles className="h-3 w-3" />
+                <Lightbulb className="h-3 w-3" />
                 <span className="font-mono text-text-dim">{fmt(c.at - clip.start_time)}</span>
                 {c.query}
               </button>
@@ -297,23 +343,13 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => void uploadOwn()}
-        disabled={!!adding}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-white/15 px-3 py-2.5 text-xs font-medium text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-50"
-      >
-        {adding === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-        Upload your own clip
-      </button>
-
       {error && <p role="alert" className="flex items-start gap-1.5 text-[13px] leading-4 text-error"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{error}</p>}
 
       {/* Current items */}
       <div>
         <p className="mb-1.5 text-xs font-semibold text-text-dim">In this clip ({brolls.length})</p>
         {!brolls.length ? (
-          <p className="text-xs text-text-dim">No B-roll yet. Drag items on the timeline to move or resize them.</p>
+          <p className="text-xs text-text-dim">No B-roll yet. Tap an item to change its look; drag it on the timeline to move or resize it.</p>
         ) : (
           <ul className="space-y-1.5">
             {brolls.map((b) => (
@@ -325,7 +361,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
                 )}
               >
                 <button type="button" onClick={() => { onSelect(b.id); onSeek(b.startSec); }} className="min-w-0 flex-1 text-left">
-                  <span className="block truncate text-xs font-medium text-text">{b.label || 'B-roll'}</span>
+                  <span className="block truncate text-xs font-medium text-text">{b.kind === 'image' ? 'Photo · ' : ''}{b.label || 'B-roll'}</span>
                   <span className="font-mono text-xs text-text-dim">{fmt(b.startSec - clip.start_time)} – {fmt(b.endSec - clip.start_time)}</span>
                 </button>
                 <button type="button" onClick={() => remove(b.id)} aria-label={`Remove ${b.label || 'B-roll'}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error">
@@ -345,13 +381,107 @@ function fmt(sec: number): string {
   return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
 }
 
-function pickVideoFile(): Promise<File | null> {
+function pickMediaFile(): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'video/*';
+    input.accept = 'video/*,image/*';
     input.onchange = () => resolve(input.files?.[0] ?? null);
     input.oncancel = () => resolve(null);
     input.click();
   });
+}
+
+const pct = (v: number) => Math.round(v * 100);
+
+/** Look of one B-roll item: transition, position, size, length. */
+function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
+  item: ClipBroll; clipStart: number; clipEnd: number;
+  onPatch: (patch: Partial<ClipBroll>) => void; onRemove: () => void;
+}) {
+  const place = item.placement ?? null;
+  const presetId = BROLL_PLACEMENTS.find((p) => JSON.stringify(p.place) === JSON.stringify(place))?.id ?? 'custom';
+  const setPlace = (p: BrollPlacement | null) => onPatch({ placement: p });
+  const clampBox = (p: BrollPlacement): BrollPlacement => {
+    const w = Math.min(1, Math.max(0.15, p.w)), h = Math.min(1, Math.max(0.1, p.h));
+    return { w, h, x: Math.min(1 - w, Math.max(0, p.x)), y: Math.min(1 - h, Math.max(0, p.y)) };
+  };
+  const size = place ? place.w : 1;
+  const len = item.endSec - item.startSec;
+  return (
+    <div className="space-y-3 rounded-xl border border-white/15 bg-white/[.04] p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-medium text-text">{item.label || 'B-roll'}</p>
+        <button type="button" onClick={onRemove} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-text-dim hover:bg-error/15 hover:text-error">
+          <Trash2 className="h-3.5 w-3.5" /> Remove
+        </button>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-text-muted">Transition</p>
+        <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Transition">
+          {BROLL_TRANSITIONS.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={(item.transition ?? 'fade') === t.id}
+              onClick={() => onPatch({ transition: t.id })}
+              className={cn('rounded-lg px-2 py-1.5 text-xs', (item.transition ?? 'fade') === t.id ? 'bg-white text-black font-semibold' : 'bg-white/5 text-text-muted hover:bg-white/10 hover:text-text')}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-xs font-medium text-text-muted">Position</p>
+        <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Position">
+          {BROLL_PLACEMENTS.map((p) => (
+            <button key={p.id} type="button" role="radio" aria-checked={presetId === p.id}
+              onClick={() => setPlace(p.place)}
+              className={cn('flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs', presetId === p.id ? 'bg-white text-black font-semibold' : 'bg-white/5 text-text-muted hover:bg-white/10 hover:text-text')}>
+              <PlaceGlyph place={p.place} />{p.label}
+            </button>
+          ))}
+        </div>
+        {place && <p className="mt-1.5 text-xs text-text-dim">Drag the box on the preview to move it; drag its corner to resize.</p>}
+      </div>
+
+      {place && (
+        <div className="space-y-2">
+          <SliderRow label="Size" value={pct(size)} min={15} max={100} onChange={(v) => {
+            const k = v / 100 / place.w;
+            const cx = place.x + place.w / 2, cy = place.y + place.h / 2;
+            const w = place.w * k, h = place.h * k;
+            setPlace(clampBox({ w, h, x: cx - w / 2, y: cy - h / 2 }));
+          }} />
+          <SliderRow label="Left / right" value={pct(place.x + place.w / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, x: v / 100 - place.w / 2 }))} />
+          <SliderRow label="Up / down" value={pct(place.y + place.h / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, y: v / 100 - place.h / 2 }))} />
+        </div>
+      )}
+
+      <SliderRow label="Length" suffix="s" value={Math.round(len * 10) / 10} min={0.5} max={Math.max(0.5, Math.min(15, clipEnd - item.startSec))} step={0.1}
+        onChange={(v) => onPatch({ endSec: Math.min(clipEnd, item.startSec + v) })} />
+      <p className="text-xs text-text-dim">Starts at {fmt(item.startSec - clipStart)}.</p>
+    </div>
+  );
+}
+
+function SliderRow({ label, value, min, max, step = 1, suffix = '%', onChange }: {
+  label: string; value: number; min: number; max: number; step?: number; suffix?: string; onChange: (v: number) => void;
+}) {
+  return (
+    <label className="grid grid-cols-[88px_1fr_44px] items-center gap-2 text-xs text-text-muted">
+      {label}
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-[var(--color-accent)]" />
+      <span className="text-right tabular-nums text-text">{value}{suffix}</span>
+    </label>
+  );
+}
+
+function PlaceGlyph({ place }: { place: BrollPlacement | null }) {
+  const p = place ?? { x: 0, y: 0, w: 1, h: 1 };
+  return (
+    <svg viewBox="0 0 9 16" className="h-4 w-[9px] shrink-0" aria-hidden="true">
+      <rect x="0.5" y="0.5" width="8" height="15" rx="1.5" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+      <rect x={0.5 + p.x * 8} y={0.5 + p.y * 15} width={p.w * 8} height={p.h * 15} rx="1" fill="currentColor" />
+    </svg>
+  );
 }

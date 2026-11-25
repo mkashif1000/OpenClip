@@ -31,6 +31,25 @@ export interface SubtitleConfig extends DuoCaptionConfig {
   /** Max caption width as a % of frame width (controls wrapping). */
   max_width?: number;
   preset?: string;
+  keyword_color?: string;
+  speaker2_color?: string;
+  // Animated "look" captions (preset 'look'): see shared rendering/captionLook.ts.
+  words_per_page?: number;
+  reveal?: 'page' | 'word';
+  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur';
+  active_style?: 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
+  active_scale?: number;
+  glow_color?: string;
+  glow_blur?: number;
+  gradient_to?: string;
+  outline2_color?: string;
+  outline2_width?: number;
+  upcoming_opacity?: number;
+  word_bg?: boolean;
+  spoken_color?: string;
+  tilt?: number;
+  /** Library id of the look this style came from (for the picker). */
+  look_id?: string;
 }
 
 /** One adapter for persisted styles, used by preview, galleries and export. */
@@ -70,5 +89,21 @@ export function subtitleStyleFromConfig(style: SubtitleConfig, width: number, he
     marginV: style.margin_v ?? undefined,
     maxWidthPct: style.max_width,
     preset: style.preset,
+    keywordColor: style.keyword_color,
+    speaker2Color: style.speaker2_color,
+    wordsPerPage: style.words_per_page,
+    reveal: style.reveal,
+    entrance: style.entrance,
+    activeStyle: style.active_style,
+    activeScale: style.active_scale,
+    glowColor: style.glow_color,
+    glowBlur: style.glow_blur,
+    gradientTo: style.gradient_to,
+    outline2Color: style.outline2_color,
+    outline2Width: style.outline2_width,
+    upcomingOpacity: style.upcoming_opacity,
+    wordBg: style.word_bg,
+    spokenColor: style.spoken_color,
+    tilt: style.tilt,
   }, width, height);
 }

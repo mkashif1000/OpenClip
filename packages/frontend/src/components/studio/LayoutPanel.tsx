@@ -1,0 +1,146 @@
+import { useState } from 'react';
+import { Crop } from 'lucide-react';
+import { useStyleStore } from '@/stores/styleStore';
+import { useClipStore } from '@/stores/clipStore';
+import { useProjectStore } from '@/stores/projectStore';
+import { NumberControl, Toggle } from '@/components/styles/EditorControls';
+import { LayoutEditorModal, type Rect01 } from '@/components/edit/LayoutEditorModal';
+import { FORMAT_PRESETS, formatAspect, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
+import { cn } from '@/lib/cn';
+import { Chips, ColorField, Section, Segmented } from './controls';
+import type { StudioHistory } from './useStudioHistory';
+
+type StudioLayout = 'standard' | 'boxed' | 'split-2h' | 'split-2v';
+
+const LAYOUTS: Array<{ id: StudioLayout; label: string; hint: string }> = [
+  { id: 'standard', label: 'Full frame', hint: 'Video fills the screen' },
+  { id: 'boxed', label: 'Framed', hint: 'Video in a box, room for a title' },
+  { id: 'split-2h', label: 'Stacked', hint: 'Two speakers, one above the other' },
+  { id: 'split-2v', label: 'Side by side', hint: 'Two speakers next to each other' },
+];
+
+function LayoutGlyph({ id }: { id: StudioLayout }) {
+  return (
+    <svg viewBox="0 0 18 32" className="h-9 w-5" aria-hidden="true">
+      <rect x="0.75" y="0.75" width="16.5" height="30.5" rx="2.5" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.5" />
+      {id === 'standard' && <rect x="2.5" y="2.5" width="13" height="27" rx="1.2" fill="currentColor" />}
+      {id === 'boxed' && <rect x="2.5" y="9" width="13" height="12" rx="1.5" fill="currentColor" />}
+      {id === 'split-2h' && <><rect x="2.5" y="2.5" width="13" height="13" rx="1.2" fill="currentColor" /><rect x="2.5" y="16.5" width="13" height="13" rx="1.2" fill="currentColor" fillOpacity="0.6" /></>}
+      {id === 'split-2v' && <><rect x="2.5" y="8" width="6" height="16" rx="1.2" fill="currentColor" /><rect x="9.5" y="8" width="6" height="16" rx="1.2" fill="currentColor" fillOpacity="0.6" /></>}
+    </svg>
+  );
+}
+
+const SHAPES = [
+  { value: 'match_source', label: '9:16' },
+  { value: 'portrait_4_5', label: '4:5' },
+  { value: 'square', label: '1:1' },
+  { value: 'horizontal', label: '16:9' },
+];
+
+export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
+  const exp = useStyleStore((s) => s.styles.export);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
+  const clips = useClipStore((s) => s.clips);
+  const updateClip = useClipStore((s) => s.updateClip);
+  const project = useProjectStore((s) => s.currentProject);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+
+  const layout = (clip?.edits?.layout ?? 'standard') as StudioLayout | string;
+  const setExp = (patch: Partial<ExportSettings>, key = Object.keys(patch).join()) => { history.record(`exp:${key}`); setExportSettings(patch); };
+
+  const applyToAll = async (patch: Partial<ClipEdits>, key: string) => {
+    history.record(key);
+    await Promise.all(clips.map((c) => updateClip(c.clip_id, { edits: { ...(c.edits ?? {}), ...patch } })));
+  };
+  const pickLayout = (id: StudioLayout) => void applyToAll({ layout: id, regionCrops: undefined, layoutRange: null, pipConfig: undefined }, `layout:${id}`);
+  const shape = SHAPES.find((s) => s.value === exp.format)?.value
+    ?? (formatAspect(exp.format) < 0.7 ? 'match_source' : formatAspect(exp.format) < 0.9 ? 'portrait_4_5' : formatAspect(exp.format) < 1.2 ? 'square' : 'horizontal');
+  const split = layout === 'split-2h' || layout === 'split-2v';
+  const frame = exp.frame ?? 'none';
+
+  const openCrop = async () => {
+    if (!project?.video_file?.path) return;
+    const { opfsGetBlobUrl } = await import('@/services/opfs');
+    setVideoUrl(await opfsGetBlobUrl(project.video_file.path));
+    setCropOpen(true);
+  };
+
+  return (
+    <div className="space-y-1">
+      <Section title="Shape">
+        <Segmented label="Aspect ratio" value={shape} onChange={(v) => setExp({ format: v, width: FORMAT_PRESETS[v].width, height: FORMAT_PRESETS[v].height })} options={SHAPES} />
+        <p className="text-xs text-text-dim">9:16 for TikTok, Reels and Shorts. 4:5 and 1:1 for feed posts.</p>
+      </Section>
+
+      <Section title="Layout" hint="Applies to every clip">
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Layout">
+          {LAYOUTS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={layout === l.id} onClick={() => pickLayout(l.id)}
+              className={cn('flex items-center gap-3 rounded-xl p-3 text-left ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+                layout === l.id ? 'bg-accent/10 text-accent ring-accent/70' : 'text-text-muted ring-white/10 hover:ring-white/25 hover:text-text')}>
+              <LayoutGlyph id={l.id} />
+              <span className="min-w-0">
+                <span className={cn('block text-[13px] font-semibold', layout === l.id ? 'text-text' : '')}>{l.label}</span>
+                <span className="block text-xs leading-4 text-text-dim">{l.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        {!['standard', 'boxed', 'split-2h', 'split-2v'].includes(layout) && (
+          <p className="text-xs text-text-dim">This clip uses a layout set in Edit. Picking one here replaces it on every clip.</p>
+        )}
+        {split && (
+          <button type="button" onClick={() => void openCrop()} disabled={!project?.video_file}
+            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-40">
+            <Crop className="h-3.5 w-3.5" aria-hidden="true" /> Choose who goes where
+          </button>
+        )}
+      </Section>
+
+      {layout === 'boxed' && (
+        <Section title="Frame">
+          <Chips label="Around the video" value={frame} onChange={(v) => setExp({ frame: v })}
+            options={[{ value: 'none', label: 'Plain' }, { value: 'blur', label: 'Blurred video' }, { value: 'color', label: 'Colour' },
+              { value: 'post-light', label: 'Post card' }, { value: 'post-dark', label: 'Dark post card' }]} />
+          {frame === 'color' && <ColorField label="Frame colour" value={exp.frame_bg ?? '#5B34F5'} onChange={(v) => setExp({ frame_bg: v })} />}
+          {(frame === 'post-light' || frame === 'post-dark') && (
+            <div className="grid grid-cols-2 gap-2">
+              <input aria-label="Name on the post card" value={exp.frame_name ?? ''} placeholder="Your name" onChange={(e) => setExp({ frame_name: e.target.value })}
+                className="min-w-0 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+              <input aria-label="Handle on the post card" value={exp.frame_handle ?? ''} placeholder="@handle" onChange={(e) => setExp({ frame_handle: e.target.value })}
+                className="min-w-0 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+              <div className="col-span-2"><Toggle label="Verified badge" checked={!!exp.frame_verified} onChange={(v) => setExp({ frame_verified: v })} /></div>
+            </div>
+          )}
+          <NumberControl label="Box width" value={exp.box_width ?? 84} min={30} max={100} unit="%" onChange={(v) => setExp({ box_width: v })} />
+          <NumberControl label="Box height" value={exp.box_height ?? 52} min={20} max={100} unit="%" onChange={(v) => setExp({ box_height: v })} />
+          <NumberControl label="From the top" value={exp.box_y ?? 20} min={0} max={80} unit="%" onChange={(v) => setExp({ box_y: v })} />
+          <NumberControl label="Corners" value={exp.box_radius ?? 40} min={0} max={160} unit="px" onChange={(v) => setExp({ box_radius: v })} />
+        </Section>
+      )}
+
+      <Section title="Guides" closed>
+        <Toggle label="Show safe area while editing" checked={!!exp.show_safe_zones} onChange={(v) => setExp({ show_safe_zones: v })} />
+        <p className="text-xs text-text-dim">Marks the edges that app buttons and captions cover on phones. Never exported.</p>
+      </Section>
+
+      {split && clip && (
+        <LayoutEditorModal
+          open={cropOpen}
+          layout={layout as 'split-2h' | 'split-2v'}
+          videoUrl={videoUrl}
+          previewSec={clip.start_time}
+          sourceAspect={(project?.video_file?.width ?? 1280) / (project?.video_file?.height ?? 720)}
+          outputAspect={formatAspect(exp.format)}
+          initialCrops={clip.edits?.regionCrops as Rect01[] | undefined}
+          clipDuration={clip.duration}
+          initialRange={clip.edits?.layoutRange ?? null}
+          onApply={(crops, range) => { void applyToAll({ regionCrops: crops, layoutRange: range }, 'crops'); setCropOpen(false); }}
+          onClose={() => { setCropOpen(false); if (videoUrl) URL.revokeObjectURL(videoUrl); setVideoUrl(null); }}
+        />
+      )}
+    </div>
+  );
+}

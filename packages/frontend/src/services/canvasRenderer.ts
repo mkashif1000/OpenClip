@@ -1,5 +1,10 @@
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
+import { captionEntries, isTranslated } from '@/lib/captionEntries';
+import { autoZoomAt, censorText, keywordSet } from '@viral-clipper/shared/rendering/captionExtras';
+import { entrySpeakers } from '@/lib/captionEntries';
+import { buildClipExtras } from '@/lib/clipExtras';
+import { drawClipExtras, hasClipExtras } from '@viral-clipper/shared/rendering/cards';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '@viral-clipper/shared/rendering/frames';
 
 export function frameOptionsFrom(exp?: StyleConfig['export'] | null): FrameOptions {
@@ -57,6 +62,8 @@ export interface FrameRenderJob {
   autoSplitFrame?: AutoSplitFrame | null;
   /** Extra zoom on the background video (Ken Burns for B-roll). 1 = none. */
   bgZoom?: number;
+  /** Drawn right after the video layer, under the logo, title and captions (B-roll boxes, transitions). */
+  afterVideo?: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void;
   /**
    * Per-region source crops (split / gameplay layouts). Same order as
    * getSplitRegions(layout); coords normalized [0,1] on the source. When
@@ -140,16 +147,22 @@ export function renderFrame(job: FrameRenderJob): void {
     if (isPostFrame(frame.style)) {
       const box = getBoxRect(width, height, { ...geom, radius: styleConfig.export?.box_radius });
       drawPostMediaBorder(ctx, frame, box, width);
-      drawPostFrame(ctx, frame, clip.title, box, width, height, logoImg ?? null);
+      drawPostFrame(ctx, frame, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, box, width, height, logoImg ?? null);
     }
   } else {
     // Standard full-frame video
     ctx.save();
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-    drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom);
+    // Auto zoom applies to the speaker footage only — B-roll frames pass
+    // their own bgZoom (Ken Burns) and are left alone.
+    const punch = styleConfig.export?.auto_zoom && job.bgZoom === undefined
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec) : 1;
+    drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom, punch);
     ctx.restore();
   }
+
+  job.afterVideo?.(ctx);
 
   // ─── Logo overlay ───────────────────────────────────────────────────────────
   // On post cards the logo is the avatar, not a separate overlay.
@@ -166,14 +179,23 @@ export function renderFrame(job: FrameRenderJob): void {
   // ─── Title overlay ──────────────────────────────────────────────────────────
   const titleStyle = styleConfig.title;
   if (clip.title) {
-    drawTitleOverlay(ctx, clip.title, titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors), width, height);
+    drawTitleOverlay(ctx, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors), width, height);
   }
 
   // ─── Subtitle overlay ───────────────────────────────────────────────────────
   const subStyle = styleConfig.subtitle;
-  const entries = clip.entries || [];
+  const entries = captionEntries(clip, styleConfig.export?.caption_language);
   if (entries.length > 0) {
     const captionStyle = subtitleStyleFromConfig(scaleSubtitleConfig(subStyle, width, height), width, height);
+    captionStyle.keywordHighlight = !!styleConfig.export?.keyword_highlight;
+    captionStyle.autoEmoji = !!styleConfig.export?.auto_emoji;
+    captionStyle.censor = !!styleConfig.export?.censor_captions;
+    if (clip.edits?.speakerTurns?.length) captionStyle.entrySpeakers = entrySpeakers(entries, clip.edits.speakerTurns);
+    if (!isTranslated(styleConfig.export?.caption_language, clip)) {
+      captionStyle.keywords = clip.keywords;
+      captionStyle.emojis = clip.emojis;
+      if (clip.word_times) captionStyle.wordTimes = clip.word_times;
+    }
     if (autoSplitSeam !== null && styleConfig.export?.auto_split_center_captions === true) {
       // An ephemeral visual-center anchor, not a persisted last-line baseline.
       // Rebuilding the style every frame restores the user's normal position.
@@ -183,6 +205,10 @@ export function renderFrame(job: FrameRenderJob): void {
     }
     drawSubtitleOverlay(ctx, entries, currentTimeSec, clipStartSec, captionStyle, width, height);
   }
+
+  // ─── Extras: intro / end cards, text overlays, fades ───────────────────────
+  const extras = buildClipExtras(clip, styleConfig.export);
+  if (hasClipExtras(extras)) drawClipExtras(ctx, extras, currentTimeSec, width, height);
 }
 
 /** Reject uncertain timestamps/bounds before drawing either pane. Returns the
@@ -301,6 +327,7 @@ function drawVideoFrame(
   height: number,
   faceCenter?: { x: number; y: number } | null,
   bgZoom = 1,
+  punchZoom = 1,
 ): void {
   // Cover-fit: maintain aspect ratio, crop to fill
   const size = sourceSize(source);
@@ -325,6 +352,18 @@ function drawVideoFrame(
     sy = cy - (cy - sy) * bgZoom;
     sw *= bgZoom;
     sh *= bgZoom;
+  }
+  // Punch-in: scale about the face (or the frame centre), then keep the
+  // image covering the whole frame.
+  if (punchZoom > 1.0001) {
+    const px = faceCenter ? sx + faceCenter.x * sw : width / 2;
+    const py = faceCenter ? sy + faceCenter.y * sh : height / 2;
+    sx = px - (px - sx) * punchZoom;
+    sy = py - (py - sy) * punchZoom;
+    sw *= punchZoom;
+    sh *= punchZoom;
+    sx = clamp(sx, width - sw, 0);
+    sy = clamp(sy, height - sh, 0);
   }
   ctx.drawImage(source as CanvasImageSource, sx, sy, sw, sh);
 }

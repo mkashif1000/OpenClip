@@ -29,7 +29,9 @@ export interface WhisperProgress {
   detail?: string;
 }
 
-const MODEL_ID = 'onnx-community/whisper-base';
+// The "_timestamped" export includes cross-attentions, which word-level
+// timestamps need (the plain export fails with "must contain cross attentions").
+const MODEL_ID = 'onnx-community/whisper-base_timestamped';
 const SEGMENT_SEC = 600; // process the source in 10-minute chunks (bounded memory)
 
 type AsrPipeline = (audio: Float32Array, opts: Record<string, unknown>) => Promise<{
@@ -39,35 +41,63 @@ type AsrPipeline = (audio: Float32Array, opts: Record<string, unknown>) => Promi
 
 let asrPromise: Promise<AsrPipeline> | null = null;
 
-async function getAsr(onModelPct?: (pct: number) => void): Promise<AsrPipeline> {
+async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false): Promise<AsrPipeline> {
   if (!asrPromise) {
     asrPromise = (async () => {
-      const { pipeline } = await import('@huggingface/transformers');
+      const { SPEECH_MODEL, requireModel, configureTransformers } = await import('./modelManager');
+      // Never download behind the user's back: without an explicit Download
+      // click the model must already be on this computer.
+      if (!allowDownload) await requireModel(SPEECH_MODEL);
+      const { pipeline, env } = await import('@huggingface/transformers');
+      configureTransformers(env as never, allowDownload);
+      const files = new Map<string, { loaded: number; total: number }>();
       const progress_callback = (p: { status?: string; loaded?: number; total?: number; file?: string }) => {
-        if (p.status === 'progress' && p.total) {
-          onModelPct?.(Math.min(99, Math.round(((p.loaded ?? 0) / p.total) * 100)));
+        if (p.status === 'progress' && p.file && p.total) {
+          files.set(p.file, { loaded: p.loaded ?? 0, total: p.total });
+          let l = 0, t = 0;
+          for (const f of files.values()) { l += f.loaded; t += f.total; }
+          onModelPct?.(Math.min(99, Math.round((l / Math.max(t, 1)) * 100)));
         }
       };
-        const make = (device: 'webgpu' | 'wasm') =>
+      const make = (device: 'webgpu' | 'wasm') =>
         pipeline('automatic-speech-recognition', MODEL_ID, {
           device,
           dtype: 'q8',
           progress_callback,
         } as Record<string, unknown>) as unknown as Promise<AsrPipeline>;
 
-      if ((navigator as { gpu?: unknown }).gpu) {
-        try {
-          return await make('webgpu');
-        } catch (err) {
-          console.warn('WebGPU Whisper init failed, falling back to WASM:', err);
+      try {
+        if ((navigator as { gpu?: unknown }).gpu) {
+          try {
+            return await make('webgpu');
+          } catch (err) {
+            console.warn('WebGPU Whisper init failed, falling back to WASM:', err);
+          }
         }
+        return await make('wasm');
+      } finally {
+        configureTransformers(env as never, false);
       }
-      return make('wasm');
     })();
     // Allow a retry on failure instead of caching a rejected promise.
     asrPromise.catch(() => { asrPromise = null; });
   }
   return asrPromise;
+}
+
+/** Download the speech model (explicit user action) and keep it loaded. */
+export async function preloadWhisper(onPct?: (pct: number) => void): Promise<void> {
+  releaseWhisper();
+  await getAsr(onPct, true);
+  const { notifyModelsChanged } = await import('./modelManager');
+  notifyModelsChanged();
+}
+
+/** Free the Whisper model (e.g. before loading a translation model). */
+export function releaseWhisper(): void {
+  const p = asrPromise;
+  asrPromise = null;
+  void p?.then((asr) => (asr as unknown as { dispose?: () => Promise<void> }).dispose?.()).catch(() => {});
 }
 
 /**

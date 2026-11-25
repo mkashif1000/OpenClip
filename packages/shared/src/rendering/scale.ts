@@ -17,7 +17,7 @@ export function styleScale(_width: number, height: number): number {
 
 const SUB_PX_KEYS = [
   'font_size', 'margin_v', 'outline_width', 'letter_spacing', 'bg_padding', 'bg_radius',
-  'shadow_blur', 'shadow_x', 'shadow_y',
+  'shadow_blur', 'shadow_x', 'shadow_y', 'glow_blur', 'outline2_width',
 ] as const;
 
 const TITLE_PX_KEYS = [

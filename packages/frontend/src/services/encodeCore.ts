@@ -13,6 +13,7 @@ import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import { renderFrame, type LayoutType, type VideoSourceLike } from './canvasRenderer';
 import { getPerformanceProfile } from './performanceProfile';
 import type { AutoSplitFrame } from './autoSplitPolicy';
+import type { BrollPlacement, BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
 
 export type FaceCenter = { x: number; y: number };
 
@@ -22,7 +23,9 @@ export type FaceCenter = { x: number; y: number };
  * platform "high quality" uploads instead of a fixed 5 Mbps for everything.
  */
 export function pickBitrate(width: number, height: number, fps: number): number {
-  return Math.min(Math.max(Math.round(width * height * fps * 0.25), 4_000_000), 16_000_000);
+  // 4K frames get a higher ceiling (~40 Mbps) so detail isn't smeared away.
+  const cap = width * height > 2_500_000 ? 40_000_000 : 16_000_000;
+  return Math.min(Math.max(Math.round(width * height * fps * 0.25), 4_000_000), cap);
 }
 
 /**
@@ -40,7 +43,11 @@ export async function configureVideoEncoder(
 ): Promise<boolean> {
   // High@4.0, Main@4.0, Baseline@4.0, Baseline@3.1 — 4.0 comfortably covers
   // 720x1280 and 1080x1920, unlike 3.1 which is exactly at its limit here.
-  const codecs = ['avc1.640028', 'avc1.4D0028', 'avc1.42E028', 'avc1.42E01F'];
+  // 4K (2160x3840) is ~32k macroblocks, past level 4.x: use High/Main @5.1-5.2.
+  const big = Math.ceil(width / 16) * Math.ceil(height / 16) > 8192;
+  const codecs = big
+    ? ['avc1.640033', 'avc1.4D0033', 'avc1.640034', 'avc1.4D0034']
+    : ['avc1.640028', 'avc1.4D0028', 'avc1.42E028', 'avc1.42E01F'];
   const accels: HardwareAcceleration[] = ['no-preference', 'prefer-hardware', 'prefer-software'];
 
   for (const codec of codecs) {
@@ -243,10 +250,14 @@ export async function encodeMp4ClipToH264(opts: Mp4EncodeOpts): Promise<Uint8Arr
 
 /** One planned B-roll insert, mapped to output frame indices. */
 export interface BrollSegment {
-  file: File;          // downloaded stock clip (mp4)
+  file: File;          // the B-roll video (mp4) or photo
   startFrame: number;  // inclusive output frame index
   endFrame: number;    // exclusive
   clipDurationSec: number;
+  kind?: 'video' | 'image';
+  transition?: BrollTransition;
+  /** Box on the frame; full screen when absent. */
+  placement?: BrollPlacement | null;
 }
 
 export interface BrollEncodeOpts extends ClipEncodeSpec {
@@ -257,59 +268,133 @@ export interface BrollEncodeOpts extends ClipEncodeSpec {
   onProgress: (framesDone: number) => void;
 }
 
-const KEN_BURNS_MAX = 1.10; // slow zoom 1.0 → 1.10 across each B-roll span
+/** Budget for pre-decoded boxed B-roll frames (they're held as bitmaps). */
+const BOX_FRAME_BUDGET_BYTES = 160 * 1024 * 1024;
 
 /**
- * Encode a clip with B-roll inserts (cross-dissolve + Ken Burns). The output
- * timeline is split into alternating SOURCE and B-ROLL segments; each is
- * decoded from its own file (mp4Decoder) and encoded in order into one H.264
- * stream. Source segments keep the clip's PIP/face-centering and overlays;
- * B-roll segments draw the stock footage full-frame with a slow zoom, captions
- * + title still on top. Memory stays bounded — only one segment decodes at a
- * time. A B-roll segment that fails to decode falls back to the source footage
- * for that span.
+ * Encode a clip with B-roll, matching the preview (shared brollFx):
  *
- * Transitions: at each source↔broll boundary we cross-dissolve over
- * ~200ms by holding the previous segment's last rendered bitmap and
- * compositing it over the new segment's first frames with linear-decay alpha.
- * One ImageBitmap of memory overhead — visually reads as a soft cross-fade.
+ *  - Full-screen items: the output is split into SOURCE and B-ROLL segments,
+ *    each decoded from its own file, one at a time (bounded memory). At each
+ *    boundary the incoming segment animates in over a held copy of the
+ *    outgoing segment's last video frame (fade, slide, zoom, wipe, pop);
+ *    leaving, the B-roll's held last frame animates out over the speaker.
+ *  - Boxed items: decoded up front at box size (frame rate lowered if needed
+ *    to stay under a memory budget) and drawn over the speaker footage,
+ *    under the logo, title and captions.
+ *  - Photos: one bitmap with a slow Ken Burns zoom.
+ *
+ * A B-roll that fails to decode falls back to the speaker footage.
  */
 export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint8Array> {
   if (typeof VideoEncoder === 'undefined' || typeof OffscreenCanvas === 'undefined') {
     throw new Error('WebCodecs/OffscreenCanvas unavailable in this context');
   }
   const { sourceFile, logoImg, brolls, fps, totalFrames, signal, onProgress } = opts;
+  const W = opts.outputWidth, H = opts.outputHeight;
   const { decodeClipFrames } = await import('./mp4Decoder');
   const { renderFrame } = await import('./canvasRenderer');
+  const fxLib = await import('@viral-clipper/shared/rendering/brollFx');
+  const T = fxLib.BROLL_TRANSITION_SEC;
 
   const encodedChunks: EncodedVideoChunk[] = [];
   let encoderError: Error | null = null;
-  const canvas = new OffscreenCanvas(opts.outputWidth, opts.outputHeight);
+  const canvas = new OffscreenCanvas(W, H);
   const ctx = canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | null;
   if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
   const encoder = new VideoEncoder({
     output: (chunk) => encodedChunks.push(chunk),
     error: (e) => { encoderError = e as Error; },
   });
-  const configured = await configureVideoEncoder(encoder, opts.outputWidth, opts.outputHeight, fps);
+  const configured = await configureVideoEncoder(encoder, W, H, fps);
   if (!configured) {
     try { encoder.close(); } catch { /* ignore */ }
     throw new Error('VideoEncoder: no supported H.264 configuration for this output');
   }
 
-  // Build the alternating source/broll timeline over [0, totalFrames).
+  const clampSeg = (s: BrollSegment) => ({
+    ...s,
+    startFrame: Math.max(0, Math.min(s.startFrame, totalFrames)),
+    endFrame: Math.max(0, Math.min(s.endFrame, totalFrames)),
+  });
+  const all = brolls.map(clampSeg).filter((s) => s.endFrame > s.startFrame).sort((x, y) => x.startFrame - y.startFrame);
+  const fullItems = all.filter((s) => !s.placement);
+  const boxItems = all.filter((s) => !!s.placement);
+
+  // A held split tail must never leak into an unverified or B-roll frame.
+  const splitOn = opts.styleConfig.export?.auto_split_faces === true || opts.styleConfig.export?.auto_split_screen_share === true;
+  const T_FRAMES = Math.max(1, Math.round(fps * T));
+
+  // ── Photos: decode once.
+  const images = new Map<BrollSegment, ImageBitmap>();
+  for (const s of all) {
+    if (s.kind !== 'image') continue;
+    try { images.set(s, await createImageBitmap(s.file)); } catch (err) { console.warn('B-roll photo unreadable; skipped:', err); }
+  }
+
+  // ── Boxed videos: pre-decode at box size.
+  type BoxFrames = { frames: ImageBitmap[]; fpsB: number };
+  const boxFrames = new Map<BrollSegment, BoxFrames>();
+  {
+    let used = 0;
+    for (const s of boxItems) {
+      if (s.kind === 'image') continue;
+      const r = fxLib.placementRect(s.placement, W, H);
+      const spanSec = (s.endFrame - s.startFrame) / fps;
+      const left = Math.max(BOX_FRAME_BUDGET_BYTES - used, 16 * 1024 * 1024);
+      // Keep full frame rate if possible: store smaller frames first (down
+      // to half size, scaled back up when drawn), only then drop frames.
+      const res = Math.max(0.5, Math.min(1, Math.sqrt(left / (r.w * r.h * 4 * fps * Math.max(spanSec, 0.1)))));
+      const bw = Math.max(16, Math.round(r.w * res)), bh = Math.max(16, Math.round(r.h * res));
+      const fpsB = Math.max(4, Math.min(fps, Math.floor(left / (bw * bh * 4 * Math.max(spanSec, 0.1)))));
+      const count = Math.max(1, Math.ceil(spanSec * fpsB));
+      const dur = Math.max(s.clipDurationSec, 0.2);
+      const tmp = new OffscreenCanvas(bw, bh);
+      const tctx = tmp.getContext('2d')!;
+      const frames: ImageBitmap[] = [];
+      try {
+        await decodeClipFrames({
+          file: s.file, startSec: 0, durationSec: Math.min(spanSec + 1 / fpsB, dur), fps: fpsB, signal,
+          frameTimes: { at: (j: number) => Math.min(j / fpsB, Math.max(dur - 1 / fpsB, 0)), total: count },
+          onFrame: (frame) => {
+            const fw = frame.displayWidth, fh = frame.displayHeight;
+            const k = Math.max(bw / fw, bh / fh);
+            tctx.drawImage(frame, (bw - fw * k) / 2, (bh - fh * k) / 2, fw * k, fh * k);
+            frames.push(tmp.transferToImageBitmap());
+          },
+        });
+        if (frames.length) { boxFrames.set(s, { frames, fpsB }); used += frames.length * bw * bh * 4; }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') throw err;
+        frames.forEach((f) => f.close());
+        console.warn('Boxed B-roll failed to decode; skipped:', err);
+      }
+    }
+  }
+
+  /** Boxed B-roll (and photos in boxes) over the speaker at output frame gi. */
+  const drawBoxes = (c: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, gi: number) => {
+    for (const s of boxItems) {
+      if (gi < s.startFrame || gi >= s.endFrame) continue;
+      const t = (gi - s.startFrame) / fps;
+      const span = (s.endFrame - s.startFrame) / fps;
+      const fx = fxLib.brollFxAt(s.transition, t, span - t);
+      const rect = fxLib.placementRect(s.placement, W, H);
+      const kb = 1 + 0.06 * Math.min(1, t / Math.max(span, 0.01));
+      const img = images.get(s);
+      if (img) { fxLib.drawBroll(c, img, rect, fx, W, kb); continue; }
+      const bf = boxFrames.get(s);
+      if (!bf) continue;
+      const f = bf.frames[Math.min(bf.frames.length - 1, Math.floor(t * bf.fpsB))];
+      fxLib.drawBroll(c, f, rect, fx, W, kb);
+    }
+  };
+
+  // ── Full-screen timeline.
   type Seg = { kind: 'source' | 'broll'; a: number; b: number; broll?: BrollSegment };
   const segs: Seg[] = [];
   let cursor = 0;
-  const sorted = brolls
-    .map((s) => ({
-      ...s,
-      startFrame: Math.max(0, Math.min(s.startFrame, totalFrames)),
-      endFrame: Math.max(0, Math.min(s.endFrame, totalFrames)),
-    }))
-    .filter((s) => s.endFrame > s.startFrame)
-    .sort((x, y) => x.startFrame - y.startFrame);
-  for (const s of sorted) {
+  for (const s of fullItems) {
     if (s.startFrame < cursor) continue; // skip overlaps defensively
     if (s.startFrame > cursor) segs.push({ kind: 'source', a: cursor, b: s.startFrame });
     segs.push({ kind: 'broll', a: s.startFrame, b: s.endFrame, broll: s });
@@ -317,35 +402,39 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   }
   if (cursor < totalFrames) segs.push({ kind: 'source', a: cursor, b: totalFrames });
 
+  // Held copy of the last VIDEO layer of the previous segment (no captions).
+  const held = new OffscreenCanvas(W, H);
+  const heldCtx = held.getContext('2d')!;
+  const incoming = new OffscreenCanvas(W, H);
+  const inCtx = incoming.getContext('2d')!;
+  const full = { x: 0, y: 0, w: W, h: H, radius: 0 };
   let framesDone = 0;
 
-  // Cross-dissolve state: holds the last rendered bitmap of the previous
-  // segment, overlaid on the next segment's first DISSOLVE_FRAMES frames with
-  // alpha decaying linearly from 1 → 0.
-  // A held split tail must never leak into an unverified or B-roll frame.
-  const DISSOLVE_FRAMES = (opts.styleConfig.export?.auto_split_faces === true
-    || opts.styleConfig.export?.auto_split_screen_share === true)
-    ? 0 : Math.max(2, Math.min(6, Math.round(fps * 0.2)));
-  let tailBitmap: ImageBitmap | null = null;
-
   /**
-   * After renderFrame has drawn the new segment's content into the canvas,
-   * blend the held tailBitmap on top (for fade-in), transfer to a bitmap,
-   * encode, and optionally keep the bitmap as the new tail.
+   * Builds the afterVideo hook for one frame: boxes, the transition across a
+   * segment boundary, and keeping a copy of the video layer on the last frame.
    */
-  const finalizeFrame = (
-    gi: number,
-    fromStart: number,
-    isLastInSeg: boolean,
-    wantNewTail: boolean,
-  ) => {
-    if (tailBitmap && fromStart < DISSOLVE_FRAMES) {
-      const alpha = 1 - (fromStart + 1) / (DISSOLVE_FRAMES + 1);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(tailBitmap, 0, 0, opts.outputWidth, opts.outputHeight);
-      ctx.restore();
-    }
+  const videoHook = (seg: Seg, prev: Seg | undefined, j: number, gi: number, keepTail: boolean) =>
+    (c: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
+      const t = j / fps;
+      if (!splitOn && prev && prev.kind !== seg.kind && j < T_FRAMES) {
+        if (seg.kind === 'broll' && seg.broll!.transition !== 'cut') {
+          // B-roll coming in over the held speaker frame.
+          inCtx.clearRect(0, 0, W, H);
+          inCtx.drawImage(canvas, 0, 0);
+          c.clearRect(0, 0, W, H);
+          c.drawImage(held, 0, 0);
+          fxLib.drawBroll(c, incoming, full, fxLib.brollFxAt(seg.broll!.transition, t, 999), W);
+        } else if (seg.kind === 'source' && prev.broll!.transition !== 'cut') {
+          // B-roll (held last frame) going out over the speaker.
+          fxLib.drawBroll(c, held, full, fxLib.brollFxAt(prev.broll!.transition, 999, T - t), W);
+        }
+      }
+      if (seg.kind === 'source') drawBoxes(c, gi);
+      if (keepTail) { heldCtx.clearRect(0, 0, W, H); heldCtx.drawImage(canvas, 0, 0); }
+    };
+
+  const encodeCanvas = (gi: number) => {
     const bitmap = canvas.transferToImageBitmap();
     const vf = new VideoFrame(bitmap, {
       timestamp: Math.round((gi / fps) * 1_000_000),
@@ -353,15 +442,13 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
     });
     encoder.encode(vf, { keyFrame: gi % Math.round(fps * 2) === 0 });
     vf.close();
-    if (DISSOLVE_FRAMES > 0 && isLastInSeg && wantNewTail) {
-      if (tailBitmap) tailBitmap.close();
-      tailBitmap = bitmap; // keep alive for the next segment's fade-in
-    } else {
-      bitmap.close();
-    }
+    bitmap.close();
+    framesDone++;
+    onProgress(framesDone);
   };
 
-  const emitSourceRange = async (a: number, b: number, wantTailAtEnd: boolean) => {
+  const emitSourceRange = async (seg: Seg, prev: Seg | undefined, wantTail: boolean) => {
+    const { a, b } = seg;
     const count = b - a;
     if (count <= 0) return;
     const startSec = opts.frameSrcTimes[a];
@@ -385,25 +472,42 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
           logoImg, logoConfig: opts.logoConfig ?? null,
           pipConfig: opts.pipConfig ?? null, layoutType: opts.layoutType,
           pipStartSec: opts.pipStartSec, pipEndSec: opts.pipEndSec,
-          width: opts.outputWidth, height: opts.outputHeight,
+          width: W, height: H,
           faceCenter: opts.faceCenters?.[gi] ?? null,
           autoSplitFrame: opts.autoSplitFrames?.[gi] ?? null,
           regionCrops: opts.regionCrops ?? undefined,
           layoutRange: opts.layoutRange ?? undefined,
+          afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
         });
-        finalizeFrame(gi, j, j === count - 1, wantTailAtEnd);
-        framesDone++;
-        onProgress(framesDone);
+        encodeCanvas(gi);
       },
     });
+  };
+
+  const renderBrollFrame = (seg: Seg, prev: Seg | undefined, src: VideoFrame | ImageBitmap, j: number, wantTail: boolean) => {
+    const count = seg.b - seg.a;
+    const gi = seg.a + j;
+    const z = 1 + (1.1 - 1) * (count > 1 ? j / (count - 1) : 0);
+    renderFrame({
+      video: src, canvas,
+      currentTimeSec: opts.frameSrcTimes[gi],
+      clipStartSec: opts.clip.start_time,
+      clip: opts.clip, styleConfig: opts.styleConfig,
+      logoImg, logoConfig: opts.logoConfig ?? null,
+      pipConfig: null, layoutType: 'standard',
+      width: W, height: H,
+      faceCenter: null, bgZoom: z,
+      autoSplitFrame: null, // B-roll is not the verified source frame.
+      afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
+    });
+    encodeCanvas(gi);
   };
 
   try {
     for (let si = 0; si < segs.length; si++) {
       const seg = segs[si];
+      const prev = segs[si - 1];
       const next = segs[si + 1];
-      // Save a tail bitmap only when the next segment is of a different kind —
-      // i.e. there's a real source/broll boundary worth dissolving across.
       const wantTail = !!next && next.kind !== seg.kind;
 
       signal.throwIfAborted();
@@ -411,13 +515,24 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       if (seg.b - seg.a <= 0) continue;
 
       if (seg.kind === 'source') {
-        await emitSourceRange(seg.a, seg.b, wantTail);
+        await emitSourceRange(seg, prev, wantTail);
         continue;
       }
 
       const broll = seg.broll!;
       const count = seg.b - seg.a;
+      const img = images.get(broll);
+      if (broll.kind === 'image') {
+        if (!img) { await emitSourceRange(seg, prev, wantTail); continue; }
+        for (let j = 0; j < count; j++) {
+          signal.throwIfAborted();
+          while (encoder.encodeQueueSize > 24) await new Promise((r) => setTimeout(r, 2));
+          renderBrollFrame(seg, prev, img, j, wantTail);
+        }
+        continue;
+      }
       const dur = Math.max(broll.clipDurationSec, 0.2);
+      const before = framesDone;
       try {
         await decodeClipFrames({
           file: broll.file,
@@ -430,34 +545,21 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
           paused: () => encoder.encodeQueueSize > 24,
           onFrame: (frame, j) => {
             if (encoderError) throw encoderError;
-            const gi = seg.a + j;
-            const z = 1 + (KEN_BURNS_MAX - 1) * (count > 1 ? j / (count - 1) : 0);
-            renderFrame({
-              video: frame, canvas,
-              currentTimeSec: opts.frameSrcTimes[gi],
-              clipStartSec: opts.clip.start_time,
-              clip: opts.clip, styleConfig: opts.styleConfig,
-              logoImg, logoConfig: opts.logoConfig ?? null,
-              pipConfig: null, layoutType: 'standard',
-              width: opts.outputWidth, height: opts.outputHeight,
-              faceCenter: null, bgZoom: z,
-              autoSplitFrame: null, // Stock footage is not the verified source frame.
-            });
-            finalizeFrame(gi, j, j === count - 1, wantTail);
-            framesDone++;
-            onProgress(framesDone);
+            renderBrollFrame(seg, prev, frame, j, wantTail);
           },
         });
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') throw err;
         if (encoderError) throw encoderError;
-        // Stock clip wouldn't decode — keep the speaker on screen for this span.
+        if (framesDone !== before) throw err; // partly written: can't safely redo
+        // B-roll wouldn't decode — keep the speaker on screen for this span.
         console.warn('B-roll segment failed to decode; using source footage instead:', err);
-        await emitSourceRange(seg.a, seg.b, wantTail);
+        await emitSourceRange({ kind: 'source', a: seg.a, b: seg.b }, prev, wantTail);
       }
     }
   } finally {
-    if (tailBitmap) { try { tailBitmap.close(); } catch { /* already closed */ } tailBitmap = null; }
+    images.forEach((b) => b.close());
+    boxFrames.forEach((bf) => bf.frames.forEach((f) => f.close()));
   }
 
   if (encoderError) throw encoderError;

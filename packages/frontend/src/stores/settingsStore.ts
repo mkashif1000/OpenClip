@@ -14,6 +14,8 @@ const STORAGE = {
   assemblyai: 'openclip_assemblyai_key',
   pexels: 'openclip_pexels_key',
   pixabay: 'openclip_pixabay_key',
+  openrouter: 'openclip_openrouter_key',
+  openrouterModel: 'openclip_openrouter_model',
 } as const;
 
 function readKey(name: keyof typeof STORAGE): string {
@@ -37,12 +39,20 @@ interface SettingsState {
   assemblyaiKey: string;
   pexelsKey: string;
   pixabayKey: string;
+  /** Optional OpenRouter key: lets the app call a free AI model directly instead of copy and paste. */
+  openrouterKey: string;
+  /** OpenRouter model id; '' = best free model (ranked), 'openrouter/free' = let OpenRouter pick. */
+  openrouterModel: string;
   settingsOpen: boolean;
+  /** Section to show when the dialog opens. */
+  settingsSection: 'transcription' | 'footage' | 'privacy' | 'models' | 'storage' | 'ai';
   setAssemblyaiKey: (key: string) => void;
   clearAssemblyaiKey: () => void;
   setPexelsKey: (key: string) => void;
   setPixabayKey: (key: string) => void;
-  openSettings: () => void;
+  setOpenrouterKey: (key: string) => void;
+  setOpenrouterModel: (model: string) => void;
+  openSettings: (section?: SettingsState['settingsSection'] | unknown) => void;
   closeSettings: () => void;
 }
 
@@ -50,11 +60,17 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   assemblyaiKey: readKey('assemblyai'),
   pexelsKey: readKey('pexels'),
   pixabayKey: readKey('pixabay'),
+  openrouterKey: readKey('openrouter'),
+  openrouterModel: readKey('openrouterModel'),
   settingsOpen: false,
+  settingsSection: 'transcription',
   setAssemblyaiKey: (key) => set({ assemblyaiKey: writeKey('assemblyai', key) }),
   clearAssemblyaiKey: () => set({ assemblyaiKey: writeKey('assemblyai', '') }),
   setPexelsKey: (key) => set({ pexelsKey: writeKey('pexels', key) }),
   setPixabayKey: (key) => set({ pixabayKey: writeKey('pixabay', key) }),
-  openSettings: () => set({ settingsOpen: true }),
+  setOpenrouterKey: (key) => set({ openrouterKey: writeKey('openrouter', key) }),
+  setOpenrouterModel: (model) => set({ openrouterModel: writeKey('openrouterModel', model) }),
+  // Click handlers pass the event; only accept a real section name.
+  openSettings: (section) => set({ settingsOpen: true, settingsSection: typeof section === 'string' ? (section as SettingsState['settingsSection']) : 'transcription' }),
   closeSettings: () => set({ settingsOpen: false }),
 }));

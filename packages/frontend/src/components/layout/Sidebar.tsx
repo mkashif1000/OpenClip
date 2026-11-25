@@ -4,14 +4,13 @@ import { useClipStore } from '@/stores/clipStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/cn';
-import { opfsGetStorageUsage } from '@/services/opfs';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { downloadProjectBackup, readProjectBackup } from '@/services/projectBackup';
 import { getPerformanceProfile } from '@/services/performanceProfile';
 
 export function Sidebar() {
   const { projects, currentProjectId, loadProjects, createProject, selectProject, deleteProject, renameProject } = useProjectStore();
   const { sidebarCollapsed, toggleSidebar } = useUIStore();
-  const [storageInfo, setStorageInfo] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState('');
   const currentProject = useProjectStore((s) => s.currentProject);
@@ -26,12 +25,8 @@ export function Sidebar() {
     setRenamingId(null);
   };
 
-  const handleShowStorage = async () => {
-    const { used, quota } = await opfsGetStorageUsage();
-    const usedMB = (used / (1024 * 1024)).toFixed(0);
-    const quotaMB = (quota / (1024 * 1024 * 1024)).toFixed(1);
-    setStorageInfo(`${usedMB} MB used / ${quotaMB} GB quota`);
-  };
+  // Storage details (by project, with clean-up) live in Settings → Storage.
+  const handleShowStorage = () => useSettingsStore.getState().openSettings('storage');
 
   useEffect(() => {
     loadProjects();
@@ -211,11 +206,8 @@ export function Sidebar() {
           title="Show local browser storage usage"
         >
           <HardDrive className="w-3 h-3" />
-          Storage Usage
+          Storage
         </button>
-        {storageInfo && (
-          <p className="text-xs text-text-dim text-center">{storageInfo}</p>
-        )}
       </div>
     </aside>
     </>

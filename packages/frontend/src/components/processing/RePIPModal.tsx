@@ -94,7 +94,6 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
     onClose();
   };
 
-  const isVertical = globalStyles.export.format !== 'horizontal';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
@@ -253,7 +252,7 @@ export function RePIPModal({ clip, onClose, onApply }: RePIPModalProps) {
               )}
             </div>
             <p className="text-xs text-text-dim mt-2 text-center">
-              {isVertical ? '9:16 vertical preview' : '16:9 horizontal preview'}
+              {({ square: '1:1 square preview', portrait_4_5: '4:5 feed preview', horizontal: '16:9 horizontal preview' } as Record<string, string>)[globalStyles.export.format] ?? '9:16 vertical preview'}
             </p>
           </div>
         </div>

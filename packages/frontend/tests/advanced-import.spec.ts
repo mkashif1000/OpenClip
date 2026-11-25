@@ -6,7 +6,7 @@ const fixture = resolve('packages/frontend/tests/fixtures/grid.mp4');
 
 async function openFixture(page: Page) {
   await page.goto('/tests/import-template.html');
-  await expect(page.getByLabel('Preview template', { exact: true }).locator('option[value="saved:saved-box"]')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: /clips? ready$/ })).toBeVisible();
 }
 
 async function dropFiles(page: Page, files: Array<{ name: string; type: string; bytes: number[] }>) {
@@ -47,7 +47,8 @@ for (const width of [320, 390, 768, 1440]) {
     await page.screenshot({ path: info.outputPath(`import-empty-${width}.png`) });
 
     await openFixture(page);
-    await expect(page.getByRole('region', { name: 'Import live preview' })).toBeVisible();
+    // Finished steps collapse to one line; the clip list carries the page.
+    await expect(page.locator('.import-step-compact')).toHaveCount(3);
     await expectContentFits(page);
     await expect(page.getByRole('button', { name: 'Replace Video', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`import-loaded-${width}.png`), fullPage: true });
@@ -66,13 +67,13 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await expect(page.getByRole('alert')).toContainText('one video at a time');
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(0);
   await dropFiles(page, [{ name: 'recording.mp4', type: 'video/mp4', bytes: Array.from(readFileSync(fixture)) }]);
-  await expect(page.getByRole('heading', { name: 'Your video is ready' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Video', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('.advanced-step-card[data-state="active"]')).toContainText('Get subtitles');
   await page.getByRole('button', { name: /AssemblyAI Cloud processing/ }).click();
   await expect(page.getByText('Audio is sent to AssemblyAI for transcription.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Generate AI', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Make transcript', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: /AI On-device Whisper/ }).click();
   await page.getByLabel('Transcript language', { exact: true }).selectOption('en');
   await expect(page.getByLabel('Transcript language', { exact: true })).toHaveValue('en');
@@ -80,11 +81,11 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await page.getByRole('button', { name: 'Upload SRT', exact: true }).click();
   await (await srtChooser).setFiles({ name: 'new-transcript.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:04,000\nA moment worth sharing.\n') });
   await expect(page.getByLabel('AI clip reply', { exact: true })).toBeVisible();
-  await page.locator('.advanced-json-import > summary').click();
+  await page.getByText('Or upload a JSON file instead').click();
   const jsonChooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose JSON File', exact: true }).click();
   await (await jsonChooser).setFiles({ name: 'clips.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ title: 'First moment', start: '00:00:00', end: '00:00:04' }])) });
-  await expect(page.getByRole('heading', { name: 'Your clips are ready' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /clips? ready$/ })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(3);
 });
 
@@ -99,7 +100,7 @@ test('replacement shows progress, locks repeated drops, and saves only once', as
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(1);
   await page.evaluate(() => (window as any).importTest.releaseImport());
   await expect(page.getByRole('button', { name: 'Replace Video', exact: true })).toBeEnabled();
-  await expect(page.locator('.import-source-file')).toContainText('replacement.mp4');
+  await expect(page.locator('.import-source-card .import-compact-summary')).toContainText('replacement.mp4');
   await expect(page.getByRole('progressbar', { name: 'video import progress' })).toHaveCount(0);
 });
 
@@ -111,7 +112,7 @@ test('quota feedback retains the original source and allows retry', async ({ pag
   await (await chooser).setFiles(fixture);
   await expect(page.getByRole('alert')).toContainText('Browser storage is full.');
   await expect(page.getByRole('alert')).toContainText('1.00 GB');
-  await expect(page.locator('.import-source-file')).toContainText('grid.mp4');
+  await expect(page.locator('.import-source-card .import-compact-summary')).toContainText('grid.mp4');
   await expect(page.getByRole('button', { name: 'Replace Video', exact: true })).toBeEnabled();
   await page.evaluate(() => (window as any).importTest.watchImports());
   const retry = page.waitForEvent('filechooser');

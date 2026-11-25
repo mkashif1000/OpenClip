@@ -19,6 +19,14 @@ export interface SubtitleEntry {
 }
 
 /** A B-roll insert added by the user in the Edit tab. */
+export interface ClipSignals {
+  energy: number;
+  peaks: number;
+  reactions: number | null;
+  faces: number | null;
+  score: number;
+}
+
 export interface ClipBroll {
   id: string;
   /** Absolute source seconds where the B-roll begins. */
@@ -29,6 +37,12 @@ export interface ClipBroll {
   fileId: string;
   /** Display label (filename, query, etc.). */
   label?: string;
+  /** A still photo instead of a video (gets a slow zoom). */
+  kind?: 'video' | 'image';
+  /** How it comes in and goes out (default fade). */
+  transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  /** Box on the frame (fractions, top-left origin); full screen when absent. */
+  placement?: { x: number; y: number; w: number; h: number } | null;
 }
 
 /** A B-roll suggestion from the AI clip finder: what to show, and when. */
@@ -83,6 +97,14 @@ export interface ClipEdits {
    * Auto-generated when a template is applied; editable in the Edit tab.
    */
   titleColors?: number[];
+  /** Free text on screen for a time range (source seconds). */
+  textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
+  /** The clip's range before a different take was picked (so you can go back). */
+  takeBase?: { start: number; end: number };
+  /** Generated voice-overs placed at a source time (audio saved in browser storage). */
+  voiceovers?: Array<{ id: string; text: string; voiceId: string; at: number; fileId: string; duration: number }>;
+  /** Speaker changes, by source time: from `t` on, `speaker` (0 or 1) is talking. */
+  speakerTurns?: Array<{ t: number; speaker: number }>;
 }
 
 export interface ClipData {
@@ -108,10 +130,29 @@ export interface ClipData {
   brollCues?: BrollCue[];
   /** One-line reason the AI picked this clip. */
   reason?: string;
+  /** Important words the AI picked; colored in the captions when enabled. */
+  keywords?: string[];
+  /** Emoji to pop above the captions when a word is spoken. */
+  emojis?: Array<{ word: string; emoji: string }>;
+  /** Viral-score breakdown from the AI (0–100 each). */
+  scores?: { hook?: number; flow?: number; value?: number; trend?: number };
+  /** Render-time only: real word times per entry (from the word-level transcript). */
+  word_times?: Array<Array<[number, number]> | null>;
+  /** Caption translations, one per language, each aligned 1:1 with `entries`. */
+  translations?: Record<string, string[]>;
+  /** AI-written post description and hashtags (with "#"). */
+  description?: string;
+  hashtags?: string[];
+  /** Scores from the video itself (Rank by the video), 0–100; null = signal not available. */
+  signals?: ClipSignals;
+  /** Length the AI first suggested (to learn whether you trim longer or shorter). */
+  ai_duration?: number;
+  /** A short on-screen text hook suggested by the AI for the first seconds. */
+  hook_text?: string;
 }
 
 /** Caption look presets — implemented identically in the Remotion preview and the canvas export renderer. */
-export type CaptionPreset = 'karaoke' | 'pop' | 'box' | 'minimal' | 'plain' | 'word';
+export type CaptionPreset = 'karaoke' | 'pop' | 'box' | 'minimal' | 'plain' | 'word' | 'look';
 
 export interface SubtitleStyle extends DuoCaptionConfig {
   enabled?: boolean;
@@ -143,6 +184,27 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   /** Max caption width as a % of frame width (controls wrapping). */
   max_width?: number;
   preset?: CaptionPreset;
+  /** Color for highlighted keywords (turned on in Export). */
+  keyword_color?: string;
+  /** Base caption color for the second speaker (when speakers are marked in Edit). */
+  speaker2_color?: string;
+  // Animated "look" captions (preset 'look'): see shared rendering/captionLook.ts.
+  words_per_page?: number;
+  reveal?: 'page' | 'word';
+  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur';
+  active_style?: 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
+  active_scale?: number;
+  glow_color?: string;
+  glow_blur?: number;
+  gradient_to?: string;
+  outline2_color?: string;
+  outline2_width?: number;
+  upcoming_opacity?: number;
+  word_bg?: boolean;
+  spoken_color?: string;
+  tilt?: number;
+  /** Library id of the look this style came from (for the picker). */
+  look_id?: string;
 }
 
 export interface TitleStyle {
@@ -204,7 +266,7 @@ export interface ExportSettings {
   broll_sfx?: boolean;
   /** Keep the speaker centered via on-device face tracking. */
   face_tracking?: boolean;
-  face_tracking_mode?: 'smart' | 'largest';
+  face_tracking_mode?: 'smart' | 'largest' | 'active';
   /** Split sustained, clear two-person shots after frame-by-frame verification. */
   auto_split_faces?: boolean;
   /** Split verified screen shares into content above and an enlarged corner-webcam speaker below. */
@@ -227,6 +289,36 @@ export interface ExportSettings {
   box_width?: number;
   box_height?: number;
   box_y?: number;
+  /** Punch-in zooms on caption changes and keywords (standard layout only). */
+  auto_zoom?: boolean;
+  /** Color important words in the captions (AI keywords, or picked automatically). */
+  keyword_highlight?: boolean;
+  /** Pop an emoji above the captions when a matching word is spoken. */
+  auto_emoji?: boolean;
+  /** Mask swear words in captions, title and caption files. */
+  censor_captions?: boolean;
+  /** Also bleep swear words in the audio. */
+  censor_bleep?: boolean;
+  /** Hook card over the first 1.6 s (the clip title, big). */
+  intro_card?: boolean;
+  /** End card over the last 2 s. */
+  outro_card?: boolean;
+  outro_text?: string;
+  outro_handle?: string;
+  /** Fade in/out and a short dip to black around B-roll. */
+  fade_transitions?: boolean;
+  /** Synthesised pops on emoji and whooshes on zoom punches. */
+  sound_effects?: boolean;
+  /** Follow any main subject (people, pets, objects), not only faces. */
+  subject_tracking?: boolean;
+  /** Export at 4K (2160p) instead of 1080p. */
+  export_4k?: boolean;
+  /** The template last applied in the studio (only to mark it as selected). */
+  applied_template?: string;
+  /** Dub: speak the translated captions with this voice over a quiet original. */
+  dub_voice?: string;
+  /** Language code of a stored caption translation, or 'original'. */
+  caption_language?: string;
 }
 
 export interface StyleConfig {
@@ -268,6 +360,8 @@ export interface Project {
   logo_config?: LogoConfig;
   /** OPFS id of the word-level timestamp JSON produced by Whisper (enables silence/filler removal). */
   whisper_words?: string | null;
+  /** What's on screen at sampled times (optional visual understanding). */
+  visual_notes?: Array<{ t: number; text: string }>;
 }
 
 export interface PIPBox {
@@ -340,8 +434,22 @@ export const FORMAT_PRESETS: Record<string, { label: string; width: number; heig
   vertical_9_16: { label: 'YouTube Shorts', width: 720, height: 1280, vertical: true },
   tiktok: { label: 'TikTok', width: 720, height: 1280, vertical: true },
   instagram_reels: { label: 'Instagram Reels', width: 1080, height: 1920, vertical: true },
+  portrait_4_5: { label: 'Feed post 4:5', width: 1080, height: 1350, vertical: true },
+  square: { label: 'Square 1:1', width: 1080, height: 1080, vertical: false },
   horizontal: { label: 'Horizontal', width: 1280, height: 720, vertical: false },
 };
+
+/** Output width ÷ height for an export format (9:16 unless the preset says otherwise). */
+export function formatAspect(format: string | undefined | null): number {
+  const p = FORMAT_PRESETS[format || 'match_source'];
+  if (!p || format === 'match_source' || !format) return 9 / 16;
+  return p.width / p.height;
+}
+
+/** True for 9:16-style tall outputs (taller than 4:5 counts too). */
+export function isPortraitFormat(format: string | undefined | null): boolean {
+  return formatAspect(format) < 1;
+}
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   font_name: 'Arial',
@@ -363,6 +471,7 @@ export const CAPTION_PRESETS: Record<CaptionPreset, { label: string; description
   pop: { label: 'Word Pop', description: 'Active word pops bigger' },
   box: { label: 'Highlight Box', description: 'Active word on a color pill' },
   minimal: { label: 'Minimal Bar', description: 'Clean text on a dark bar' },
+  look: { label: 'Animated look', description: 'A style from the caption library' },
 };
 
 export const DEFAULT_TITLE_STYLE: TitleStyle = {

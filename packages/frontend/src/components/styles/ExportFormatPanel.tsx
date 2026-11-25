@@ -1,17 +1,16 @@
-import { Monitor, Smartphone } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
-import { FORMAT_PRESETS } from '@/types';
+import { FORMAT_PRESETS, formatAspect } from '@/types';
 import { cn } from '@/lib/cn';
 
-export function ExportFormatPanel() {
+export function ExportFormatPanel({ hideFormats }: { hideFormats?: boolean } = {}) {
   const { styles, setExportSettings } = useStyleStore();
   const current = styles.export;
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-semibold text-text">Export Format</h3>
+      {!hideFormats && <h3 className="text-sm font-semibold text-text">Export Format</h3>}
 
-      <div className="grid grid-cols-2 gap-3">
+      {!hideFormats && <div className="grid grid-cols-2 gap-3">
         {Object.entries(FORMAT_PRESETS).map(([key, preset]) => (
           <button
             key={key}
@@ -23,11 +22,7 @@ export function ExportFormatPanel() {
                 : 'border-border bg-surface hover:border-accent/30'
             )}
           >
-            {preset.vertical ? (
-              <Smartphone className={cn('w-5 h-5 shrink-0', current.format === key ? 'text-accent' : 'text-text-dim')} />
-            ) : (
-              <Monitor className={cn('w-5 h-5 shrink-0', current.format === key ? 'text-accent' : 'text-text-dim')} />
-            )}
+            <AspectGlyph aspect={formatAspect(key)} active={current.format === key} />
             <div>
               <p className={cn('text-sm font-medium', current.format === key ? 'text-accent' : 'text-text')}>
                 {preset.label}
@@ -38,11 +33,11 @@ export function ExportFormatPanel() {
             </div>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="block text-xs text-text-muted mb-1">Quality (CRF): {current.crf}</label>
+          <label className="block text-xs text-text-muted mb-1">Quality: {current.crf <= 20 ? 'High' : current.crf <= 26 ? 'Balanced' : 'Small file'} ({current.crf})</label>
           <input
             type="range"
             min={15}
@@ -57,7 +52,7 @@ export function ExportFormatPanel() {
           </div>
         </div>
         <div>
-          <label className="block text-xs text-text-muted mb-1">Preset</label>
+          <label className="block text-xs text-text-muted mb-1">Encoding speed</label>
           <select
             value={current.preset}
             onChange={(e) => setExportSettings({ preset: e.target.value })}
@@ -71,38 +66,14 @@ export function ExportFormatPanel() {
         </div>
       </div>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-input p-3">
-        <input
-          type="checkbox"
-          checked={!!current.normalize_audio}
-          onChange={(e) => setExportSettings({ normalize_audio: e.target.checked })}
-          className="mt-0.5 h-4 w-4 accent-white"
-        />
-        <span>
-          <span className="block text-xs font-medium text-text">Normalize audio for social platforms</span>
-          <span className="mt-1 block text-xs leading-4 text-text-muted">Balances speech, music, and source volume around a consistent loudness target.</span>
-        </span>
-      </label>
 
       <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-input p-3">
         <span><span className="block text-xs font-medium text-text">Face tracking strategy</span><span className="mt-1 block text-xs text-text-muted">Smart mode follows the same speaker before switching to a clearly closer face.</span></span>
-        <select value={current.face_tracking_mode ?? 'smart'} onChange={(e) => setExportSettings({ face_tracking_mode: e.target.value as 'smart' | 'largest' })} className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-text">
-          <option value="smart">Smart speaker</option><option value="largest">Largest face</option>
+        <select value={current.face_tracking_mode ?? 'smart'} onChange={(e) => setExportSettings({ face_tracking_mode: e.target.value as 'smart' | 'largest' | 'active' })} className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-text">
+          <option value="active">Whoever is talking</option><option value="smart">Smart speaker</option><option value="largest">Largest face</option>
         </select>
       </label>
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-input p-3">
-        <input
-          type="checkbox"
-          checked={!!current.clean_audio}
-          onChange={(e) => setExportSettings({ clean_audio: e.target.checked })}
-          className="mt-0.5 h-4 w-4 accent-white"
-        />
-        <span>
-          <span className="block text-xs font-medium text-text">Clean speech audio</span>
-          <span className="mt-1 block text-xs leading-4 text-text-muted">Applies a light voice-focused filter to reduce rumble and constant background noise.</span>
-        </span>
-      </label>
 
       <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-input p-3">
         <input
@@ -117,5 +88,16 @@ export function ExportFormatPanel() {
         </span>
       </label>
     </div>
+  );
+}
+
+/** A small outline of the output shape (9:16, 4:5, 1:1, 16:9). */
+export function AspectGlyph({ aspect, active }: { aspect: number; active?: boolean }) {
+  const w = aspect >= 1 ? 22 : Math.round(22 * aspect);
+  const h = aspect >= 1 ? Math.round(22 / aspect) : 22;
+  return (
+    <span className="grid h-6 w-6 shrink-0 place-items-center" aria-hidden="true">
+      <span className={cn('block rounded-[3px] border-2', active ? 'border-accent' : 'border-text-dim')} style={{ width: w, height: h }} />
+    </span>
   );
 }

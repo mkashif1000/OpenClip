@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { RenderProgress } from '@/services/renderService';
 import type { StyleConfig, PIPConfig, Template } from '@/types';
-import { pickLookExport } from '@/types';
+import { pickLookExport, isPortraitFormat } from '@/types';
 import type { LayoutType } from '@/services/canvasRenderer';
 import { renderClip, cancelRender, downloadBlob, getClipFilename } from '@/services/renderService';
 import { getPodcastStyleConfig } from '@/data/premadeTemplates';
@@ -141,7 +141,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       };
 
       const exportS = styleConfig.export;
-      const vertical = (exportS.format || 'match_source') !== 'horizontal';
+      const vertical = isPortraitFormat(exportS.format);
       let outputWidth = exportS.width || (vertical ? 720 : 1280);
       let outputHeight = exportS.height || (vertical ? 1280 : 720);
 
@@ -166,6 +166,15 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         const dims = computeOutputDims(exportS, project.video_file.width, project.video_file.height);
         outputWidth = dims.width;
         outputHeight = dims.height;
+        // Optional 4K: the same frame scaled so its short side is 2160
+        // (captions and cards scale with the frame, so the layout is identical).
+        if (exportS.export_4k) {
+          const k = 2160 / Math.min(outputWidth, outputHeight);
+          if (k > 1) {
+            outputWidth = Math.round((outputWidth * k) / 2) * 2;
+            outputHeight = Math.round((outputHeight * k) / 2) * 2;
+          }
+        }
       }
 
       // Resolve PIP config from override or template
@@ -248,9 +257,20 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // Title override from per-clip edits.
       // `!= null` (not truthy) so an explicit empty string hides the title —
       // used by the "Clean Captions" template.
-      const renderedClip = clip.edits?.customTitle != null
+      const renderedClip: typeof clip = clip.edits?.customTitle != null
         ? { ...clip, title: clip.edits.customTitle }
-        : clip;
+        : { ...clip };
+      // Real word times for on-beat word styles (render-time only, never saved).
+      try {
+        const { loadProjectWords } = await import('@/services/wordTimeline');
+        const tl = await loadProjectWords(project);
+        if (tl?.source === 'words') {
+          const { wordTimesForEntries } = await import('@viral-clipper/shared/rendering/wordTimes');
+          const { timeToSeconds } = await import('@viral-clipper/shared/utils');
+          renderedClip.word_times = wordTimesForEntries(
+            clip.entries.map((e) => ({ start: timeToSeconds(e.start), end: timeToSeconds(e.end), text: e.text })), tl.words);
+        }
+      } catch { /* estimate word timing instead */ }
 
       // Face tracking pre-pass (auto-center the speaker).
       let faceTrack: { at(t: number): { x: number; y: number } | null } | null = null;
@@ -268,7 +288,14 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             startSec: clip.start_time,
             endSec: clip.end_time,
             mode: styleConfig.export.face_tracking_mode ?? 'smart',
-          });
+          }).catch(() => null);
+          // No usable face: follow the main subject instead, if that's turned on.
+          if (!faceTrack && styleConfig.export.subject_tracking) {
+            faceTrack = await buildFaceTrack({ videoOpfsId, startSec: clip.start_time, endSec: clip.end_time, mode: 'subject' }).catch((err) => {
+              console.warn('Subject tracking unavailable:', err);
+              return null;
+            });
+          }
           if (profile.tier === 'low') await yieldToBrowser();
         } catch (err) {
           console.warn('Face tracking unavailable, using centered crop:', err);
@@ -302,7 +329,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // B-roll prep: user-curated B-roll from the Edit tab takes precedence
       // over the auto-planner. Each item references an OPFS file we read +
       // probe for duration.
-      let brollPlan: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> | null = null;
+      let brollPlan: import('@/services/renderService').BrollPlanItem[] | null = null;
       // Re-read: auto B-roll above may have just added items to this clip.
       const freshClip = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id) ?? clip;
       const userBrolls = freshClip.edits?.brolls ?? [];
@@ -310,16 +337,19 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         try {
           const { opfsReadFile } = await import('@/services/opfs');
           const { probeVideoFile } = await import('@/services/ffmpegService');
-          const items: Array<{ startSec: number; endSec: number; file: File; clipDurationSec: number }> = [];
+          const items: import('@/services/renderService').BrollPlanItem[] = [];
           for (const b of userBrolls) {
             if (!get().isProcessing) break;
             try {
               const file = await opfsReadFile(b.fileId);
               let dur = 0;
-              try { dur = (await probeVideoFile(file)).duration || 0; } catch { /* fall back to span dur */ }
+              if (b.kind !== 'image') {
+                try { dur = (await probeVideoFile(file)).duration || 0; } catch { /* fall back to span dur */ }
+              }
               items.push({
                 startSec: b.startSec, endSec: b.endSec, file,
                 clipDurationSec: Math.max(dur, b.endSec - b.startSec, 0.5),
+                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', placement: b.placement ?? null,
               });
             } catch (err) {
               console.warn('Skipping B-roll item — file read failed:', err);
@@ -389,6 +419,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         }));
 
         useClipStore.getState().updateClipStatus(clip.clip_id, 'completed', filename, blob);
+        // Learn what length you keep, and whether you trimmed the AI's pick.
+        void import('@/lib/clipAssist').then(({ recordTaste }) => recordTaste((t) => {
+          t.kept++; t.keptSec += clip.duration;
+          if (clip.ai_duration && Math.abs(clip.duration - clip.ai_duration) > 0.5) { t.trims++; t.trimDeltaSec += clip.duration - clip.ai_duration; }
+        }));
 
         // Persist the rendered MP4 to OPFS so it survives refresh. The id is
         // deterministic per clip, so a re-render replaces the previous output.

@@ -529,22 +529,24 @@ export function ClipTimeline({
           tone="bg-white/8 border-white/15 text-text"
           empty={!titleLabel || !stripClamped}
         />
-        <DisplayLane
+        {/* Music and logo lanes only appear once they're set (Templates → Brand),
+            so a new user isn't greeted by empty "no music" rows. */}
+        {musicLabel && <DisplayLane
           icon={MusicIcon}
-          label={musicLabel ?? 'No music selected'}
+          label={musicLabel}
           leftPct={stripClamped?.left ?? 0}
           widthPct={stripClamped?.width ?? 0}
           tone="bg-white/6 border-white/12 text-text-muted"
-          empty={!musicLabel || !stripClamped}
-        />
-        <DisplayLane
+          empty={!stripClamped}
+        />}
+        {logoLabel && <DisplayLane
           icon={ImageIcon}
-          label={logoLabel ?? 'No logo configured'}
+          label={logoLabel}
           leftPct={stripClamped?.left ?? 0}
           widthPct={stripClamped?.width ?? 0}
           tone="bg-white/6 border-white/12 text-text-muted"
-          empty={!logoLabel || !stripClamped}
-        />
+          empty={!stripClamped}
+        />}
 
         {/* ─── Source strip (rail-wide background + clip strip + handles) ───
             All horizontal positions are clamped into the 0–100% window, so

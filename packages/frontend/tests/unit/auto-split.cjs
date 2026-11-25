@@ -177,6 +177,10 @@ function renderer() {
     '@viral-clipper/shared/rendering/geometry': geometry,
     '@viral-clipper/shared/rendering/scale': { scaleSubtitleConfig: style => style, scaleTitleConfig: style => style },
     '@viral-clipper/shared/rendering/frames': { drawPostFrame() {}, drawPostMediaBorder() {}, frameBackground: () => '#000', isPostFrame: () => false },
+    '@viral-clipper/shared/rendering/captionExtras': { autoZoomAt: () => 1, keywordSet: () => new Set(), censorText: (t) => t },
+    '@/lib/clipExtras': { buildClipExtras: () => null },
+    '@viral-clipper/shared/rendering/cards': { drawClipExtras() {}, hasClipExtras: () => false },
+    '@/lib/captionEntries': { captionEntries: (clip) => clip.entries || [], isTranslated: () => false, entrySpeakers: () => [] },
   });
   const ctx = new Proxy({ drawImage: (...args) => images.push(args), fillRect: (...args) => fills.push(args) }, {
     get: (target, key) => target[key] ?? (() => {}),

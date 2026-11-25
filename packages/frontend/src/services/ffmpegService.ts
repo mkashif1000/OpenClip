@@ -310,9 +310,16 @@ export interface SfxTrack {
   sampleRate: number;
 }
 
+/** Level of the original recording in the next extraction (dubbing keeps it quietly underneath). */
+let sourceVolume = 1;
+export function setSourceVolume(v: number): void { sourceVolume = Math.min(1, Math.max(0, v)); }
+
 function audioFilter(normalize: boolean, clean: boolean): string {
   const filters: string[] = [];
-  if (clean) filters.push('highpass=f=80', 'lowpass=f=12000', 'afftdn=nf=-25');
+  if (sourceVolume < 1) filters.push(`volume=${sourceVolume.toFixed(2)}`);
+  // Speech enhancement: cut rumble and hiss, reduce steady room noise, then a
+  // gentle compressor so quiet and loud words sit closer together.
+  if (clean) filters.push('highpass=f=80', 'lowpass=f=12000', 'afftdn=nf=-25', 'acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2');
   if (normalize) filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
   return filters.join(',');
 }
@@ -348,7 +355,7 @@ export async function extractAudio(
     '-i', input,
     '-t', String(durationSec),
     '-vn',              // no video
-    ...((normalize || cleanAudio) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
+    ...((normalize || cleanAudio || sourceVolume < 1) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
     '-acodec', 'aac',
     '-b:a', '128k',
     OUT,
@@ -430,8 +437,8 @@ async function extractAudioWithExtras(
   }
 
   // amix labels: source unchanged, music as [m], sfx as [${sfxIdx}:a].
-  const mixLabels = [normalize ? '[srcnorm]' : `[${srcIdx}:a]`];
-  if (normalize || cleanAudio) filterParts.push(`[${srcIdx}:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
+  const mixLabels = [(normalize || cleanAudio || sourceVolume < 1) ? '[srcnorm]' : `[${srcIdx}:a]`];
+  if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[${srcIdx}:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
   if (musIdx >= 0) mixLabels.push('[m]');
   if (sfxIdx >= 0) mixLabels.push(`[${sfxIdx}:a]`);
   filterParts.push(
@@ -674,8 +681,8 @@ export async function extractConcatAudioAac(
       const inputs: string[] = ['-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'concat.pcm'];
       let nextIdx = 1;
       const filterParts: string[] = [];
-       const mixLabels = [normalize ? '[srcnorm]' : '[0:a]'];
-       if (normalize || cleanAudio) filterParts.push(`[0:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
+       const mixLabels = [(normalize || cleanAudio || sourceVolume < 1) ? '[srcnorm]' : '[0:a]'];
+       if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[0:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
 
       if (music) {
         const musicFile = await opfsReadFile(music.fileId);
@@ -726,7 +733,7 @@ export async function extractConcatAudioAac(
     '-y',
     '-f', 'f32le', '-ar', String(SR), '-ac', '2',
      '-i', 'concat.pcm',
-     ...((normalize || cleanAudio) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
+     ...((normalize || cleanAudio || sourceVolume < 1) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
     '-acodec', 'aac', '-b:a', '128k',
     'concat_out.aac',
   ]);
@@ -907,4 +914,37 @@ export async function isWebCodecsSupported(): Promise<boolean> {
 export function resetFFmpeg(): void {
   ffmpegInstance = null;
   loadPromise = null;
+}
+
+/**
+ * Bleep: silence the given output-time ranges and lay a 1 kHz tone over them.
+ * Works on the finished AAC track, so it is correct with or without silence
+ * removal (ranges are already on the output timeline).
+ */
+export async function bleepAac(aac: Uint8Array, ranges: Array<{ start: number; end: number }>, durationSec: number): Promise<Uint8Array> {
+  if (!ranges.length) return aac;
+  const ff = await ensureFFmpegLoaded();
+  const SR = 44100;
+  const frames = Math.max(1, Math.ceil(durationSec * SR));
+  // Tone track: 1 kHz sine inside the ranges, silence elsewhere.
+  const tone = new Float32Array(frames * 2);
+  for (const r of ranges) {
+    const a = Math.max(0, Math.floor(r.start * SR)), b = Math.min(frames, Math.ceil(r.end * SR));
+    for (let i = a; i < b; i++) {
+      const edge = Math.min(1, (i - a) / (SR * 0.005), (b - i) / (SR * 0.005)); // 5 ms ramps: no clicks
+      const v = Math.sin((2 * Math.PI * 1000 * i) / SR) * 0.28 * edge;
+      tone[i * 2] = v; tone[i * 2 + 1] = v;
+    }
+  }
+  const expr = ranges.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join('+');
+  await ff.writeFile('bleep_in.aac', aac);
+  await ff.writeFile('bleep_tone.pcm', new Uint8Array(tone.buffer));
+  await ff.exec([
+    '-y', '-i', 'bleep_in.aac', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'bleep_tone.pcm',
+    '-filter_complex', `[0:a]volume='if(${expr},0,1)':eval=frame[m];[m][1:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
+    '-map', '[a]', '-c:a', 'aac', '-b:a', '128k', 'bleep_out.aac',
+  ]);
+  const out = await ff.readFile('bleep_out.aac') as Uint8Array;
+  for (const f of ['bleep_in.aac', 'bleep_tone.pcm', 'bleep_out.aac']) await ff.deleteFile(f).catch(() => {});
+  return out;
 }

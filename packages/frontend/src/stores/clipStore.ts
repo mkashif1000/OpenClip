@@ -176,6 +176,14 @@ export const useClipStore = create<ClipState>((set, get) => ({
       pendingPersist.delete(clipId);
       pending.waiters.forEach((w) => w.resolve());
     }
+    const gone = get().clips.find((c) => c.clip_id === clipId);
+    if (gone) {
+      const videoDur = useProjectStore.getState().currentProject?.video_file?.duration ?? 0;
+      void import('@/lib/clipAssist').then(({ recordTaste }) => recordTaste((t) => {
+        t.deleted++; t.deletedSec += gone.duration;
+        if (videoDur && gone.start_time < videoDur * 0.1) t.deletedEarly++;
+      }));
+    }
     await dbDeleteClip(clipId);
     set((s) => ({
       clips: s.clips.filter((c) => c.clip_id !== clipId),
@@ -204,6 +212,7 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const clip = get().clips.find((c) => c.clip_id === clipId);
     if (!clip) return;
     const entries = await extractEntriesForRange(srtFileId, clip.start_time, clip.end_time);
-    await get().updateClip(clipId, { entries });
+    // Translations are aligned to the old lines; drop them rather than show the wrong text.
+    await get().updateClip(clipId, { entries, translations: undefined });
   },
 }));

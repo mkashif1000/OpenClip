@@ -110,10 +110,12 @@ export function AppShell() {
   }, []);
 
   useEffect(() => { if (!isLandingPage) preloadTabs(); }, [isLandingPage]);
+  // Uploaded fonts must be registered before previews draw captions with them.
+  useEffect(() => { void import('@/services/customFonts').then((m) => m.registerCustomFonts()); }, []);
 
   if (isLandingPage) {
     return (
-      <div className="min-h-screen relative" style={{ background: '#eceef1' }}>
+      <div className="min-h-screen relative">
         <Suspense fallback={null}>
           <LandingPage onOpenWorkspace={() => setLandingPage(false)} />
         </Suspense>

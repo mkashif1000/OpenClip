@@ -20,9 +20,28 @@ export interface ClipPromptOptions {
   extra?: string;
   /** Ask for B-roll search terms per clip (default true). */
   wantBroll?: boolean;
+  /** What kind of moments to look for (see CLIP_GOALS). */
+  goal?: string;
 }
 
-export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true }: ClipPromptOptions): string {
+/**
+ * What to look for. Each goal adds a focus section to the prompt; the
+ * selection and output-format rules stay the same, so any reply still loads.
+ */
+export const CLIP_GOALS: Array<{ id: string; label: string; focus: string }> = [
+  { id: 'viral', label: 'Most shareable', focus: '' },
+  { id: 'funny', label: 'Funny moments', focus: 'Look for the funniest moments: jokes, banter, comebacks, awkward or absurd moments. Include the setup so the punchline lands.' },
+  { id: 'hot-takes', label: 'Hot takes', focus: 'Look for bold, surprising or controversial opinions that make people want to comment. Each clip should state the take clearly in its first seconds.' },
+  { id: 'tips', label: 'Tips and lessons', focus: 'Look for practical advice, how-tos and lessons a viewer can use. Each clip should teach one clear thing from problem to takeaway.' },
+  { id: 'stories', label: 'Stories', focus: 'Look for complete stories and anecdotes with a beginning, a turn and an ending. Never cut a story before its payoff.' },
+  { id: 'quotes', label: 'Quotable lines', focus: 'Look for short, powerful, quotable statements that work as standalone motivational or thought-provoking clips. Shorter clips are fine here.' },
+  { id: 'qa', label: 'Questions and answers', focus: 'This is an interview or Q&A. Each clip must include the question being asked AND the full answer, starting at the question.' },
+  { id: 'emotional', label: 'Emotional moments', focus: 'Look for vulnerable, heartfelt, inspiring or emotionally intense moments: confessions, struggles, breakthroughs.' },
+  { id: 'product', label: 'Product and demos', focus: 'Look for moments that explain or show a product, feature, result or offer clearly, good for marketing clips. Prefer moments with a clear benefit and a call to action.' },
+  { id: 'gaming', label: 'Gaming highlights', focus: 'Look for highlight plays, clutch moments, fails, big reactions and hype from the streamer. Use the on-screen notes when present.' },
+];
+
+export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true, goal }: ClipPromptOptions): string {
   // Guard against an inverted range so the rule always reads low→high.
   const lo = Math.min(minLen, maxLen);
   const hi = Math.max(minLen, maxLen);
@@ -47,6 +66,14 @@ export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxL
 `
     : '';
 
+  const visualRule = transcript.includes('(On screen:')
+    ? '- Lines marked "(On screen: ...)" describe what the video shows at that moment, not speech. Use them to find visual moments too, and never quote them as dialogue.' + String.fromCharCode(10)
+    : '';
+  const focus = CLIP_GOALS.find((g) => g.id === goal)?.focus;
+  const focusBlock = focus ? `
+What to look for:
+- ${focus}
+` : '';
   const extraBlock = extra && extra.trim()
     ? `\nAdditional instructions from the user (follow these closely):\n${extra.trim()}\n`
     : '';
@@ -62,7 +89,13 @@ Selection rules:
 - Each clip must be between ${lo} and ${hi} seconds long. Never start mid-sentence or end mid-thought.
 - Spread the picks across the whole video; don't cluster them in one section.
 - Give each clip a "score" from 0–100 for viral potential, and a one-line "reason".
-${titleRule}${brollRule}${extraBlock}
+- Also give "scores" from 0–100 for: "hook" (do the first seconds grab attention), "flow" (does it make sense and keep moving), "value" (is it useful, funny or moving), "trend" (does the topic fit what people share now).
+- List 3–8 "keywords": the most important single words that are SPOKEN in the clip, copied exactly as they appear in the transcript. They get highlighted in the captions.
+- Add 2–5 "emojis": a spoken word from the clip and ONE emoji that fits it, e.g. { "word": "money", "emoji": "💰" }. Use common emoji only.
+- Write a "description": 1–2 sentences to post with the clip (no hashtags in it).
+- Add 3–6 "hashtags" that fit the topic, e.g. ["#money", "#investing"].
+- Write a "hook": 3–7 words of on-screen text for the first seconds that makes people stay (no emoji).
+${titleRule}${visualRule}${brollRule}${focusBlock}${extraBlock}
 Output format — THIS IS CRITICAL:
 - Reply with ONLY a raw JSON array. No markdown, no \`\`\` code fences, no text before or after it.
 - Use this exact shape for each item:
@@ -71,7 +104,13 @@ Output format — THIS IS CRITICAL:
   "start": "MM:SS",
   "end": "MM:SS",
 ${titleField}  "score": 0,
-  "reason": "why this clip works"${brollField}
+  "scores": { "hook": 0, "flow": 0, "value": 0, "trend": 0 },
+  "reason": "why this clip works",
+  "keywords": ["word"],
+  "emojis": [{ "word": "word", "emoji": "🔥" }],
+  "description": "1–2 sentences for the post",
+  "hashtags": ["#topic"],
+  "hook": "on-screen hook text"${brollField}
 }
 ]
 - "start"/"end" must be timestamps copied from the transcript (format MM:SS or HH:MM:SS).

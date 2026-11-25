@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
-import { AlertCircle, Check, ExternalLink, Film, HardDrive, Loader2, Upload, Youtube } from 'lucide-react';
+import { AlertCircle, Check, Film, HardDrive, Loader2, Upload } from 'lucide-react';
+import { LinkImport } from './LinkImport';
 import { useProjectStore } from '@/stores/projectStore';
 import { OpfsQuotaError } from '@/services/opfs';
 import { cn } from '@/lib/cn';
@@ -254,6 +255,40 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
     if (!inactive) void state.importFiles(Array.from(event.dataTransfer.files));
   };
 
+  // Done: one compact row (file + Replace), so finished steps don't crowd the page.
+  if (done) {
+    return (
+      <section
+        className={cn('import-source-card import-step-compact', dragging && 'import-source-card-dragging')}
+        aria-labelledby={titleId}
+        aria-busy={state.uploading}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <div className="import-compact-row">
+          <span className="advanced-step-icon import-source-step" data-done="true" aria-hidden="true"><Check strokeWidth={2} /></span>
+          <div className="import-compact-copy">
+            <h3 id={titleId}>Video</h3>
+            {file && (
+              <div className="import-compact-summary" title={file.filename}>
+                <span className="import-compact-name">{file.filename}</span>
+                <FileMetadata filename={file.filename} sizeBytes={file.size_bytes} duration={file.duration} showDuration />
+              </div>
+            )}
+          </div>
+          <button type="button" className="advanced-step-toggle" onClick={state.chooseFile} disabled={disabled || state.uploading}
+            aria-label="Replace Video" title="Choose another video, or drop one onto this row">
+            {state.uploading ? <Loader2 className="import-file-spinner" aria-hidden="true" /> : 'Replace'}
+          </button>
+        </div>
+        <input ref={state.inputRef} type="file" accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden disabled={disabled} aria-label="Replace Video" />
+        <ImportFeedback state={state} fileType="video" id={feedbackId} />
+      </section>
+    );
+  }
+
   return (
     <section
       className={cn('import-source-card', done && 'import-source-card-ready', dragging && 'import-source-card-dragging', inactive && 'import-source-card-inactive')}
@@ -341,12 +376,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
 
       <div className="import-source-footer">
         <p className="import-source-local"><HardDrive aria-hidden="true" /><span>{done ? 'Stored in this browser. Your original stays untouched.' : 'Saved in this browser. No server upload.'}</span></p>
-        <a className="import-source-help" href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer">
-          <Youtube aria-hidden="true" />
-          <span>YouTube? Use <span className="import-source-help-name">yt-dlp</span></span>
-          <ExternalLink aria-hidden="true" />
-          <span className="import-file-sr-only"> (opens in a new tab; download, then import)</span>
-        </a>
+        <LinkImport onFile={(file) => state.importFiles([file])} disabled={disabled || state.uploading} />
       </div>
     </section>
   );

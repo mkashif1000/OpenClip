@@ -1,0 +1,140 @@
+import { useState } from 'react';
+import { Bold, Italic, Trash2 } from 'lucide-react';
+import { useStyleStore } from '@/stores/styleStore';
+import { useClipStore } from '@/stores/clipStore';
+import { TITLE_LOOKS, SAVED_TITLE_KEY, readTitleLooks, type TitleLook } from '@/data/titleLooks';
+import { NumberControl, FontControl, Toggle } from '@/components/styles/EditorControls';
+import { TitleSwatch } from '@/components/styles/TitleSwatch';
+import { autoTitleColors } from '@/lib/titleColors';
+import { cn } from '@/lib/cn';
+import type { ClipData, TitleStyle } from '@/types';
+import { ColorField, Section, Segmented } from './controls';
+import type { StudioHistory } from './useStudioHistory';
+
+export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
+  const t = useStyleStore((s) => s.styles.title);
+  const setTitleStyle = useStyleStore((s) => s.setTitleStyle);
+  const updateClipEdits = useClipStore((s) => s.updateClipEdits);
+  const [saved, setSaved] = useState(readTitleLooks);
+  const set = (patch: Partial<TitleStyle>, key = Object.keys(patch).join()) => { history.record(`title:${key}`); setTitleStyle(patch); };
+  const choose = (look: TitleLook) => {
+    history.record(`title-look:${look.id}`);
+    setTitleStyle({ ...look.style, position_y: t.position_y ?? look.style.position_y, max_width: t.max_width ?? look.style.max_width });
+  };
+  const saveCurrent = () => {
+    const name = window.prompt('Name this title style')?.trim();
+    if (!name) return;
+    const next = [...saved, { id: crypto.randomUUID(), name, category: 'Saved' as const, style: { ...t } }];
+    try { localStorage.setItem(SAVED_TITLE_KEY, JSON.stringify(next)); } catch { /* storage full */ }
+    setSaved(next);
+  };
+  const removeSaved = (id: string) => {
+    const next = saved.filter((l) => l.id !== id);
+    try { localStorage.setItem(SAVED_TITLE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    setSaved(next);
+  };
+
+  const text = clip ? (clip.edits?.customTitle ?? clip.title) : '';
+  const colors = clip ? (clip.edits?.titleColors ?? autoTitleColors(text)) : [];
+  const palette = [t.font_color, t.highlight_color ?? '#FFD23F', t.accent_color ?? '#FF4D4D'];
+  const setText = (v: string) => {
+    if (!clip) return;
+    history.record(`title-text:${clip.clip_id}`);
+    void updateClipEdits(clip.clip_id, { customTitle: v, titleColors: autoTitleColors(v) });
+  };
+  const cycle = (i: number) => {
+    if (!clip) return;
+    history.record(`title-word:${clip.clip_id}:${i}`);
+    const next = [...colors];
+    next[i] = ((next[i] ?? 0) + 1) % 3;
+    void updateClipEdits(clip.clip_id, { titleColors: next });
+  };
+
+  return (
+    <div className="space-y-1">
+      <Toggle label="Show a title" checked={t.enabled !== false} onChange={(v) => set({ enabled: v })} />
+      {t.enabled !== false && <>
+        {clip && (
+          <div className="space-y-2 pt-4">
+            <label htmlFor="studio-title-text" className="text-xs text-text-muted">Title of this clip</label>
+            <textarea id="studio-title-text" value={text} rows={2} onChange={(e) => setText(e.target.value)}
+              className="w-full resize-y rounded-lg bg-black/25 px-3 py-2 text-sm text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+            <p className="text-xs text-text-dim">Tap a word to change its colour.</p>
+            <div className="flex flex-wrap gap-1">
+              {text.trim().split(/\s+/).filter(Boolean).map((w, i) => (
+                <button key={i} type="button" onClick={() => cycle(i)} className="rounded-md bg-black/30 px-2 py-1 text-xs font-semibold ring-1 ring-white/10"
+                  style={{ color: palette[colors[i] ?? 0] }}>{w}</button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2 pt-4">
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-text-muted">Styles</p>
+            <button type="button" onClick={saveCurrent} className="text-xs text-text-muted underline-offset-2 hover:text-text hover:underline">Save current</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+            {[...TITLE_LOOKS, ...saved].map((l) => (
+              <div key={l.id} className="group relative min-w-0">
+                <button type="button" onClick={() => choose(l)} aria-label={`Use title style ${l.name}`}
+                  className="block w-full overflow-hidden rounded-xl text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
+                  <TitleSwatch style={l.style} />
+                  <span className="block truncate px-2.5 py-2 text-xs font-medium text-text-muted">{l.name}</span>
+                </button>
+                {l.category === 'Saved' && (
+                  <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
+                    className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100"><Trash2 className="h-3 w-3" /></button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="pt-4">
+          <Section title="Text">
+            <FontControl label="Font" value={t.font_name ?? 'Inter'} onChange={(v) => set({ font_name: v })} />
+            <NumberControl label="Size" value={t.font_size ?? 32} min={14} max={140} unit="px" onChange={(v) => set({ font_size: v })} />
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <Segmented label="Case" value={t.text_case ?? 'original'} onChange={(v) => set({ text_case: v })}
+                  options={[{ value: 'upper', label: 'AA' }, { value: 'original', label: 'Aa' }, { value: 'lower', label: 'aa' }]} />
+              </div>
+              <button type="button" aria-pressed={t.bold !== false} aria-label="Bold" onClick={() => set({ bold: t.bold === false })}
+                className={cn('flex h-[34px] w-9 items-center justify-center rounded-lg ring-1', t.bold !== false ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10')}><Bold className="h-4 w-4" /></button>
+              <button type="button" aria-pressed={!!t.italic} aria-label="Italic" onClick={() => set({ italic: !t.italic })}
+                className={cn('flex h-[34px] w-9 items-center justify-center rounded-lg ring-1', t.italic ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10')}><Italic className="h-4 w-4" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <ColorField label="Text" value={t.font_color} onChange={(v) => set({ font_color: v })} />
+              <ColorField label="Highlight" value={t.highlight_color ?? '#FFD23F'} onChange={(v) => set({ highlight_color: v })} />
+              <ColorField label="Accent" value={t.accent_color ?? '#FF4D4D'} onChange={(v) => set({ accent_color: v })} />
+              <ColorField label="Outline" value={t.outline_color ?? '#000000'} onChange={(v) => set({ outline_color: v })} />
+            </div>
+            <NumberControl label="Outline thickness" value={t.outline_width ?? 0} min={0} max={16} step={0.5} unit="px" onChange={(v) => set({ outline_width: v })} />
+          </Section>
+          <Section title="Position">
+            <NumberControl label="From the top" value={t.position_y ?? 8} min={0} max={90} unit="%" onChange={(v) => set({ position_y: v })} />
+            <NumberControl label="Width" value={t.max_width ?? 86} min={30} max={100} unit="%" onChange={(v) => set({ max_width: v })} />
+            <Segmented label="Align" value={t.text_align ?? 'center'} onChange={(v) => set({ text_align: v })} size="sm"
+              options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]} />
+            <NumberControl label="Rotation" value={t.rotation ?? 0} min={-20} max={20} unit="°" onChange={(v) => set({ rotation: v })} />
+          </Section>
+          <Section title="Background" closed>
+            <ColorField label="Background colour" value={t.bg_color} onChange={(v) => set({ bg_color: v })} />
+            <NumberControl label="Opacity" value={Math.round(t.bg_opacity * 100)} min={0} max={100} unit="%" onChange={(v) => set({ bg_opacity: v / 100 })} />
+            <NumberControl label="Padding" value={t.padding} min={0} max={80} unit="px" onChange={(v) => set({ padding: v })} />
+            <NumberControl label="Corners" value={t.border_radius ?? 6} min={0} max={80} unit="px" onChange={(v) => set({ border_radius: v })} />
+          </Section>
+          <Section title="Shadow" closed>
+            <ColorField label="Shadow colour" value={t.shadow_color ?? '#000000'} onChange={(v) => set({ shadow_color: v })} />
+            <NumberControl label="Blur" value={t.shadow_blur ?? 0} min={0} max={40} unit="px" onChange={(v) => set({ shadow_blur: v })} />
+            <NumberControl label="Drop" value={t.shadow_y ?? 0} min={-20} max={20} unit="px" onChange={(v) => set({ shadow_y: v })} />
+            <NumberControl label="Letter spacing" value={t.letter_spacing ?? 0} min={-2} max={12} step={0.5} unit="px" onChange={(v) => set({ letter_spacing: v })} />
+            <NumberControl label="Line spacing" value={t.line_height ?? 1.25} min={0.8} max={2} step={0.05} unit="×" onChange={(v) => set({ line_height: v })} />
+          </Section>
+        </div>
+      </>}
+    </div>
+  );
+}

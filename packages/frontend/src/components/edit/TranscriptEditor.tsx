@@ -3,11 +3,14 @@
  * explicit mode change. Edits remain backed by the clip's saved cutRanges.
  */
 
-import { useMemo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { Playhead } from '@/lib/playhead';
 import { Loader2, FileQuestion, Search, Scissors, MousePointer2, RotateCcw, X } from 'lucide-react';
 import type { ClipData } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
 import { cn } from '@/lib/cn';
+import { speakerAt } from '@viral-clipper/shared/rendering/captionExtras';
+import { findRetakes } from '@/lib/retakes';
 
 type Range = { start: number; end: number };
 
@@ -17,14 +20,17 @@ interface Props {
   loading: boolean;
   /** Timings were derived from subtitles, not real word timestamps. */
   approximate?: boolean;
-  playheadSec: number;
+  /** Live playhead; the editor re-renders only when the active word changes. */
+  playhead: Playhead;
   onCutsChange: (cuts: Range[]) => void | Promise<void>;
   onSeek: (sec: number) => void;
+  /** Save speaker marks (second-speaker caption color). */
+  onSpeakersChange?: (turns: Array<{ t: number; speaker: number }> | undefined) => void | Promise<void>;
 }
 
 const SENTENCE_GAP = 0.7;
 
-export function TranscriptEditor({ clip, words, loading, approximate, playheadSec, onCutsChange, onSeek }: Props) {
+export const TranscriptEditor = memo(function TranscriptEditor({ clip, words, loading, approximate, playhead, onCutsChange, onSeek, onSpeakersChange }: Props) {
   const cuts = clip.edits?.cutRanges ?? [];
   const [mode, setMode] = useState<'seek' | 'cut'>('seek');
   const [query, setQuery] = useState('');
@@ -56,12 +62,35 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
     return out;
   }, [words, clip.start_time, clip.end_time]);
 
+  const retakes = useMemo(() => findRetakes(sentences), [sentences]);
+  const retakeOf = useMemo(() => new Map(retakes.map((r) => [r.index, r.repeatedBy])), [retakes]);
+  const [showRetakes, setShowRetakes] = useState(false);
+  const turns = clip.edits?.speakerTurns ?? [];
+  /** Flip one sentence between speaker A and B, leaving the next sentence as it was. */
+  const toggleSpeaker = (si: number) => {
+    if (!onSpeakersChange) return;
+    const start = sentences[si][0].t0;
+    const next = sentences[si + 1]?.[0].t0;
+    const current = speakerAt(turns, start + 0.01);
+    const after = next != null ? speakerAt(turns, next + 0.01) : null;
+    let out = turns.filter((x) => Math.abs(x.t - start) > 0.01 && (next == null || Math.abs(x.t - next) > 0.01));
+    out.push({ t: start, speaker: current ? 0 : 1 });
+    if (next != null && after != null) out.push({ t: next, speaker: after });
+    out = out.sort((a, b) => a.t - b.t).filter((x, i, arr) => speakerAt(arr.slice(0, i), x.t) !== x.speaker || (i === 0 && x.speaker !== 0));
+    void onSpeakersChange(out.length ? out : undefined);
+  };
   const search = query.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
   const visibleSentences = useMemo(() => sentences.filter((sent) =>
     !search || sent.map((w) => w.text.trim()).join(' ').toLocaleLowerCase().includes(search),
   ), [sentences, search]);
   const searchTerms = search.split(' ').filter(Boolean);
-  const activeWordStart = sentences.flat().find((w) => playheadSec >= w.t0 && playheadSec < w.t1)?.t0;
+  const flatWords = useMemo(() => sentences.flat(), [sentences]);
+  const activeSnapshot = useCallback(() => {
+    const t = playhead.get();
+    return flatWords.find((w) => t >= w.t0 && t < w.t1)?.t0 ?? -1;
+  }, [playhead, flatWords]);
+  const activeT0 = useSyncExternalStore(playhead.subscribe, activeSnapshot, activeSnapshot);
+  const activeWordStart = activeT0 >= 0 ? activeT0 : undefined;
 
   // Scroll only this panel, not the surrounding editor or page. Searching
   // deliberately suspends following so results remain under the pointer.
@@ -189,11 +218,9 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
           ))}
         </div>
         <p className="text-[13px] text-text-muted leading-relaxed">
-          {mode === 'seek' ? 'Tap a word to jump there.' : 'Tap a word to cut or restore it. Cut words are removed from the export.'}
+          {mode === 'seek' ? 'Tap a word to jump there.' : 'Tap a word to cut or restore it; cut words are removed from the export.'}
+          {approximate && <span className="text-text-dim" title="Word timing is estimated from your subtitles. Make a transcript in Import for word-perfect cuts."> Timing is estimated.</span>}
         </p>
-        {approximate && (
-          <p className="text-xs text-text-dim leading-relaxed">Word timing is estimated from your subtitles. Generate an AI transcript for word-perfect cuts.</p>
-        )}
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-text-dim pointer-events-none" />
           <input
@@ -235,6 +262,12 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
       </div>
 
       <div ref={containerRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 space-y-4">
+        {retakes.length > 0 && (
+          <div className="mb-3 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-text">
+            Found {retakes.length} possible {retakes.length === 1 ? 'retake' : 'retakes'}: a sentence said again right after.{' '}
+            <button type="button" onClick={() => setShowRetakes((v) => !v)} className="underline underline-offset-2">{showRetakes ? 'Hide' : 'Review'}</button>
+          </div>
+        )}
         {!visibleSentences.length && <p className="text-xs text-text-muted py-3">{search ? 'No matching words or sentences.' : 'No transcript words in this clip’s time range.'}</p>}
         {visibleSentences.map((sent, si) => {
           const allDisabled = sent.every(isDisabled);
@@ -244,6 +277,31 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
                 <button type="button" onClick={() => onSeek(sent[0].t0)} title="Seek to sentence start" className="rounded-md bg-white/5 border border-white/8 px-2 py-1 text-xs font-mono text-text-muted hover:text-text hover:bg-white/10">
                   {formatTimestamp(sent[0].t0 - clip.start_time)}
                 </button>
+                {showRetakes && retakeOf.has(sentences.indexOf(sent)) && !allDisabled && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => toggleWords(sent)}
+                    title="This sentence is said again right after. Cut this earlier take?"
+                    className="rounded-md border border-warning/40 bg-warning/15 px-2 py-1 text-xs font-medium text-warning hover:bg-warning/25 disabled:opacity-40"
+                  >
+                    Retake · cut this one
+                  </button>
+                )}
+                {onSpeakersChange && (() => {
+                  const sp = speakerAt(turns, sent[0].t0 + 0.01);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeaker(sentences.indexOf(sent))}
+                      title="Who is talking. Speaker B’s captions use the second-speaker color from the template."
+                      aria-label={`Speaker ${sp ? 'B' : 'A'}, switch`}
+                      className={cn('rounded-md border px-2 py-1 text-xs font-semibold', sp ? 'border-sky-400/40 bg-sky-400/15 text-sky-300' : 'border-white/10 text-text-muted hover:text-text')}
+                    >
+                      {sp ? 'B' : 'A'}
+                    </button>
+                  );
+                })()}
                 {mode === 'cut' && (
                   <button
                     type="button"
@@ -258,7 +316,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
               <p>
                 {sent.map((w, wi) => {
                   const disabled = isDisabled(w);
-                  const active = playheadSec >= w.t0 && playheadSec < w.t1;
+                  const active = w.t0 === activeWordStart;
                   const match = searchTerms.some((term) => w.text.toLocaleLowerCase().includes(term));
                   const action = mode === 'seek' ? 'Seek to' : disabled ? 'Restore' : 'Cut';
                   return (
@@ -289,7 +347,7 @@ export function TranscriptEditor({ clip, words, loading, approximate, playheadSe
       </div>
     </div>
   );
-}
+});
 
 function formatTimestamp(sec: number) {
   const clamped = Math.max(0, sec);

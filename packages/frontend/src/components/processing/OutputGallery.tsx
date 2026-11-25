@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Download, Film, Play, X, ChevronLeft, ChevronRight, FolderArchive, Loader2 } from 'lucide-react';
+import { Download, Film, Play, X, ChevronLeft, ChevronRight, FolderArchive, Loader2, Share2, Copy, Check, FileCode2 } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
 import { useProcessingStore } from '@/stores/processingStore';
 import { downloadBlob, getClipFilename } from '@/services/renderService';
@@ -39,12 +39,12 @@ export function OutputGallery() {
           <div className="w-8 h-8 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center">
             <Film className="w-4 h-4 text-text/90" strokeWidth={1.75} />
           </div>
-          <h3 className="text-sm font-semibold text-text tracking-tight">Rendered Clips</h3>
-          <span className="text-xs text-text-dim px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8 font-mono">
-            {completed.length} TOTAL
-          </span>
+          <h3 className="text-[15px] font-semibold text-text">Finished clips <span className="ml-1 font-normal text-text-dim tabular">{completed.length}</span></h3>
         </div>
-        {completed.length > 1 && <DownloadAllButton clips={completed} blobs={outputBlobs} />}
+        <div className="flex flex-wrap gap-2">
+          <NleExportButton clips={completed} />
+          {completed.length > 1 && <DownloadAllButton clips={completed} blobs={outputBlobs} />}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -63,7 +63,7 @@ export function OutputGallery() {
               >
                 <video
                   src={url}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                   muted
                   preload="metadata"
                   onMouseEnter={(e) => (e.target as HTMLVideoElement).play().catch(() => {})}
@@ -79,9 +79,11 @@ export function OutputGallery() {
                     <Play className="w-5 h-5 text-white" fill="currentColor" />
                   </div>
                 </div>
-                <div className="absolute top-1.5 right-1.5 text-xs font-mono px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur text-white border border-white/15">
-                  SCORE {clip.score}
-                </div>
+                {clip.score > 0 && (
+                  <div className="absolute top-1.5 right-1.5 text-xs tabular px-1.5 py-0.5 rounded-md bg-black/70 text-white">
+                    Score {clip.score}
+                  </div>
+                )}
               </div>
               <div className="p-2.5">
                 <p className="text-xs text-text font-medium truncate">{clip.title || clip.output_file}</p>
@@ -150,7 +152,7 @@ function DownloadAllButton({ clips, blobs }: { clips: ClipData[]; blobs: Record<
       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-text border border-white/12 text-xs font-medium disabled:opacity-50"
     >
       {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderArchive className="w-3.5 h-3.5" />}
-      Download All (.ZIP)
+      Download all (.zip)
     </button>
   );
 }
@@ -183,8 +185,8 @@ function VideoPlayerModal({
           </button>
         </div>
 
-        <div className="rounded-2xl overflow-hidden bg-black aspect-[9/16] ring-1 ring-white/10">
-          <video src={url} className="w-full h-full object-contain" controls autoPlay />
+        <div className="rounded-2xl overflow-hidden bg-black ring-1 ring-white/10">
+          <video src={url} className="block w-full max-h-[70vh] object-contain" controls autoPlay />
         </div>
 
         <div className="flex items-center justify-between mt-3">
@@ -218,7 +220,101 @@ function VideoPlayerModal({
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
+        {blob && <PostPanel clip={clip} blob={blob} />}
       </div>
     </div>
+  );
+}
+
+const UPLOAD_PAGES = [
+  { name: 'YouTube', url: 'https://studio.youtube.com/' },
+  { name: 'TikTok', url: 'https://www.tiktok.com/tiktokstudio/upload' },
+  { name: 'Instagram', url: 'https://www.instagram.com/' },
+  { name: 'LinkedIn', url: 'https://www.linkedin.com/feed/' },
+  { name: 'X', url: 'https://x.com/compose/post' },
+  { name: 'Facebook', url: 'https://www.facebook.com/' },
+];
+
+/**
+ * Posting without a server: on phones the system share sheet sends the file
+ * straight to TikTok, Instagram, YouTube and the rest. On computers, copy the
+ * caption and open the upload page.
+ */
+function PostPanel({ clip, blob }: { clip: ClipData; blob: Blob }) {
+  const [copied, setCopied] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const title = clip.edits?.customTitle || clip.title || '';
+  const caption = [title, clip.description, (clip.hashtags ?? []).join(' ')].filter(Boolean).join(String.fromCharCode(10, 10));
+  const file = new File([blob], getClipFilename(clip, clip.index), { type: 'video/mp4' });
+  const canShare = typeof navigator !== 'undefined' && !!navigator.canShare?.({ files: [file] });
+
+  const share = async () => {
+    setShareError(null);
+    try {
+      await navigator.share({ files: [file], title, text: caption });
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') setShareError('Sharing didn’t work here. Download the clip and upload it instead.');
+    }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(caption); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* blocked */ }
+  };
+
+  return (
+    <div className="mt-4 rounded-xl bg-white/[0.06] p-3">
+      <p className="text-xs font-medium text-white/80">Post this clip</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {canShare && (
+          <button type="button" onClick={() => void share()} className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-[#16181d]">
+            <Share2 className="h-3.5 w-3.5" /> Share to an app
+          </button>
+        )}
+        {title && (
+          <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white">
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? 'Copied' : clip.description || clip.hashtags?.length ? 'Copy caption' : 'Copy title'}
+          </button>
+        )}
+      </div>
+      <p className="mt-2 text-xs leading-5 text-white/55">
+        {canShare ? 'Or open an upload page: ' : 'Download the clip, then upload it: '}
+        {UPLOAD_PAGES.map((p, i) => (
+          <span key={p.name}>{i > 0 && ', '}<a href={p.url} target="_blank" rel="noopener noreferrer" className="text-white/80 underline underline-offset-2 hover:text-white">{p.name}</a></span>
+        ))}
+      </p>
+      {shareError && <p role="alert" className="mt-1 text-xs text-error">{shareError}</p>}
+    </div>
+  );
+}
+
+/** Premiere Pro / DaVinci Resolve project (XML) + captions, cut from the original video. */
+function NleExportButton({ clips }: { clips: ClipData[] }) {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      const { useProjectStore } = await import('@/stores/projectStore');
+      const { useStyleStore } = await import('@/stores/styleStore');
+      const { computeOutputDims } = await import('@/lib/outputDims');
+      const project = useProjectStore.getState().currentProject;
+      if (!project?.video_file) return;
+      const exp = useStyleStore.getState().styles.export;
+      const dims = computeOutputDims(exp, project.video_file.width, project.video_file.height);
+      const { buildNleBundle } = await import('@/services/nleExport');
+      const zip = await buildNleBundle(project, clips, dims.width, dims.height, exp.caption_language, !!exp.censor_captions);
+      downloadBlob(zip, `${project.name.replace(/[^\w-]+/g, '_') || 'openclip'}_premiere_resolve.zip`);
+    } catch (err) {
+      console.error('XML export failed:', err);
+    } finally { setBusy(false); }
+  };
+  return (
+    <button
+      onClick={() => void run()}
+      disabled={busy}
+      title="Sequences for Premiere Pro or DaVinci Resolve, cut from your original video, with captions as .srt"
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-text border border-white/12 text-xs font-medium disabled:opacity-50"
+    >
+      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileCode2 className="w-3.5 h-3.5" />}
+      Premiere / Resolve (.xml)
+    </button>
   );
 }

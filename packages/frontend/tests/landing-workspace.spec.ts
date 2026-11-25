@@ -18,7 +18,7 @@ test('landing opens the workspace and the logo returns home', async ({ page }) =
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 950 });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Turn one podcast episode into a week of clips.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Turn one long video into a week of clips.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a video' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
   const nav = page.getByRole('navigation', { name: 'Workspace' });
@@ -28,7 +28,7 @@ test('landing opens the workspace and the logo returns home', async ({ page }) =
   }
   await expect(page.getByRole('button', { name: /Quick mode|Advanced mode/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'OpenClip home' }).click();
-  await expect(page.getByRole('heading', { name: 'Turn one podcast episode into a week of clips.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Turn one long video into a week of clips.' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

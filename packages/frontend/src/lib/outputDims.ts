@@ -6,7 +6,7 @@
  * 1080×1920 makes captions appear smaller than the 720-wide preview did.
  */
 
-import type { ExportSettings } from '@/types';
+import { formatAspect, type ExportSettings } from '@/types';
 
 export function computeOutputDims(
   exp: ExportSettings,
@@ -14,9 +14,14 @@ export function computeOutputDims(
   srcH?: number | null,
 ): { width: number; height: number } {
   const fmt = exp.format || 'match_source';
-  const vertical = fmt !== 'horizontal';
+  const aspect = formatAspect(fmt);
+  const vertical = aspect < 1;
   let w = exp.width || (vertical ? 720 : 1280);
   let h = exp.height || (vertical ? 1280 : 720);
+  // Presets carry their own size; keep any stale stored size on the preset's aspect.
+  if (fmt !== 'match_source' && Math.abs(w / h - aspect) > 0.01) {
+    h = Math.round(w / aspect);
+  }
 
   if (fmt === 'match_source' && srcW && srcH) {
     if (vertical) {

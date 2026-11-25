@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, Film, KeyRound, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Bot, Cpu, Film, HardDrive, KeyRound, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { StoragePanel } from './StoragePanel';
+import { AiChatPanel } from './AiChatPanel';
+import { ModelsPanel } from '@/components/models/ModelsPanel';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { SettingsConnections, SettingsPrivacy } from './SettingsConnections';
 import './settings-modal.css';
@@ -8,7 +11,10 @@ import './settings-modal.css';
 const SECTIONS = [
   { id: 'transcription', label: 'Transcription', icon: AudioLines },
   { id: 'footage', label: 'Stock footage', icon: Film },
-  { id: 'privacy', label: 'Privacy & storage', icon: ShieldCheck },
+  { id: 'ai', label: 'AI chat', icon: Bot },
+  { id: 'storage', label: 'Storage', icon: HardDrive },
+  { id: 'models', label: 'AI models', icon: Cpu },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
 ] as const;
 
 type Section = typeof SECTIONS[number]['id'];
@@ -29,8 +35,12 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const backdropPointerDown = useRef(false);
-  const [activeSection, setActiveSection] = useState<Section>('transcription');
+  const [activeSection, setActiveSection] = useState<Section>(() => useSettingsStore.getState().settingsSection);
   const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_MEDIA).matches);
+  // Links inside the dialog (e.g. Storage → Manage AI models) switch sections.
+  useEffect(() => useSettingsStore.subscribe((s, prev) => {
+    if (s.settingsSection !== prev.settingsSection && SECTIONS.some((x) => x.id === s.settingsSection)) setActiveSection(s.settingsSection as Section);
+  }), []);
 
   useEffect(() => {
     const media = window.matchMedia(COMPACT_MEDIA);
@@ -60,7 +70,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 
     // Native modality puts the portal in the top layer and makes the page inert.
     dialog.showModal();
-    tabRefs.current[0]?.focus({ preventScroll: true });
+    tabRefs.current[Math.max(0, SECTIONS.findIndex((s) => s.id === useSettingsStore.getState().settingsSection))]?.focus({ preventScroll: true });
 
     return () => {
       dialog.close();
@@ -186,8 +196,10 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
               tabIndex={0}
               className="settings-modal-panel"
             >
-              {section.id === 'privacy'
-                ? <SettingsPrivacy />
+              {section.id === 'privacy' ? <SettingsPrivacy />
+                : section.id === 'storage' ? <StoragePanel />
+                : section.id === 'ai' ? <AiChatPanel />
+                : section.id === 'models' ? <ModelsPanel />
                 : <SettingsConnections section={section.id} />}
             </section>
           ))}

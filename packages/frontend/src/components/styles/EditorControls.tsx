@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { FONT_OPTIONS } from '@/data/fonts';
+import { useCustomFonts } from '@/lib/useCustomFonts';
 
 export function NumberControl({ label, value, min, max, step = 1, unit = '', onChange }: {
   label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (value: number) => void;
@@ -45,9 +46,11 @@ export function EditorColor({ label, value, onChange }: { label: string; value: 
 export function FontControl({ label = 'Font family', value, onChange }: { label?: string; value: string; onChange: (s: string) => void }) {
   const id = useId();
   const fonts = [...FONT_OPTIONS, { value: 'Courier New', label: 'Courier New', google: false }];
+  const custom = useCustomFonts();
   return <div className="space-y-2"><label htmlFor={id} className="text-xs text-text-muted">{label}</label>
     <select id={id} value={value} onChange={(e) => onChange(e.target.value)} className="w-full rounded-lg border border-white/10 bg-panel-light px-3 py-2.5 text-sm text-text">
-      {fonts.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+      {custom.length > 0 && <optgroup label="Your fonts">{custom.map((f) => <option key={f.family} value={f.family}>{f.family}</option>)}</optgroup>}
+      <optgroup label="Built-in fonts">{fonts.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}</optgroup>
     </select></div>;
 }
 
