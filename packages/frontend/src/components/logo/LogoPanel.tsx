@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Image, Upload, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { opfsWriteFile, opfsGetBlobUrl } from '@/services/opfs';
+import { dbRegisterFile } from '@/services/db';
 import type { LogoConfig } from '@/types';
 
 interface LogoPanelProps {
@@ -18,11 +19,32 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    if (config?.file_id) {
-      opfsGetBlobUrl(config.file_id)
-        .then(url => setBlobUrl(url))
-        .catch(err => console.error('Failed to load logo preview:', err));
+    const nextConfig = project?.logo_config ?? null;
+    setConfig(nextConfig);
+    onLogoChange?.(nextConfig);
+  }, [project?.project_id, project?.logo_config?.file_id]);
+
+  useEffect(() => {
+    if (!config?.file_id) {
+      setBlobUrl(null);
+      return;
     }
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    opfsGetBlobUrl(config.file_id)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setBlobUrl(url);
+      })
+      .catch((err) => console.error('Failed to load logo preview:', err));
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
   }, [config?.file_id]);
 
   const saveConfig = async (newConfig: LogoConfig | null) => {
@@ -36,10 +58,16 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
     if (!file || !project?.project_id) return;
     setUploading(true);
     try {
-      const opfsId = `${project.project_id}_logo`;
+      const opfsId = `${project.project_id}_logo_${crypto.randomUUID()}`;
       await opfsWriteFile(opfsId, file);
-      const url = await opfsGetBlobUrl(opfsId);
-      setBlobUrl(url);
+      await dbRegisterFile({
+        file_id: opfsId,
+        opfs_id: opfsId,
+        project_id: project.project_id,
+        filename: file.name,
+        file_type: 'logo',
+        size_bytes: file.size,
+      });
 
       const newConfig: LogoConfig = {
         file_id: opfsId,   // OPFS id used as file_id in client-side arch
@@ -58,7 +86,6 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
   };
 
   const handleRemove = () => {
-    setBlobUrl(null);
     saveConfig(null);
   };
 

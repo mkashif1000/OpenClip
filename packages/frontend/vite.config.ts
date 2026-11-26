@@ -34,7 +34,7 @@ export default defineConfig({
   },
   optimizeDeps: {
     // ffmpeg packages use dynamic WASM loading — exclude from Vite pre-bundling
-    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
+    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@ffmpeg/core', '@ffmpeg/core-mt'],
   },
   worker: {
     // The render worker is a module worker that code-splits (dynamic import of
@@ -49,7 +49,7 @@ export default defineConfig({
       output: {
         // Separate ffmpeg into its own chunk for better caching
         manualChunks(id) {
-          if (id.includes('@ffmpeg')) return 'ffmpeg';
+          if (id.includes('@ffmpeg') && !id.includes('?raw')) return 'ffmpeg';
           if (id.includes('remotion')) return 'remotion';
           if (id.includes('idb')) return 'idb';
         },

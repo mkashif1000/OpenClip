@@ -5,6 +5,7 @@ import { VISION_MODEL } from '@/services/modelManager';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { getPerformanceProfile } from '@/services/performanceProfile';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { Select } from '@/components/ui/Select';
 
 const SEC_PER_FRAME = 20; // measured on a typical laptop; the live run refines it
 
@@ -21,8 +22,10 @@ export function VisualNotesPanel() {
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const hasKey = !!useSettingsStore((s) => s.openrouterKey);
+  const off = project?.visual_notes_off !== false && !(project?.visual_notes?.length && project.visual_notes_off === undefined);
   const [mode, setMode] = useState<'online' | 'local'>(hasKey ? 'online' : 'local');
   const online = hasKey && mode === 'online';
+  const setOff = (v: boolean) => void updateCurrentProject({ visual_notes_off: v });
   const [usedModel, setUsedModel] = useState<string | null>(null);
   const duration = project?.video_file?.duration ?? 0;
   const frames = Math.max(1, Math.ceil(duration / every));
@@ -60,22 +63,27 @@ export function VisualNotesPanel() {
 
   return (
     <details className="advanced-json-import">
-      <summary>Also look at the picture (heavy, optional){notes.length ? ` · ${notes.length} notes added` : ''}</summary>
+      <summary>Also look at the picture <span className="font-normal text-text-dim">(optional) · {off ? 'Off' : notes.length ? `On, ${notes.length} notes` : 'On'}</span></summary>
       <div className="mt-3 space-y-3 text-[13px]">
+        <div role="radiogroup" aria-label="Look at the picture" className="flex rounded-lg bg-black/25 p-0.5 ring-1 ring-white/[0.07]">
+          {([['off', 'Off'], ...(hasKey ? [['online', 'Free AI model (fast)']] : []), ['local', 'On this computer (private)']] as Array<[string, string]>).map(([m, label]) => {
+            const checked = m === 'off' ? off : !off && (m === 'online' ? online : !online);
+            return (
+              <button key={m} type="button" role="radio" aria-checked={checked} disabled={!!progress}
+                onClick={() => { if (m === 'off') setOff(true); else { setOff(false); setMode(m as 'online' | 'local'); } }}
+                className={'flex-1 rounded-md px-2 py-1.5 text-xs font-medium ' + (checked ? 'bg-white text-black' : 'text-text-muted hover:text-text')}>
+                {label}
+              </button>
+            );
+          })}
+        </div>
+        {off ? (
+          <p className="text-text-dim">Off: clips are found from what’s said only.{notes.length ? ` Your ${notes.length} saved notes are kept and come back when you turn this on.` : ''}</p>
+        ) : <>
         <p className="text-text-muted">
           For gaming, vlogs, sports or demos, where what you see matters as much as what’s said. A local model describes
           one frame every few seconds and adds those notes to the prompt.
         </p>
-        {hasKey && (
-          <div role="radiogroup" aria-label="Where to look at the frames" className="flex rounded-lg bg-black/25 p-0.5 ring-1 ring-white/[0.07]">
-            {(['online', 'local'] as const).map((m) => (
-              <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} disabled={!!progress}
-                className={'flex-1 rounded-md px-2 py-1.5 text-xs font-medium ' + (mode === m ? 'bg-white text-black' : 'text-text-muted hover:text-text')}>
-                {m === 'online' ? 'Free AI model (fast)' : 'On this computer (private)'}
-              </button>
-            ))}
-          </div>
-        )}
         {online ? (
           <p className="rounded-lg bg-white/[0.04] p-2.5 text-text-muted">
             Sends small frames ({frames} of them) to a free image-capable model on OpenRouter, many per request. Usually a minute or two. Frames leave this computer.
@@ -94,10 +102,8 @@ export function VisualNotesPanel() {
         {!online && ready === false && <ModelPrompt model={VISION_MODEL} compact />}
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-text-muted">One frame every
-            <select value={every} onChange={(e) => setEvery(Number(e.target.value))} disabled={!!progress}
-              className="ml-2 rounded-lg border border-border-light bg-input px-2 py-1 text-text">
-              {[15, 30, 60, 120].map((s) => <option key={s} value={s}>{s} seconds</option>)}
-            </select>
+            <span className="ml-2 inline-block w-32 align-middle"><Select ariaLabel="One frame every" size="sm" value={String(every)} disabled={!!progress} className="w-full"
+              onChange={(v) => setEvery(Number(v))} options={[15, 30, 60, 120].map((s) => ({ value: String(s), label: `${s} seconds` }))} /></span>
           </label>
           {progress ? (
             <button type="button" onClick={() => abortRef.current?.abort()} className="advanced-import-button advanced-import-button--secondary">Stop</button>
@@ -118,6 +124,7 @@ export function VisualNotesPanel() {
           </p>
         )}
         {error && <p role="alert" className="text-error">{error}</p>}
+        </>}
       </div>
     </details>
   );

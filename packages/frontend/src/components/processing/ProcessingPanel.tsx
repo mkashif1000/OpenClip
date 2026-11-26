@@ -1,14 +1,17 @@
+import { TemplateGalleryModal, useCurrentTemplateName, useClipTemplateName } from '@/components/templates/TemplateGallery';
+import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
+import { useLibrary } from '@/components/broll/BrollLibrary';
 import { useState, useEffect } from 'react';
 import {
   Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
-  Square as SquareIcon, Layers, Download, Crosshair,
+  Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2,
   AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Blend, Drum, ScanEye, Maximize2, AlertTriangle,
   Search, ArrowUpDown, Heart, Bookmark, ChevronDown,
+  ImageDown,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
-import { useClipTemplateStore } from '@/stores/clipTemplateStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { FORMAT_PRESETS, formatAspect } from '@/types';
 import { AspectGlyph } from '@/components/styles/ExportFormatPanel';
@@ -19,14 +22,10 @@ import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { FACE_MODEL, OBJECT_MODEL } from '@/services/modelManager';
 import { useSettingsStore } from '@/stores/settingsStore';
 
-import { RePIPModal } from './RePIPModal';
+import { useUIStore } from '@/stores/uiStore';
+import { Select } from '@/components/ui/Select';
 import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
-import { dbGetTemplates } from '@/services/db';
-import { PODCAST_TEMPLATES, getPodcastTemplate } from '@/data/premadeTemplates';
-import { loadTemplateOverride } from '@/lib/templateOverrides';
-import { autoTitleColors } from '@/lib/titleColors';
 import { cn } from '@/lib/cn';
-import type { Template, ClipEdits } from '@/types';
 
 export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const {
@@ -37,33 +36,16 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const project = useProjectStore((s) => s.currentProject);
   const clips = useClipStore((s) => s.clips);
   const updateClip = useClipStore((s) => s.updateClip);
-  const { assignments, setClipTemplate } = useClipTemplateStore();
 
-  // Assign a template to a single clip from its dropdown. Podcast templates also
-  // stamp the clip's layout + title colors so the render + Edit preview match;
-  // saved templates resolve at render time, and "Default" just clears it.
-  const assignTemplate = (clip: typeof clips[0], id: string) => {
-    setClipTemplate(clip.clip_id, id || null);
-    const pod = id ? getPodcastTemplate(id) : undefined;
-    if (pod) {
-      const edits: ClipEdits = { ...(clip.edits ?? {}), layout: pod.layout };
-      // Hidden titles are handled by the template's style (title off). The
-      // clip keeps its title — post-card templates show it as the post text.
-      if (edits.customTitle === '') delete edits.customTitle;
-      edits.titleColors = autoTitleColors(edits.customTitle ?? clip.title);
-      // Split templates: carry the user's saved box framing (if customized).
-      if (pod.layout === 'split-2h' || pod.layout === 'split-2v') {
-        const saved = loadTemplateOverride(pod.id)?.regionCrops;
-        if (saved && saved.length) edits.regionCrops = saved;
-      }
-      updateClip(clip.clip_id, { edits }).catch(console.error);
-    }
-  };
   const { styles, setExportSettings } = useStyleStore();
   const { pexelsKey, pixabayKey, openSettings } = useSettingsStore();
   const hasBrollKey = !!(pexelsKey || pixabayKey);
   const hasTranscript = !!(project?.whisper_words || project?.srt_file);
-  const brollReady = hasBrollKey;
+  const libraryCount = useLibrary()?.length ?? 0;
+  const [thumbOpen, setThumbOpen] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const templateName = useCurrentTemplateName();
+  const brollReady = true; // your library, stock video (with a key), or free photos
   const exp = styles.export;
   const faceNeeded = exp.face_tracking !== false || !!exp.auto_split_faces || !!exp.auto_split_screen_share;
   const { ready: faceReady } = useModelStatus(FACE_MODEL);
@@ -83,18 +65,12 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     exp.broll && brollReady && 'B-roll', exp.sound_effects && 'Sound effects',
   ]);
 
-  const [templates, setTemplates] = useState<Template[]>([]);
   const [selectedClips, setSelectedClips] = useState<Set<string>>(new Set());
-  const [repipClip, setRepipClip] = useState<typeof clips[0] | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'completed' | 'favorite'>('all');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'index' | 'score' | 'duration'>('index');
   const [resumeAvailable, setResumeAvailable] = useState(false);
 
-  // Load templates from IndexedDB
-  useEffect(() => {
-    dbGetTemplates().then(setTemplates).catch(() => {});
-  }, []);
 
   useEffect(() => {
     try {
@@ -122,9 +98,12 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     await renderClips([clipId]);
   };
 
-  const handleRepip = async (clipId: string, override: { pip?: any; subtitle?: any; title?: any }) => {
-    await renderClips([clipId], { [clipId]: override });
+  // Per-clip changes now live in the Edit tab.
+  const openInEdit = (clipId: string) => {
+    useClipStore.getState().selectClip(clipId);
+    useUIStore.getState().setActiveTab('edit');
   };
+  const musicTracks = project?.music_tracks ?? [];
 
   const toggleClipSelected = (clipId: string) => {
     setSelectedClips((prev) => {
@@ -166,9 +145,11 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
       : { label: 'Ready', tone: 'bg-success/15 text-success border-success/30' };
 
   return (
-    <div className={cn('grid gap-6 items-start', compact ? 'quick-processing xl:grid-cols-[minmax(0,1fr)_270px]' : 'lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_400px]')}>
+    <div className={cn('grid gap-6', compact ? 'items-start quick-processing xl:grid-cols-[minmax(0,1fr)_270px]'
+      // Desktop: both columns end at the same line; each scrolls inside itself.
+      : 'items-start lg:h-[calc(100dvh-200px)] lg:min-h-[560px] lg:grid-cols-[1fr_360px] lg:items-stretch xl:grid-cols-[1fr_400px]')}>
       {/* ─── Left Column: Active Queue ───────────────────────────────── */}
-      <div className="space-y-6 min-w-0">
+      <div className="flex min-w-0 flex-col gap-6 lg:min-h-0">
         {resumeAvailable && !isProcessing && (
           <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/25 bg-warning/10 px-3 py-2.5 text-xs text-text-muted">
             <span>An unfinished render queue is available from this project.</span>
@@ -196,9 +177,16 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
         {/* ─── Active Queue ─────────────────────────────────────────────── */}
         {clips.length > 0 && (
-          <section className={cn('rounded-2xl p-5 animate-rise', compact ? 'quick-panel-soft' : 'glass hairline-top')} style={{ animationDelay: '140ms' }}>
+          <section className={cn('rounded-2xl p-5 animate-rise', compact ? 'quick-panel-soft' : 'glass hairline-top lg:flex lg:min-h-0 lg:flex-1 lg:flex-col')} style={{ animationDelay: '140ms' }}>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[15px] font-semibold text-text">Clips <span className="ml-1 font-normal text-text-dim tabular">{clips.length}</span></h3>
+              <button type="button" onClick={() => setThumbOpen(true)} disabled={!project?.video_file?.path}
+                className="ml-auto mr-3 flex items-center gap-1.5 text-xs text-text-muted hover:text-text disabled:opacity-40">
+                <ImageDown className="h-3.5 w-3.5" /> Thumbnails
+              </button>
+              {thumbOpen && project?.video_file?.path && (
+                <ThumbnailStudio open onClose={() => setThumbOpen(false)} videoId={project.video_file.path} clips={clips} />
+              )}
               {!isProcessing && (
                 <button
                   onClick={toggleAll}
@@ -211,35 +199,25 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
             </div>
 
             {/* One template for every clip in the queue. */}
-            <label className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="text-[13px] font-medium text-text-muted">Template for all clips</span>
-              <select
-                aria-label="Template for all clips"
-                value={(() => { const ids = new Set(clips.map((c) => assignments[c.clip_id] ?? '')); return ids.size === 1 ? [...ids][0] : 'mixed'; })()}
-                onChange={(e) => { if (e.target.value !== 'mixed') clips.forEach((c) => assignTemplate(c, e.target.value)); }}
-                disabled={isProcessing}
-                className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text focus:outline-none focus:border-accent disabled:opacity-50"
-              >
-                <option value="mixed" disabled>Mixed — pick one to apply to all</option>
-                <option value="">Project style (from Templates)</option>
-                <TemplateOptionGroups />
-                {templates.length > 0 && (
-                  <optgroup label="Saved">
-                    {templates.map((t) => <option key={t.template_id} value={t.template_id}>{t.name}</option>)}
-                  </optgroup>
-                )}
-              </select>
-            </label>
+            <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span className="text-[13px] font-medium text-text-muted">Template</span>
+              <button type="button" disabled={isProcessing} onClick={() => setGalleryOpen(true)} aria-label="Choose a template for all clips"
+                className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2 text-left text-[13px] text-text ring-1 ring-white/10 hover:ring-white/25 disabled:opacity-50">
+                <span className="truncate">{templateName}</span>
+                <span className="shrink-0 text-xs text-text-muted">Change</span>
+              </button>
+              <TemplateGalleryModal open={galleryOpen} onClose={() => setGalleryOpen(false)} />
+            </div>
 
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <label className="flex min-w-[180px] flex-1 items-center gap-2 rounded-lg border border-white/8 bg-white/[.035] px-2.5 py-1.5 text-xs text-text-muted">
                 <Search className="h-3.5 w-3.5" />
                 <input aria-label="Search clips" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search clips" className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-dim" />
               </label>
-              <select aria-label="Filter clips" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)} className="rounded-lg border border-white/8 bg-white/[.035] px-2.5 py-1.5 text-xs text-text">
-                <option value="all">All clips</option><option value="pending">Pending</option><option value="completed">Completed</option><option value="favorite">Favorites</option>
-              </select>
-              <label className="flex items-center gap-1.5 rounded-lg border border-white/8 bg-white/[.035] px-2.5 py-1.5 text-xs text-text-muted"><ArrowUpDown className="h-3 w-3" /><select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)} className="bg-transparent text-xs text-text outline-none"><option value="index">Original order</option><option value="score">Highest score</option><option value="duration">Longest first</option></select></label>
+              <Select ariaLabel="Filter clips" size="sm" value={filter} onChange={(v) => setFilter(v as typeof filter)}
+                options={[{ value: 'all', label: 'All clips' }, { value: 'pending', label: 'Pending' }, { value: 'completed', label: 'Completed' }, { value: 'favorite', label: 'Favorites' }]} />
+              <Select ariaLabel="Sort clips" size="sm" icon={<ArrowUpDown />} value={sortBy} onChange={(v) => setSortBy(v as typeof sortBy)}
+                options={[{ value: 'index', label: 'Original order' }, { value: 'score', label: 'Highest score' }, { value: 'duration', label: 'Longest first' }]} />
             </div>
 
             {(completedClips > 0 || failedClips > 0) && (
@@ -255,7 +233,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               </div>
             )}
 
-            <div className="space-y-2">
+            <div className="space-y-2 lg:-mr-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2">
               {visibleClips.map((clip, idx) => {
                 const progress = clipProgress[clip.clip_id];
                 const pct = progress?.percent ?? 0;
@@ -264,14 +242,15 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 const currFps = progress?.currentFps ?? 0;
                 const status = progress?.phase === 'done' ? 'completed'
                   : progress?.phase === 'failed' ? 'failed'
-                  : progress?.percent != null ? 'processing'
+                  : progress?.percent != null && isProcessing ? 'processing'
+                  // A render that was stopped (tab closed, cancelled) isn't still running.
+                  : clip.status === 'processing' && !isProcessing ? 'pending'
                   : clip.status;
                 const isSelected = selectedClips.has(clip.clip_id);
                 const isCompleted = status === 'completed';
                 const isFailed = status === 'failed';
                 const isActive = status === 'processing';
                 const hasOutput = !!outputBlobs[clip.clip_id];
-                const assignedTemplate = assignments[clip.clip_id] ?? null;
 
                 return (
                   <div
@@ -322,7 +301,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                               <>
                                 <Loader2 className="w-3.5 h-3.5 text-text/80 animate-spin" />
                                 {currFps > 0 && <span className="text-xs text-text-dim font-mono">{currFps}fps</span>}
-                                {eta > 0 && <span className="text-xs text-text-muted font-mono">ETA: {Math.ceil(eta)}s</span>}
+                                <span className="text-xs text-text-muted font-mono">{Math.round(pct)}%{eta > 0 ? ` · ${eta >= 90 ? `${Math.round(eta / 60)} min` : `${Math.ceil(eta)} s`} left` : ''}</span>
                               </>
                             )}
                             {isCompleted && <CheckCircle2 className="w-4 h-4 text-success" />}
@@ -342,30 +321,21 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
                         {/* Phase label */}
                         {phase && isActive && (
-                          <p className="text-xs text-text-dim mb-1.5 capitalize">{phase}…</p>
+                          <p className="text-xs text-text-dim mb-1.5">{PHASE_LABEL[phase] ?? `${phase[0].toUpperCase()}${phase.slice(1)}…`}</p>
                         )}
 
                         {/* Template + action buttons */}
                         <div className="flex items-center gap-2 mb-2 flex-wrap">
-                          <select
-                            aria-label={`Template for clip ${clip.index}`}
-                            value={assignedTemplate ?? ''}
-                            onChange={(e) => assignTemplate(clip, e.target.value)}
-                            disabled={isActive}
-                            className="min-w-0 flex-1 max-w-xs px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-text text-xs focus:outline-none focus:border-white/30 disabled:opacity-50"
-                          >
-                            <option value="">Project style (from Templates)</option>
-                            <TemplateOptionGroups />
-                            {templates.length > 0 && (
-                              <optgroup label="Saved">
-                                {templates.map((t) => (
-                                  <option key={t.template_id} value={t.template_id}>
-                                    {t.name}{t.layout === 'pip' ? ' (PIP)' : ''}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            )}
-                          </select>
+                          {musicTracks.length > 0 && (
+                            <Select ariaLabel={`Music for clip ${clip.index}`} size="sm" icon={<Music2 />} className="min-w-0 max-w-[220px]" disabled={isActive}
+                              value={clip.edits?.musicTrack ?? ''}
+                              onChange={(v) => void useClipStore.getState().updateClipEdits(clip.clip_id, { musicTrack: v || undefined })}
+                              options={[
+                                { value: '', label: 'Project music', hint: musicTracks.find((t) => t.selected)?.filename ?? 'None selected' },
+                                { value: 'none', label: 'No music' },
+                                ...musicTracks.map((t) => ({ value: t.path, label: t.filename, group: 'Your music' })),
+                              ]} />
+                          )}
 
                           {(isCompleted || isFailed) && !isProcessing && (
                             <ActionPill
@@ -377,13 +347,15 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             </ActionPill>
                           )}
 
+                          {!isActive && !isProcessing && <ClipTemplatePill clipId={clip.clip_id} clipName={clip.title} templateId={clip.edits?.templateId} />}
+
                           {!isActive && !isProcessing && (
                             <ActionPill
-                              onClick={() => setRepipClip(clip)}
+                              onClick={() => openInEdit(clip.clip_id)}
                               tone="neutral"
-                              icon={<Layers className="w-3 h-3" />}
+                              icon={<Pencil className="w-3 h-3" />}
                             >
-                              Customize
+                              Edit
                             </ActionPill>
                           )}
 
@@ -426,7 +398,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
       </div>
 
       {/* ─── Right Column: Batch Options + Queue Status ────────────── */}
-      <div className={cn('flex min-w-0 flex-col gap-6', compact ? 'xl:sticky xl:top-28' : 'sticky top-6')}>
+      <div className={cn('flex min-w-0 flex-col gap-6', compact ? 'xl:sticky xl:top-28' : 'lg:min-h-0')}>
         {/* Export action: the one primary action of this page, kept at the top. */}
         <section className="rounded-2xl glass p-5" aria-label="Export">
           <div className="flex items-center justify-between gap-3">
@@ -467,7 +439,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
         {!compact && (
           <section
-            className="rounded-2xl glass p-5 animate-rise hairline-top"
+            className="rounded-2xl glass p-5 animate-rise hairline-top lg:min-h-0 lg:flex-1 lg:overflow-y-auto"
             style={{ animationDelay: '40ms' }}
           >
             <h3 className="text-[15px] font-semibold text-text">Clip options</h3>
@@ -623,15 +595,13 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 icon={<Film className="w-3.5 h-3.5" />}
                 title="Add B-roll footage"
                 subtitle={
-                  !hasBrollKey
-                    ? 'Needs a free Pexels or Pixabay key.'
-                    : 'Adds stock footage at the moments the AI picked, on clips without B-roll.'
+                  `Adds pictures at the moments the AI picked, on clips without B-roll: ${[libraryCount ? 'your library' : '', hasBrollKey ? 'stock video' : '', 'free photos'].filter(Boolean).join(', then ')}.`
                 }
                 checked={!!styles.export.broll && brollReady}
                 onChange={(v) => setExportSettings({ broll: v })}
                 disabled={isProcessing || !brollReady}
                 extra={
-                  !hasBrollKey && (
+                  !brollReady && (
                     <button
                       onClick={(e) => { e.preventDefault(); e.stopPropagation(); openSettings(); }}
                       className="text-xs text-text/90 underline underline-offset-2 hover:text-text"
@@ -644,7 +614,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               <OptionToggle
                 icon={<Drum className="w-3.5 h-3.5" />}
                 title="Sound effects"
-                subtitle="A soft pop on emoji moments and a whoosh when the picture punches in. Made by the app, not AI, so they’re simple."
+                subtitle="A small pop when an emoji appears and a quick whoosh when the picture punches in, set under the voice. Add your own in Edit → Sounds."
                 checked={!!styles.export.sound_effects}
                 onChange={(v) => setExportSettings({ sound_effects: v })}
                 disabled={isProcessing}
@@ -730,13 +700,6 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
       </div>
 
-      {repipClip && (
-        <RePIPModal
-          clip={repipClip}
-          onClose={() => setRepipClip(null)}
-          onApply={handleRepip}
-        />
-      )}
     </div>
   );
 }
@@ -838,15 +801,30 @@ function ActionPill({
   );
 }
 
-/** Premade templates grouped like the Templates tab. */
-function TemplateOptionGroups() {
-  return <>
-    {([['social', 'Social frames'], ['podcast', 'Podcast layouts'], ['creator', 'Caption styles']] as const).map(([key, label]) => (
-      <optgroup key={key} label={label}>
-        {PODCAST_TEMPLATES.filter((t) => (t.category ?? 'podcast') === key).map((t) => (
-          <option key={t.id} value={t.id}>{t.name}</option>
-        ))}
-      </optgroup>
-    ))}
-  </>;
+
+/** "Template: Same as all" / a clip's own template, with the gallery for just this clip. */
+function ClipTemplatePill({ clipId, clipName, templateId }: { clipId: string; clipName?: string; templateId?: string }) {
+  const [open, setOpen] = useState(false);
+  const own = useClipTemplateName(templateId);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} title="Use a different template for this clip"
+        className={cn('flex max-w-[180px] items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-medium shrink-0 border',
+          own ? 'bg-accent/15 text-text border-accent/40 hover:bg-accent/25' : 'bg-white/6 text-text-muted border-white/10 hover:bg-white/12 hover:text-text')}>
+        <Layers className="w-3 h-3 shrink-0" />
+        <span className="truncate">{own ?? 'Same template'}</span>
+      </button>
+      <TemplateGalleryModal open={open} onClose={() => setOpen(false)} clipId={clipId} clipName={clipName} />
+    </>
+  );
 }
+
+/** Plain words for each export step. */
+const PHASE_LABEL: Record<string, string> = {
+  analyzing: 'Getting ready…',
+  'finding b-roll': 'Finding B-roll…',
+  'verifying faces': 'Checking who is on screen…',
+  extracting: 'Preparing the sound…',
+  encoding: 'Rendering the video…',
+  muxing: 'Saving the video file…',
+};

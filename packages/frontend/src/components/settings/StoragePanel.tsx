@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn';
 
 const KIND_COLOR: Record<StorageKind | 'models', string> = {
   video: '#FFD43B', export: '#4ADE80', broll: '#60A5FA', transcript: '#C084FC', voice: '#F472B6',
-  music: '#FB923C', logo: '#94A3B8', font: '#2DD4BF', other: '#64748B', models: '#F87171',
+  music: '#FB923C', logo: '#94A3B8', font: '#2DD4BF', library: '#38BDF8', other: '#64748B', models: '#F87171',
 };
 
 /**

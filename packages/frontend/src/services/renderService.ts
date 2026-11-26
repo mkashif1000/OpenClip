@@ -37,6 +37,9 @@ export interface BrollPlanItem {
   kind?: 'video' | 'image';
   transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   placement?: { x: number; y: number; w: number; h: number } | null;
+  crop?: { x: number; y: number; w: number; h: number } | null;
+  /** Where in its video this piece starts (a lower row split around a higher one). */
+  mediaOffsetSec?: number;
 }
 
 export interface RenderJob {
@@ -116,7 +119,18 @@ export async function renderClip(
   // encoder all agree.
   const outW = outputWidth - (outputWidth % 2);
   const outH = outputHeight - (outputHeight % 2);
-  onProgress({ clipId: clip.clip_id, percent: 2, eta: 0, currentFps: 0, phase: 'extracting' });
+  onProgress({ clipId: clip.clip_id, percent: 2, eta: 0, currentFps: 0, phase: 'encoding' });
+
+  // The audio tools are needed at the end of every export. Stop any background
+  // job using them (the preview proxy) so this render never waits behind it,
+  // and load them now, while the video renders, instead of at the end.
+  const ffTools = await import('./ffmpegService');
+  ffTools.preemptBackground();
+  void ensureFFmpegLoaded().catch(() => { /* retried when needed */ });
+  const killOnAbort = () => ffTools.killFFmpeg();
+  signal.addEventListener('abort', killOnAbort, { once: true });
+  let ticker: ReturnType<typeof setInterval> | undefined;
+  try {
 
   // Precompute per-frame source times and face centers so the encode spec is
   // fully serializable (plain data) and can cross into the worker unchanged.
@@ -140,13 +154,21 @@ export async function renderClip(
       const { buildAutoSplitFrames } = await import('./autoSplitAnalyzer');
       const file = await opfsReadFile(videoOpfsId);
       signal.throwIfAborted();
+      const t0 = performance.now();
       autoSplitFrames = await buildAutoSplitFrames({
         file, frameSrcTimes, fps, outputWidth: outW, outputHeight: outH, signal,
         autoSplitFaces, autoSplitScreenShare,
-        onProgress: (done) => onProgress({
-          clipId: clip.clip_id, percent: 2 + 2 * Math.min(1, done / Math.max(totalFrames, 1)),
-          eta: 0, currentFps: 0, phase: 'verifying faces',
-        }),
+        // ~5 detections a second (3 on slow computers) instead of every frame.
+        analysisStride: Math.max(1, Math.round(fps / (getPerformanceProfile().tier === 'low' ? 3 : 5))),
+        onProgress: (done) => {
+          const frac = Math.min(1, done / Math.max(totalFrames, 1));
+          const elapsed = (performance.now() - t0) / 1000;
+          onProgress({
+            clipId: clip.clip_id, percent: 2 + 8 * frac,
+            eta: done > 10 ? Math.round((elapsed / done) * (totalFrames - done)) : 0,
+            currentFps: elapsed > 0 ? Math.round(done / elapsed) : 0, phase: 'verifying faces',
+          });
+        },
       });
       signal.throwIfAborted();
     } catch (err) {
@@ -208,19 +230,29 @@ export async function renderClip(
   const demuxStartSec = keeps ? keeps[0].start : clip.start_time;
   const demuxDurationSec = keeps ? keeps[keeps.length - 1].end - demuxStartSec : clip.duration;
 
-  // Encoding progress maps frames → 4..90%; audio → 92%; mux → 95%; done → 100%.
+  // One time-based estimate for the whole export: video frames, audio, and
+  // writing the final file (see renderEta.ts).
+  const { createRenderEta } = await import('./renderEta');
+  const etaT = createRenderEta({ frames: totalFrames, durationSec: effectiveDuration, singleThreadAudio: ffTools.isSingleThreadCore() });
   const startEnc = performance.now();
+  let phaseNow: RenderProgress['phase'] = 'encoding';
+  let fpsNow = 0;
+  let lastEmit = 0;
+  const emit = (force = false) => {
+    const t = performance.now();
+    if (!force && t - lastEmit < 200) return;
+    lastEmit = t;
+    const snap = etaT.snapshot();
+    onProgress({ clipId: clip.clip_id, percent: snap.percent, eta: snap.eta, currentFps: fpsNow, phase: phaseNow });
+  };
+  // Keep the countdown moving during quiet stretches (audio, final file).
+  ticker = setInterval(() => emit(true), 1000);
+  const setPhase = (stage: 'audio' | 'mux', phase: RenderProgress['phase']) => { etaT.stage(stage); phaseNow = phase; fpsNow = 0; emit(true); };
   const reportFrames = (done: number) => {
     const elapsed = (performance.now() - startEnc) / 1000;
-    const currFps = done / Math.max(elapsed, 0.001);
-    const eta = elapsed > 0 ? (totalFrames - done) / Math.max(currFps, 0.01) : 0;
-    onProgress({
-      clipId: clip.clip_id,
-      percent: 4 + (done / Math.max(totalFrames, 1)) * 86,
-      eta,
-      currentFps: Math.round(currFps),
-      phase: 'encoding',
-    });
+    fpsNow = Math.round(done / Math.max(elapsed, 0.001));
+    etaT.progress(done / Math.max(totalFrames, 1));
+    emit();
   };
 
   let mp4Blob: Blob;
@@ -251,7 +283,8 @@ export async function renderClip(
           if (startFrame >= 0 && endFrame > startFrame) {
             brolls.push({
               file: item.file, startFrame, endFrame, clipDurationSec: item.clipDurationSec,
-              kind: item.kind, transition: item.transition, placement: item.placement,
+              kind: item.kind, transition: item.transition, placement: item.placement, crop: item.crop ?? null,
+              mediaOffsetSec: item.mediaOffsetSec ?? 0,
             });
           }
         }
@@ -323,11 +356,8 @@ export async function renderClip(
   // ─── Extract audio (with music + SFX if applicable) ───────────────────────
   // Done AFTER video so we know whether B-roll fired and only mix the whoosh
   // SFX into the audio when there are real cuts to punctuate.
-  onProgress({ clipId: clip.clip_id, percent: 92, eta: 0, currentFps: 0, phase: 'extracting' });
+  setPhase('audio', 'extracting');
   signal.throwIfAborted();
-  // Defer the large FFmpeg core until it is actually needed for audio/muxing or
-  // the browser fallback. This keeps import and WebCodecs video rendering fast.
-  await ensureFFmpegLoaded();
   const music = job.musicOpfsId
     ? { fileId: job.musicOpfsId, volume: job.musicVolume ?? 0.1 }
     : null;
@@ -337,7 +367,7 @@ export async function renderClip(
   let dubbed = false;
   {
     // B-roll whooshes plus the automatic sound effects (synthesised, not AI).
-    const events: Array<{ t: number; kind: 'whoosh' | 'pop' }> = [];
+    const events: Array<{ t: number; kind: import('./sfxBuilder').AutoSfxKind }> = [];
     if (job.brollSfx) for (const t of brollOutSec) events.push({ t, kind: 'whoosh' });
     if (styleConfig.export?.sound_effects) {
       const { sfxEvents } = await import('@/lib/sfxEvents');
@@ -393,6 +423,21 @@ export async function renderClip(
         }
       }
     }
+    // Sound effects you placed in the Edit tab.
+    const placed = clip.edits?.sfx ?? [];
+    if (placed.length) {
+      const [{ makeSrcToOut }, { sfxSamples, sfxSyncSec, mixInto }] = await Promise.all([import('@/lib/voiceTrack'), import('@/lib/sfxSounds')]);
+      const toOut = makeSrcToOut(clip, keeps);
+      track ??= new Float32Array(Math.ceil(effectiveDuration * SFX_SR) * 2);
+      for (const p of placed) {
+        try {
+          const at = toOut(p.at);
+          const samples = at != null ? await sfxSamples(p.sound, SFX_SR) : null;
+          // `at` is the moment the sound should hit; start it early by its sync point.
+          if (samples && at != null) mixInto(track, samples, SFX_SR, at - sfxSyncSec(p.sound), p.volume ?? 1);
+        } catch (err) { console.warn('Sound effect skipped:', err); }
+      }
+    }
     if (track) sfx = { pcm: new Uint8Array(track.buffer, track.byteOffset, track.byteLength), sampleRate: SFX_SR };
   }
 
@@ -403,9 +448,9 @@ export async function renderClip(
   // Dubbing keeps the original quietly underneath for room sound and laughs.
   ffm.setSourceVolume(dubbing ? 0.12 : 1);
   if (!silentSources.has(videoOpfsId)) try {
-    audioAac = keeps
-      ? await extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio)
-      : await extractAudio(videoOpfsId, clip.start_time, clip.duration, music, sfx, job.normalizeAudio, job.cleanAudio);
+    audioAac = await ffRetry('Getting the audio', () => (keeps
+      ? extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })
+      : extractAudio(videoOpfsId, clip.start_time, clip.duration, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })), signal, true, () => etaT.retried());
   } catch (err) {
     signal.throwIfAborted();
     // Only a source that genuinely has no audio stream gets a silent track.
@@ -418,22 +463,25 @@ export async function renderClip(
     ffm.setSourceVolume(1);
   }
   ffm.setSourceVolume(1);
-  if (!audioAac) audioAac = await (await import('./ffmpegService')).makeSilentAac(effectiveDuration);
+  if (!audioAac) audioAac = await ffRetry('Making a silent track', () => ffTools.makeSilentAac(effectiveDuration), signal, false, () => etaT.retried());
   // (When dubbing, the original is already quiet, so the bleep would only cut the dub.)
   else if (styleConfig.export?.censor_bleep && !dubbing) {
     // Bleep swear words on the output timeline (after any silence cuts).
     try {
       const { swearRangesOut } = await import('@/lib/censorRanges');
       const ranges = swearRangesOut(clip, keeps);
-      if (ranges.length) audioAac = await (await import('./ffmpegService')).bleepAac(audioAac, ranges, effectiveDuration);
+      const src = audioAac;
+      if (ranges.length) audioAac = await ffRetry('Bleeping', () => ffTools.bleepAac(src, ranges, effectiveDuration), signal, false, () => etaT.retried());
     } catch (err) {
+      signal.throwIfAborted();
       console.warn('Bleep failed; exporting without it:', err);
     }
   }
 
   if (videoH264) {
-    onProgress({ clipId: clip.clip_id, percent: 95, eta: 0, currentFps: 0, phase: 'muxing' });
-    mp4Blob = await muxVideoAudio(videoH264, audioAac, fps);
+    setPhase('mux', 'muxing');
+    const v = videoH264, a = audioAac;
+    mp4Blob = await ffRetry('Saving the video file', () => muxVideoAudio(v, a, fps, (f) => { etaT.progress(f); emit(); }), signal, false, () => etaT.retried());
   } else {
     // 4) Last resort: chunked ffmpeg.wasm encode.
     const videoUrl = await opfsGetBlobUrl(videoOpfsId);
@@ -459,8 +507,39 @@ export async function renderClip(
   // Cleanup
   logoImg?.close();
 
+  const timing = etaT.finish();
+  console.info('[export timing] expected vs actual seconds', timing);
   onProgress({ clipId: clip.clip_id, percent: 100, eta: 0, currentFps: 0, phase: 'done' });
   return mp4Blob;
+  } finally {
+    clearInterval(ticker);
+    signal.removeEventListener('abort', killOnAbort);
+  }
+}
+
+/**
+ * Run an audio-tools step; when it fails or stalls, start ffmpeg afresh and
+ * try again, then once more on the single-thread core (which never deadlocks).
+ */
+async function ffRetry<T>(label: string, fn: () => Promise<T>, signal: AbortSignal, audioStep = false, onRetry?: () => void): Promise<T> {
+  const ffm = await import('./ffmpegService');
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    signal.throwIfAborted();
+    try {
+      return await fn();
+    } catch (err) {
+      signal.throwIfAborted();
+      if ((err as Error)?.name === 'AbortError') throw err;
+      // A source with no audio at all is handled by the caller (silent track).
+      if (audioStep && ffm.lastRunHadNoAudio()) throw err;
+      lastErr = err;
+      console.warn(`${label} failed (try ${attempt} of 3):`, err);
+      onRetry?.();
+      if (attempt < 3) await ffm.restartFFmpeg(attempt >= 2);
+    }
+  }
+  throw new Error(`${label} failed after 3 tries: ${(lastErr as Error)?.message ?? String(lastErr)}`);
 }
 
 /**
@@ -716,7 +795,12 @@ function seekVideo(video: HTMLVideoElement, timeSec: number): Promise<void> {
 export function cancelRender(): void {
   currentController?.abort();
   currentController = null;
+  cancelListeners.forEach((fn) => fn());
 }
+
+/** Work that runs before renderClip (face tracking, B-roll, analysis) listens here to stop on Cancel. */
+const cancelListeners = new Set<() => void>();
+export function onRenderCancel(fn: () => void): () => void { cancelListeners.add(fn); return () => cancelListeners.delete(fn); }
 
 /**
  * Trigger browser download of a Blob.

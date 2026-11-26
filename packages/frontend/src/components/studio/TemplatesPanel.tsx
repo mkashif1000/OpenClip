@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Upload, ClipboardPaste, RotateCcw, Check } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
-import { useClipStore, flushPendingClipWrites } from '@/stores/clipStore';
-import { useClipTemplateStore } from '@/stores/clipTemplateStore';
+import { useClipStore } from '@/stores/clipStore';
 import { dbGetTemplates, dbSaveTemplate, dbDeleteTemplate } from '@/services/db';
-import { PODCAST_TEMPLATES, getPodcastStyleConfig, type PodcastTemplate } from '@/data/premadeTemplates';
+import { PODCAST_TEMPLATES, type PodcastTemplate } from '@/data/premadeTemplates';
 import { TemplateGalleryCard } from '@/components/styles/TemplateGalleryCard';
-import { autoTitleColors } from '@/lib/titleColors';
-import { pickLookExport, type ClipEdits, type StyleConfig, type Template } from '@/types';
+import { applyTemplate } from '@/lib/applyTemplate';
+import type { StyleConfig, Template } from '@/types';
 import { cn } from '@/lib/cn';
 import type { StudioHistory } from './useStudioHistory';
 
 const GROUPS = [
-  { key: 'creator', title: 'Full screen', text: 'The video fills the frame; the captions carry the style.' },
-  { key: 'social', title: 'Framed', text: 'Your video inside a post card, a blurred copy or a colour.' },
-  { key: 'podcast', title: 'Interviews and podcasts', text: 'Title, captions and two-speaker layouts.' },
+  { key: 'podcast', title: 'Podcasts and interviews', text: 'One speaker or two, with a title and clear captions.' },
+  { key: 'creator', title: 'Creators and talking heads', text: 'Coaching, tips, commentary and motivation.' },
+  { key: 'gaming', title: 'Gaming', text: 'Big plays, with or without your face cam.' },
+  { key: 'any', title: 'Any video', text: 'Post card, blurred frame for wide videos, and storytelling.' },
 ] as const;
 
 /** A saved template in the shape the gallery card and thumbnails expect. */
@@ -28,47 +28,23 @@ function asCard(t: Template): PodcastTemplate {
 
 export function TemplatesPanel({ history }: { history: StudioHistory }) {
   const styles = useStyleStore((s) => s.styles);
-  const setStyles = useStyleStore((s) => s.setStyles);
   const resetToDefaults = useStyleStore((s) => s.resetToDefaults);
   const clips = useClipStore((s) => s.clips);
-  const updateClip = useClipStore((s) => s.updateClip);
   const [saved, setSaved] = useState<Template[]>([]);
   const [name, setName] = useState('');
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { dbGetTemplates().then(setSaved).catch(() => {}); }, []);
+  useEffect(() => {
+    const load = () => { dbGetTemplates().then(setSaved).catch(() => {}); };
+    load();
+    window.addEventListener('openclip:templates-changed', load);
+    return () => window.removeEventListener('openclip:templates-changed', load);
+  }, []);
   const flash = (text: string, error = false) => { setNote({ text, error }); window.setTimeout(() => setNote(null), 3500); };
 
-  /**
-   * Apply a whole look to the project: captions, title and frame become the
-   * project style, every clip gets the layout, and per-clip template picks
-   * are cleared so what you see here is what exports.
-   */
-  const apply = async (id: string, look: StyleConfig, layout: Template['layout'], extra: Partial<ClipEdits> = {}) => {
-    history.record(`template:${id}`);
-    setStyles({
-      subtitle: { ...look.subtitle },
-      title: { ...look.title },
-      export: { ...styles.export, ...pickLookExport(look.export), applied_template: id },
-    });
-    const ct = useClipTemplateStore.getState();
-    await Promise.all(clips.map((c) => {
-      ct.setClipTemplate(c.clip_id, null);
-      const edits: ClipEdits = { ...(c.edits ?? {}), layout: layout ?? 'standard', regionCrops: undefined, layoutRange: null, pipConfig: undefined, ...extra };
-      delete edits.titleFont;
-      edits.titleColors = autoTitleColors(c.edits?.customTitle ?? c.title);
-      return updateClip(c.clip_id, { edits });
-    }));
-    await flushPendingClipWrites();
-  };
-  const applyPremade = (t: PodcastTemplate) => {
-    const look = getPodcastStyleConfig(t.id) ?? t.styles();
-    look.title.enabled = !t.hideTitle;
-    void apply(t.id, look, t.layout);
-  };
-  const applySaved = (t: Template) => void apply(`saved:${t.template_id}`, t.styles, t.layout,
-    { regionCrops: t.region_crops, layoutRange: t.layout_range ?? null, ...(t.pip_config ? { pipConfig: t.pip_config } : {}) });
+  const applyPremade = (t: PodcastTemplate) => { history.record(`template:${t.id}`); void applyTemplate(t.id); };
+  const applySaved = (t: Template) => { history.record(`template:saved:${t.template_id}`); void applyTemplate(`saved:${t.template_id}`, saved); };
 
   const saveCurrent = async () => {
     if (!name.trim()) return;

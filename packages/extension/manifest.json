@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "OpenClip helper",
+  "version": "1.5.0",
+  "description": "Lets OpenClip show Google Images inside its B-roll picker, and send a picture to your clip by pressing and holding it.",
+  "permissions": [
+    "declarativeNetRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "openclip.js"
+      ],
+      "run_at": "document_end"
+    },
+    {
+      "matches": [
+        "https://www.google.com/*"
+      ],
+      "js": [
+        "google.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "openclip-helper@openclip.app",
+      "strict_min_version": "128.0"
+    }
+  },
+  "action": {
+    "default_title": "OpenClip helper",
+    "default_popup": "welcome.html"
+  }
+}

@@ -18,7 +18,11 @@ interface SubtitleEntry {
 }
 
 export interface ClipCompositionProps {
+  /** Full frame: which part of the source stays in frame (object-position, 0–1). */
+  videoPosition?: { x: number; y: number } | null;
   titleEnabled?: boolean;
+  /** Title only for the first N seconds (0/undefined = whole clip). */
+  titleShowSeconds?: number;
   titleStyle?: RenderTitleStyle;
   subtitleStyle?: RenderSubtitleStyle;
   videoSrc: string;
@@ -113,7 +117,7 @@ export function ClipComposition(props: ClipCompositionProps) {
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
       <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
     </div> : <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 ? `scale(${zoom})` : undefined }}>
-      <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
+      <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={props.videoPosition} />
     </div>}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
@@ -121,7 +125,8 @@ export function ClipComposition(props: ClipCompositionProps) {
     }} />}
     {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
     <BrollLayer brolls={brolls} />
-    <CompositionOverlays {...props} logoSrc={post ? undefined : props.logoSrc} />
+    {/* On a post card the title is the post text, so the title overlay stays off. */}
+    <CompositionOverlays {...props} logoSrc={post ? undefined : props.logoSrc} titleEnabled={post ? false : props.titleEnabled} />
   </AbsoluteFill>;
 }
 

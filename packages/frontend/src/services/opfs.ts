@@ -19,6 +19,99 @@ async function getRootDir(): Promise<FileSystemDirectoryHandle> {
   return root.getDirectoryHandle(OPENCLIP_DIR, { create: true });
 }
 
+// ─── Linked files: big videos used in place instead of copied ──────────
+//
+// A 3-hour recording can be 5–10 GB. Copying it into browser storage doubles
+// the disk it needs and takes minutes on a slow laptop, so when the browser
+// gives us a file handle (Chrome/Edge desktop: the file picker or a drag and
+// drop), videos above LINK_MIN_BYTES are read straight from where they are.
+// The handle is kept in IndexedDB; after a restart the browser asks once to
+// allow reading it again (LinkedFileError 'permission'). Deleting a project
+// only forgets the link, never the original file.
+
+export const LINK_MIN_BYTES = 512 * 1024 * 1024;
+
+type Handle = FileSystemFileHandle & {
+  queryPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
+  requestPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
+};
+
+/** Handles that came with a File in this session (picker or drop). */
+const handlesByFile = new WeakMap<File, Handle>();
+export function rememberHandle(file: File, handle: FileSystemFileHandle): void { handlesByFile.set(file, handle as Handle); }
+
+/** Files linked this session, ready without asking again. */
+const linkedThisSession = new Map<string, File>();
+
+export class LinkedFileError extends Error {
+  constructor(readonly id: string, readonly reason: 'permission' | 'missing') {
+    super(reason === 'permission'
+      ? 'OpenClip needs your OK to read the video from your computer again.'
+      : 'The original video file was moved, renamed or deleted. Choose it again with Replace.');
+    this.name = 'LinkedFileError';
+  }
+}
+
+function linkDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('openclip-links', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('links');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function linkOp<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  const db = await linkDb();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const req = fn(db.transaction('links', mode).objectStore('links'));
+      req.onsuccess = () => resolve(req.result as T);
+      req.onerror = () => reject(req.error);
+    });
+  } finally { db.close(); }
+}
+const getLink = (id: string) => linkOp<Handle | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
+const putLink = (id: string, h: Handle) => linkOp<unknown>('readwrite', (s) => s.put(h, id));
+const delLink = (id: string) => linkOp<unknown>('readwrite', (s) => s.delete(id)).catch(() => undefined);
+
+/** Is this id a linked original, and can we read it right now? */
+export async function linkStatus(id: string): Promise<'none' | 'ready' | 'permission' | 'missing'> {
+  if (linkedThisSession.has(id)) return 'ready';
+  const h = await getLink(id);
+  if (!h) return 'none';
+  const perm = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
+  if (perm !== 'granted') return 'permission';
+  try { await h.getFile(); return 'ready'; } catch { return 'missing'; }
+}
+
+/** Ask to read a linked file again. Must run from a click. */
+export async function reconnectLinked(id: string): Promise<boolean> {
+  const h = await getLink(id);
+  if (!h) return false;
+  const perm = (await h.requestPermission?.({ mode: 'read' })) ?? 'granted';
+  return perm === 'granted';
+}
+
+async function readLinked(id: string): Promise<File | null> {
+  const mem = linkedThisSession.get(id);
+  if (mem) return mem;
+  const h = await getLink(id);
+  if (!h) return null;
+  let perm = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
+  if (perm !== 'granted') {
+    // Works when this read started from a click (export, find clips…).
+    try { perm = (await h.requestPermission?.({ mode: 'read' })) ?? perm; } catch { /* no user gesture */ }
+  }
+  if (perm !== 'granted') throw new LinkedFileError(id, 'permission');
+  try {
+    const f = await h.getFile();
+    linkedThisSession.set(id, f);
+    return f;
+  } catch {
+    throw new LinkedFileError(id, 'missing');
+  }
+}
+
 /**
  * Browser-imposed OPFS quota was hit. Caller can show a clean UI banner
  * instead of digging through a raw DOMException.
@@ -72,6 +165,17 @@ export async function opfsWriteFile(
   file: File | Blob,
   onProgress?: (pct: number) => void,
 ): Promise<void> {
+  const handle = file instanceof File ? handlesByFile.get(file) : undefined;
+  if (handle && file.size >= LINK_MIN_BYTES) {
+    try {
+      await putLink(id, handle);
+      linkedThisSession.set(id, file as File);
+      onProgress?.(100);
+      return;
+    } catch (err) {
+      console.warn('Could not link the file; copying it instead:', err);
+    }
+  }
   const dir = await getRootDir();
   const fileHandle = await dir.getFileHandle(id, { create: true });
   const writable = await fileHandle.createWritable();
@@ -83,9 +187,9 @@ export async function opfsWriteFile(
   try {
     while (offset < total) {
       const end = Math.min(offset + CHUNK, total);
-      const chunk = file.slice(offset, end);
-      const buf = await chunk.arrayBuffer();
-      await writable.write({ type: 'write', position: offset, data: buf });
+      // Pass the Blob slice itself: the browser streams it from disk without
+      // copying 64 MB into the JS heap (matters on 8 GB laptops with 3 h files).
+      await writable.write({ type: 'write', position: offset, data: file.slice(offset, end) });
       offset = end;
       if (onProgress) onProgress(Math.round((offset / total) * 100));
     }
@@ -113,8 +217,14 @@ export async function opfsWriteFile(
  */
 export async function opfsReadFile(id: string): Promise<File> {
   const dir = await getRootDir();
-  const fileHandle = await dir.getFileHandle(id);
-  return fileHandle.getFile();
+  try {
+    const fileHandle = await dir.getFileHandle(id);
+    return await fileHandle.getFile();
+  } catch (err) {
+    const linked = await readLinked(id);
+    if (linked) return linked;
+    throw err;
+  }
 }
 
 /**
@@ -126,7 +236,7 @@ export async function opfsFileExists(id: string): Promise<boolean> {
     await dir.getFileHandle(id);
     return true;
   } catch {
-    return false;
+    return linkedThisSession.has(id) || !!(await getLink(id));
   }
 }
 
@@ -175,6 +285,9 @@ export async function opfsReadBytes(id: string): Promise<Uint8Array> {
  * Delete a file from OPFS.
  */
 export async function opfsDeleteFile(id: string): Promise<void> {
+  // A linked original is only forgotten, never deleted.
+  linkedThisSession.delete(id);
+  await delLink(id);
   try {
     const dir = await getRootDir();
     await dir.removeEntry(id);

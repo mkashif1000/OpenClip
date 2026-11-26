@@ -16,6 +16,7 @@ const STORAGE = {
   pixabay: 'openclip_pixabay_key',
   openrouter: 'openclip_openrouter_key',
   openrouterModel: 'openclip_openrouter_model',
+  googleClientId: 'openclip_google_client_id',
 } as const;
 
 function readKey(name: keyof typeof STORAGE): string {
@@ -43,6 +44,8 @@ interface SettingsState {
   openrouterKey: string;
   /** OpenRouter model id; '' = best free model (ranked), 'openrouter/free' = let OpenRouter pick. */
   openrouterModel: string;
+  /** Google OAuth client ID for Drive import ('' = the one the site was built with, if any). */
+  googleClientId: string;
   settingsOpen: boolean;
   /** Section to show when the dialog opens. */
   settingsSection: 'transcription' | 'footage' | 'privacy' | 'models' | 'storage' | 'ai';
@@ -52,6 +55,7 @@ interface SettingsState {
   setPixabayKey: (key: string) => void;
   setOpenrouterKey: (key: string) => void;
   setOpenrouterModel: (model: string) => void;
+  setGoogleClientId: (id: string) => void;
   openSettings: (section?: SettingsState['settingsSection'] | unknown) => void;
   closeSettings: () => void;
 }
@@ -62,6 +66,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   pixabayKey: readKey('pixabay'),
   openrouterKey: readKey('openrouter'),
   openrouterModel: readKey('openrouterModel'),
+  googleClientId: readKey('googleClientId'),
   settingsOpen: false,
   settingsSection: 'transcription',
   setAssemblyaiKey: (key) => set({ assemblyaiKey: writeKey('assemblyai', key) }),
@@ -70,6 +75,7 @@ export const useSettingsStore = create<SettingsState>((set) => ({
   setPixabayKey: (key) => set({ pixabayKey: writeKey('pixabay', key) }),
   setOpenrouterKey: (key) => set({ openrouterKey: writeKey('openrouter', key) }),
   setOpenrouterModel: (model) => set({ openrouterModel: writeKey('openrouterModel', model) }),
+  setGoogleClientId: (id) => set({ googleClientId: writeKey('googleClientId', id) }),
   // Click handlers pass the event; only accept a real section name.
   openSettings: (section) => set({ settingsOpen: true, settingsSection: typeof section === 'string' ? (section as SettingsState['settingsSection']) : 'transcription' }),
   closeSettings: () => set({ settingsOpen: false }),

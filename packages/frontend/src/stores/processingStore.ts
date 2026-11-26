@@ -3,10 +3,8 @@ import type { RenderProgress } from '@/services/renderService';
 import type { StyleConfig, PIPConfig, Template } from '@/types';
 import { pickLookExport, isPortraitFormat } from '@/types';
 import type { LayoutType } from '@/services/canvasRenderer';
-import { renderClip, cancelRender, downloadBlob, getClipFilename } from '@/services/renderService';
-import { getPodcastStyleConfig } from '@/data/premadeTemplates';
+import { renderClip, cancelRender, downloadBlob, getClipFilename, onRenderCancel } from '@/services/renderService';
 import { useClipStore, flushPendingClipWrites } from './clipStore';
-import { useSettingsStore } from './settingsStore';
 
 import { getCurrentProjectId } from './projectStore';
 import { getPerformanceProfile, yieldToBrowser } from '@/services/performanceProfile';
@@ -91,12 +89,18 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
     let completed = 0;
     let failed = 0;
     const profile = getPerformanceProfile();
+    // Cancel stops the analysis steps before rendering too (face tracking, B-roll).
+    const pre = new AbortController();
+    const offCancel = onRenderCancel(() => pre.abort());
 
     // Resolve project styles + per-clip template assignments once up front.
     const { useStyleStore } = await import('./styleStore');
     const baseStyles = useStyleStore.getState().styles;
+    // One template per project (what every preview shows). Old per-clip
+    // picks are cleared so the export always matches the preview.
     const { useClipTemplateStore } = await import('./clipTemplateStore');
-    const assignments = useClipTemplateStore.getState().assignments;
+    useClipTemplateStore.getState().clearAll();
+    const assignments: Record<string, string> = {};
     const templateMap = new Map<string, Template>();
     try {
       const { dbGetTemplates } = await import('@/services/db');
@@ -113,17 +117,18 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
       // An assigned template provides the base styles/layout for this clip;
       // RePIP "Customize" overrides still take precedence on top.
-      const assignedId = assignments[clip.clip_id] ?? null;
-      const template = assignedId ? templateMap.get(assignedId) : undefined;
-      // A podcast template (selected per-clip on the Process page) resolves to
-      // its own StyleConfig; saved DB templates use their stored styles.
-      const podcastStyles = assignedId && !template ? getPodcastStyleConfig(assignedId) : undefined;
-      const base = podcastStyles ?? template?.styles ?? baseStyles;
+      const assignedId = clip.edits?.templateId ?? assignments[clip.clip_id] ?? null;
+      // A clip's own template (Export / Edit): the same resolver the previews
+      // use, so the render matches what you saw.
+      const { clipLook } = await import('@/lib/applyTemplate');
+      const look = clipLook(assignedId ?? undefined, [...templateMap.values()]);
+      const base = look ?? baseStyles;
+      const template = assignedId ? templateMap.get(assignedId.replace(/^saved:/, '')) : undefined;
 
-      // Box geometry lives in `export`; for a per-clip podcast template pull its
+      // Box geometry lives in `export`; for a per-clip template pull its
       // geometry so each clip's boxed layout is correct, while keeping global
       // encode settings (format/B-roll/face-tracking/silence) from the project.
-      const boxStyles = podcastStyles ?? template?.styles;
+      const boxStyles = look;
       const boxGeom = boxStyles ? pickLookExport(boxStyles.export) : {};
 
       const styleConfig: StyleConfig = {
@@ -222,7 +227,16 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       if (!override?.pip && !clip.edits?.layout && template?.layout && template.layout !== 'pip') layoutType = template.layout;
 
       // Resolve music
-      const selectedTrack = (project.music_tracks || []).find((t) => t.selected);
+      // Per-clip music (Export tab) beats the project's selected tracks;
+      // when multiple project tracks are selected, one is randomly assigned per clip.
+      const tracks = project.music_tracks || [];
+      const clipMusic = clip.edits?.musicTrack;
+      const projectSelected = tracks.filter((t) => t.selected);
+      const fallbackTrack = projectSelected.length > 1
+        ? projectSelected[Math.floor(Math.random() * projectSelected.length)]
+        : projectSelected[0];
+      const selectedTrack = clipMusic === 'none' ? undefined
+        : (clipMusic ? tracks.find((t) => t.path === clipMusic) : undefined) ?? fallbackTrack;
       const musicOpfsId = selectedTrack?.path || null;  // path stores OPFS id in new arch
 
       useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
@@ -274,7 +288,10 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
       // Face tracking pre-pass (auto-center the speaker).
       let faceTrack: { at(t: number): { x: number; y: number } | null } | null = null;
-      if (styleConfig.export.face_tracking !== false) {
+      // Framing set by hand in Edit: hold that point in frame for the whole clip.
+      const handFocus = (clip.edits?.layout ?? 'standard') === 'standard' ? clip.edits?.frameFocus : null;
+      if (handFocus) faceTrack = { at: () => ({ x: handFocus.x, y: handFocus.y }) } as typeof faceTrack;
+      if (!handFocus && styleConfig.export.face_tracking !== false) {
         try {
           set((s) => ({
             clipProgress: {
@@ -288,10 +305,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             startSec: clip.start_time,
             endSec: clip.end_time,
             mode: styleConfig.export.face_tracking_mode ?? 'smart',
+            signal: pre.signal,
           }).catch(() => null);
           // No usable face: follow the main subject instead, if that's turned on.
           if (!faceTrack && styleConfig.export.subject_tracking) {
-            faceTrack = await buildFaceTrack({ videoOpfsId, startSec: clip.start_time, endSec: clip.end_time, mode: 'subject' }).catch((err) => {
+            faceTrack = await buildFaceTrack({ videoOpfsId, startSec: clip.start_time, endSec: clip.end_time, mode: 'subject', signal: pre.signal }).catch((err) => {
               console.warn('Subject tracking unavailable:', err);
               return null;
             });
@@ -307,8 +325,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // Uses the AI clip-finder's search terms when present, otherwise
       // keywords from the transcript. Results are saved onto the clip so the
       // Edit tab shows them and the next export reuses them.
-      const { pexelsKey, pixabayKey } = useSettingsStore.getState();
-      if (!clip.edits?.brolls?.length && styleConfig.export.broll && (pexelsKey || pixabayKey) && layoutType !== 'pip') {
+      // (generateAutoBroll throws when there's neither a stock key nor a library.)
+      if (!clip.edits?.brolls?.length && styleConfig.export.broll && layoutType !== 'pip') {
         try {
           set((s) => ({
             clipProgress: { ...s.clipProgress, [clip.clip_id]: { percent: 2, eta: 0, currentFps: 0, phase: 'finding b-roll' } },
@@ -317,7 +335,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           const avoid = layoutType === 'hybrid' && pipStartSec != null && pipEndSec != null
             ? [{ start: clip.start_time + pipStartSec, end: clip.start_time + pipEndSec }]
             : [];
-          const result = await generateAutoBroll({ project, clip, vertical, avoidRanges: avoid });
+          const result = await generateAutoBroll({ project, clip, vertical, avoidRanges: avoid, signal: pre.signal });
           if (result.items.length) {
             await useClipStore.getState().updateClipEdits(clip.clip_id, { brolls: result.items });
           }
@@ -338,6 +356,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           const { opfsReadFile } = await import('@/services/opfs');
           const { probeVideoFile } = await import('@/services/ffmpegService');
           const items: import('@/services/renderService').BrollPlanItem[] = [];
+          const tracks: number[] = [];
           for (const b of userBrolls) {
             if (!get().isProcessing) break;
             try {
@@ -346,16 +365,22 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
               if (b.kind !== 'image') {
                 try { dur = (await probeVideoFile(file)).duration || 0; } catch { /* fall back to span dur */ }
               }
+              tracks.push(b.track ?? 0);
               items.push({
                 startSec: b.startSec, endSec: b.endSec, file,
                 clipDurationSec: Math.max(dur, b.endSec - b.startSec, 0.5),
-                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', placement: b.placement ?? null,
+                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', placement: b.placement ?? null, crop: b.crop ?? null,
               });
             } catch (err) {
               console.warn('Skipping B-roll item — file read failed:', err);
             }
           }
-          if (items.length) brollPlan = items;
+          // Rows: where full-screen pieces overlap, the higher row wins; boxes stack bottom to top.
+          if (items.length) {
+            const { flattenForExport } = await import('@/lib/brollTimeline');
+            brollPlan = flattenForExport(items.map((it, i) => ({ ...it, id: String(i), track: tracks[i] ?? 0 })))
+              .map(({ id: _id, track: _t, ...rest }) => rest as import('@/services/renderService').BrollPlanItem);
+          }
         } catch (err) {
           console.warn('User B-roll prep failed; falling through to auto planner:', err);
         }
@@ -460,6 +485,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       }
     }
 
+    offCancel();
+    // Clips left half-way (cancelled) go back to waiting, not "processing" forever.
+    for (const c of useClipStore.getState().clips) {
+      if (c.status === 'processing') useClipStore.getState().updateClipStatus(c.clip_id, 'pending');
+    }
     set({ isProcessing: false });
     const snapshot = readQueue();
     if (snapshot?.projectId === projectId && snapshot.completed.length + snapshot.failed.length >= snapshot.clipIds.length) writeQueue(null);
@@ -467,7 +497,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
   cancelRendering: () => {
     cancelRender();
-    set({ isProcessing: false });
+    // Clear the half-done progress bars so nothing looks stuck.
+    set({ isProcessing: false, clipProgress: {} });
   },
 
   resumeQueue: async () => {

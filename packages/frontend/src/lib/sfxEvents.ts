@@ -4,9 +4,9 @@ import { timeToSeconds } from '@viral-clipper/shared/utils';
 
 /**
  * When the automatic sound effects fire, on the output timeline:
- * a pop when an emoji appears, a whoosh when auto zoom punches in.
+ * a pop when an emoji appears, a quick whoosh when auto zoom punches in.
  */
-export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ start: number; end: number }> | null): Array<{ t: number; kind: 'whoosh' | 'pop' }> {
+export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ start: number; end: number }> | null): Array<{ t: number; kind: 'zoom' | 'pop' }> {
   const toOut = (t: number): number | null => {
     if (!keeps) return t - clip.start_time;
     let acc = 0;
@@ -17,7 +17,7 @@ export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ sta
     }
     return null;
   };
-  const out: Array<{ t: number; kind: 'whoosh' | 'pop' }> = [];
+  const out: Array<{ t: number; kind: 'zoom' | 'pop' }> = [];
   const exp = style.export;
   if (exp.auto_emoji && clip.emojis?.length) {
     const want = new Set(clip.emojis.map((e) => e.word));
@@ -38,7 +38,8 @@ export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ sta
     for (const e of clip.entries) {
       const t = timeToSeconds(e.start) + 0.2;
       const z = autoZoomAt(clip.entries, keys, t);
-      if (z > prev + 0.05) { const o = toOut(timeToSeconds(e.start)); if (o != null) out.push({ t: o, kind: 'whoosh' }); }
+      // The punch-in eases out over 0.12 s: its fastest point is right at the start.
+      if (z > prev + 0.05) { const o = toOut(timeToSeconds(e.start) + 0.03); if (o != null) out.push({ t: o, kind: 'zoom' }); }
       prev = z;
     }
   }

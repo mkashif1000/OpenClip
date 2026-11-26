@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Play, Pause, Volume2, X, Upload, ChevronUp, ChevronDown } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
-import { opfsWriteFile, opfsGetBlobUrl } from '@/services/opfs';
+import { opfsWriteFile, opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
+import { dbRegisterFile, dbDeleteFileEntry } from '@/services/db';
 import type { MusicTrack } from '@/types';
 
 interface MusicPanelProps {
@@ -18,34 +19,84 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
   const [importing, setImporting] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const blobUrlsRef = useRef<Record<string, string>>({});
+
+  blobUrlsRef.current = blobUrls;
+
+  // Revoke all track object URLs and stop playback when unmounting.
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      audioRef.current = null;
+      for (const url of Object.values(blobUrlsRef.current)) {
+        URL.revokeObjectURL(url);
+      }
+      blobUrlsRef.current = {};
+    };
+  }, []);
 
   // Load tracks from project state
   useEffect(() => {
-    if (project?.music_tracks?.length) {
-      setTracks(project.music_tracks);
-      const firstSelected = project.music_tracks.find((t: MusicTrack) => t.selected);
-      if (firstSelected) onTrackSelect?.(firstSelected);
-    }
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setPlayingPath(null);
+    const nextTracks = project?.music_tracks ?? [];
+    setTracks(nextTracks);
+    const firstSelected = nextTracks.find((t: MusicTrack) => t.selected);
+    onTrackSelect?.(firstSelected ?? null);
   }, [project?.project_id]);
 
-  // Resolve blob URLs for tracks stored in OPFS
+  // Resolve blob URLs for tracks stored in OPFS and revoke removed track URLs.
   useEffect(() => {
+    let cancelled = false;
+    const activePaths = new Set(tracks.map((t) => t.path));
+
+    setBlobUrls((prev) => {
+      let changed = false;
+      const next: Record<string, string> = {};
+      for (const [p, url] of Object.entries(prev)) {
+        if (activePaths.has(p)) {
+          next[p] = url;
+        } else {
+          URL.revokeObjectURL(url);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+
     const resolve = async () => {
       const newUrls: Record<string, string> = {};
       for (const track of tracks) {
-        if (track.path && !blobUrls[track.path]) {
+        if (track.path && !blobUrlsRef.current[track.path]) {
           try {
-            newUrls[track.path] = await opfsGetBlobUrl(track.path);
+            const url = await opfsGetBlobUrl(track.path);
+            if (cancelled) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            newUrls[track.path] = url;
           } catch {
             // file may not be in OPFS yet (e.g., old data)
           }
         }
       }
-      if (Object.keys(newUrls).length > 0) {
-        setBlobUrls((prev) => ({ ...prev, ...newUrls }));
+      if (!cancelled && Object.keys(newUrls).length > 0) {
+        setBlobUrls((prev) => {
+          const merged = { ...prev };
+          for (const [p, url] of Object.entries(newUrls)) {
+            if (merged[p] && merged[p] !== url) URL.revokeObjectURL(url);
+            else merged[p] = url;
+          }
+          return merged;
+        });
       }
     };
-    resolve();
+    void resolve();
+
+    return () => {
+      cancelled = true;
+    };
   }, [tracks]);
 
   const saveAndNotify = async (updated: MusicTrack[]) => {
@@ -85,15 +136,20 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
     const newTracks: MusicTrack[] = [...tracks];
 
     for (const file of files) {
+      // Avoid duplicates before writing to OPFS
+      if (newTracks.some((t) => t.filename === file.name)) continue;
+
       const opfsId = `${project.project_id}_music_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
       await opfsWriteFile(opfsId, file);
-      const blobUrl = await opfsGetBlobUrl(opfsId);
-      setBlobUrls((prev) => ({ ...prev, [opfsId]: blobUrl }));
-
-      // Avoid duplicates
-      if (!newTracks.find((t) => t.filename === file.name)) {
-        newTracks.push({ path: opfsId, filename: file.name, volume: 0.1, selected: false });
-      }
+      await dbRegisterFile({
+        file_id: opfsId,
+        opfs_id: opfsId,
+        project_id: project.project_id,
+        filename: file.name,
+        file_type: 'music',
+        size_bytes: file.size,
+      });
+      newTracks.push({ path: opfsId, filename: file.name, volume: 0.1, selected: false });
     }
 
     await saveAndNotify(newTracks);
@@ -112,8 +168,14 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
   };
 
   const removeTrack = async (idx: number) => {
+    const removed = tracks[idx];
+    if (removed && playingPath === removed.path) stopAudio();
     const updated = tracks.filter((_, i) => i !== idx);
     await saveAndNotify(updated);
+    if (removed?.path) {
+      await opfsDeleteFile(removed.path).catch(() => {});
+      await dbDeleteFileEntry(removed.path).catch(() => {});
+    }
   };
 
   const playAudio = (track: MusicTrack) => {

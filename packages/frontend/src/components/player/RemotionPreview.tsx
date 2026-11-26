@@ -1,3 +1,5 @@
+import { pickLookExport } from '@/types';
+import { objectPositionFor } from '@/services/frameFocus';
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
@@ -43,6 +45,8 @@ interface RemotionPreviewProps {
   style?: React.CSSProperties;
   // Overrides for per-clip customization (Re-PIP modal)
   overrideSubtitle?: SubtitleStyle;
+  /** This clip's own template (captions, title, frame); the project's when absent. */
+  overrideLook?: import('@/types').StyleConfig | null;
   overrideTitle?: TitleStyle;
   overridePip?: PipPreviewOverride;
   /** Forwarded ref to the underlying Remotion Player for external control. */
@@ -57,6 +61,8 @@ interface RemotionPreviewProps {
   frame?: import('@viral-clipper/shared/rendering/frames').FrameOptions;
   /** Source video width / height (split layouts fit crops with it). */
   sourceAspect?: number;
+  /** Full frame: the point of the source to keep centred (from Edit, or found automatically). */
+  frameFocus?: { x: number; y: number } | null;
   /** Per-region source crops for split layouts (normalized [0,1], region order). */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>;
   /** Clip-relative window (seconds) the split layout applies in. */
@@ -95,6 +101,7 @@ export function RemotionPreview({
   loop = true,
   style,
   overrideSubtitle,
+  overrideLook,
   overrideTitle,
   overridePip,
   playerRef,
@@ -103,6 +110,7 @@ export function RemotionPreview({
   splitLayout,
   regionCrops,
   sourceAspect,
+  frameFocus,
   frame,
   splitRange,
   titleWordColors,
@@ -115,9 +123,9 @@ export function RemotionPreview({
   wordTimes,
 }: RemotionPreviewProps) {
   const { styles } = useStyleStore();
-  const { export: exp } = styles;
-  const subtitle = overrideSubtitle ?? styles.subtitle;
-  const title = overrideTitle ?? styles.title;
+  const exp = overrideLook ? { ...styles.export, ...pickLookExport(overrideLook.export) } : styles.export;
+  const subtitle = overrideSubtitle ?? overrideLook?.subtitle ?? styles.subtitle;
+  const title = overrideTitle ?? overrideLook?.title ?? styles.title;
 
   const sourceWidth = width ?? exp.width;
   const sourceHeight = height ?? exp.height;
@@ -151,6 +159,7 @@ export function RemotionPreview({
     // Title style
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
     titleEnabled: title.enabled,
+    titleShowSeconds: title.show_seconds,
     titleFontSize: title.font_size ?? undefined,
     titleFontColor: title.font_color,
     titleBgColor: title.bg_color,
@@ -166,11 +175,12 @@ export function RemotionPreview({
     titleAccentColor: title.accent_color ?? '#FF4D4D',
     titleWordColors: titleWordColors ?? clip?.edits?.titleColors,
     // Boxed layout (centered rounded inset) — only meaningful for ClipComposition.
-    ...(boxed ? { boxed: true, boxRadiusPx, boxWidthPct, boxHeightPct, boxYPct,
+    ...(boxed ? { boxed: true, boxRadiusPx: Math.round((boxRadiusPx ?? 40) * previewScale), boxWidthPct, boxHeightPct, boxYPct,
       frame: frame ?? { style: exp.frame ?? 'none', name: exp.frame_name, handle: exp.frame_handle, verified: exp.frame_verified, bg: exp.frame_bg } } : {}),
     // Pass through B-roll overlays so the live preview shows what the export
     // will actually render at each broll span.
     ...(brolls && brolls.length ? { brolls } : {}),
+    ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { videoPosition: objectPositionFor(frameFocus, sourceAspect, compWidth / compHeight) } : {}),
     // MultiSplitComposition needs the layout name to pick its regions.
     ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),

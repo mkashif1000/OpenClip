@@ -352,3 +352,11 @@ select:not([multiple]) {
 }
 select:not([multiple]):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 select option, select optgroup { background: #1e2128; color: var(--color-text); }
+
+/* Text fields that already light up their own box when focused (a ring or
+   border class on the field or its wrapper) don't get the extra outline too. */
+[class*="focus-within:ring"] :is(input, textarea):focus-visible,
+[class*="focus-within:border"] :is(input, textarea):focus-visible,
+:is(input, textarea)[class*="focus:ring"]:focus-visible,
+:is(input, textarea)[class*="focus:border"]:focus-visible,
+:is(input, textarea)[class*="focus-visible:ring"]:focus-visible { outline: none; }

@@ -1,4 +1,8 @@
+import { TemplateGallery } from '@/components/templates/TemplateGallery';
+import { AskVideo } from '@/components/import/AskVideo';
+import { BatchQueue } from '@/components/import/BatchQueue';
 import { useEffect, useState } from 'react';
+import { Select } from '@/components/ui/Select';
 import {
   Film, Loader2, Check, ArrowRight, Wand2,
   Download, RotateCcw, HardDrive, Cpu, Cloud,
@@ -12,6 +16,8 @@ import { SPEECH_MODEL } from '@/services/modelManager';
 import { AiClipsGenerator } from '@/components/import/AiClipsGenerator';
 import { VisualNotesPanel } from '@/components/import/VisualNotesPanel';
 import { VideoSignalsPanel } from '@/components/import/VideoSignalsPanel';
+import { StudioPreview } from '@/components/studio/StudioPreview';
+import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
 import {
   AdvancedVideoSection as VideoSection,
   ImportFileButton as FileUploadButton,
@@ -26,6 +32,8 @@ export function ImportTab() {
   const { clips, loadJsonClips } = useClipStore();
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const [clipNotice, setClipNotice] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const previewClip = clips.find((c) => c.clip_id === previewId) ?? [...clips].sort((a, b) => (b.score || 0) - (a.score || 0))[0] ?? null;
 
   const hasVideo = !!currentProject?.video_file;
   const hasSrt = !!currentProject?.srt_file;
@@ -67,6 +75,7 @@ export function ImportTab() {
         </div>
       </div>
 
+      <BatchQueue />
       <div className="import-grid" data-ready={currentStep === 'ready'}>
       <ol className="advanced-import-steps">
         <li>
@@ -98,7 +107,7 @@ export function ImportTab() {
           <StepCard
             step={3}
             title="Find clips with AI"
-            description="Copy one prompt into any free AI chatbot, then paste its reply here."
+            description="One click with a free AI key, or copy one prompt into any free chatbot and paste the reply."
             done={hasClips}
             active={currentStep === 'json'}
             open={isOpen('json')}
@@ -108,6 +117,7 @@ export function ImportTab() {
             <div className="advanced-clips-flow">
               <p className="advanced-import-note">The prompt includes your transcript. Pasting it into a chatbot shares that text with the provider you choose.</p>
               <AiClipsGenerator />
+              <AskVideo />
               <VisualNotesPanel />
 
               <details className="advanced-json-import">
@@ -154,7 +164,27 @@ export function ImportTab() {
           onProcess={() => setActiveTab('process')}
           onStyle={() => setActiveTab('style')}
           onRefine={() => setReopened('json')}
+          selectedId={previewClip?.clip_id ?? null}
+          onSelect={setPreviewId}
+          videoId={currentProject?.video_file?.path}
         />
+      )}
+      {currentStep === 'ready' && hasVideo && (
+        <section aria-label="Live preview" className="import-preview">
+          <StudioPreview clips={clips} clip={previewClip} onClip={setPreviewId} />
+        </section>
+      )}
+      {currentStep === 'ready' && hasVideo && (
+        <section aria-label="Templates" className="import-templates">
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-text">Template</h2>
+              <p className="text-xs text-text-dim">The look of every clip: captions, title and layout. Pick one to see it in the preview.</p>
+            </div>
+            <button type="button" onClick={() => setActiveTab('style')} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Customize or save your own</button>
+          </div>
+          <TemplateGallery cardWidth={112} />
+        </section>
       )}
       </div>
 
@@ -224,9 +254,11 @@ function StepCard({
 // ─── Ready (terminal) card ──────────────────────────────────────────────
 
 function ReadyCard({
-  clips, onEdit, onProcess, onStyle, onRefine,
+  clips, onEdit, onProcess, onStyle, onRefine, selectedId, onSelect, videoId,
 }: {
+  videoId?: string;
   clips: ClipData[]; onEdit: (clipId?: string) => void; onProcess: () => void; onStyle: () => void; onRefine: () => void;
+  selectedId: string | null; onSelect: (id: string) => void;
 }) {
   const [rank, setRank] = useState<'ai' | 'video' | 'both'>('ai');
   const hasSignals = clips.some((c) => c.signals);
@@ -254,17 +286,24 @@ function ReadyCard({
           ))}
         </div>
       )}
-      <ul className="advanced-ready-list">
+      <ul className="advanced-ready-grid">
         {sorted.map((c) => (
-          <li key={c.clip_id}>
-            <button type="button" onClick={() => onEdit(c.clip_id)} title="Open in Edit">
-              <span className="advanced-ready-score tabular" data-tone={value(c) >= 80 ? 'high' : value(c) >= 50 ? 'mid' : 'low'}
-                title={c.signals ? `AI ${c.score || '–'} · Video ${c.signals.score} (energy ${c.signals.energy}, big moments ${c.signals.peaks}${c.signals.reactions != null ? `, reactions ${c.signals.reactions}` : ''}${c.signals.faces != null ? `, faces ${c.signals.faces}` : ''})` : undefined}>
-                {value(c) >= 0 ? value(c) || '–' : '–'}
+          <li key={c.clip_id} data-selected={c.clip_id === selectedId} className="advanced-ready-item">
+            <button type="button" onClick={() => onSelect(c.clip_id)} aria-pressed={c.clip_id === selectedId} title="Preview this clip" className="advanced-ready-pick">
+              {videoId && <ClipThumbnail fileId={videoId} timeSec={c.start_time + Math.min(2, c.duration / 3)} className="advanced-ready-thumb" />}
+              <span className="advanced-ready-info">
+                <span className="advanced-ready-row">
+                  <span className="advanced-ready-score tabular" data-tone={value(c) >= 80 ? 'high' : value(c) >= 50 ? 'mid' : 'low'}
+                    title={c.signals ? `AI ${c.score || '–'} · Video ${c.signals.score} (energy ${c.signals.energy}, big moments ${c.signals.peaks}${c.signals.reactions != null ? `, reactions ${c.signals.reactions}` : ''}${c.signals.faces != null ? `, faces ${c.signals.faces}` : ''})` : undefined}>
+                    {value(c) >= 0 ? value(c) || '–' : '–'}
+                  </span>
+                  <span className="advanced-ready-dur tabular">{Math.round(c.duration)} s</span>
+                </span>
+                <span className="advanced-ready-title">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
+                {(c.reason || c.description) && <span className="advanced-ready-reason">{c.reason || c.description}</span>}
               </span>
-              <span className="advanced-ready-title">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
-              <span className="advanced-ready-dur tabular">{Math.round(c.duration)}s</span>
             </button>
+            <button type="button" className="advanced-ready-edit" onClick={() => onEdit(c.clip_id)} aria-label={`Edit ${c.edits?.customTitle || c.title}`}>Edit</button>
           </li>
         ))}
       </ul>
@@ -281,6 +320,7 @@ function ReadyCard({
         <button type="button" onClick={onStyle} className="advanced-ready-link">Choose a caption style</button>
         <button type="button" onClick={onRefine} className="advanced-ready-link">Not quite right? Ask again</button>
       </div>
+      <div className="mt-4"><AskVideo /></div>
     </section>
   );
 }
@@ -335,40 +375,13 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
     setError(null);
     setProgress({ pct: 0, detail: 'Starting' });
     try {
-      const onProgress = (p: { pct: number; detail?: string }) => setProgress({ pct: p.pct, detail: p.detail });
-      const args = { videoOpfsId: proj.video_file.path, durationSec: proj.video_file.duration, onProgress, language };
-
-      let result: { srtText: string; words: Array<{ t0: number; t1: number; text: string }> };
-      if (engine === 'assemblyai') {
-        const { transcribeWithAssemblyAI } = await import('@/services/assemblyTranscribe');
-        result = await transcribeWithAssemblyAI({ ...args, apiKey: assemblyaiKey });
-      } else {
-        const { transcribeVideo } = await import('@/services/whisperService');
-        result = await transcribeVideo(args);
-      }
-      // Your word fixes ("open clip" → "OpenClip") apply to every new transcript.
-      const { applyWordFixes } = await import('@/lib/wordFixes');
-      const srtText = applyWordFixes(result.srtText);
-      const words = result.words.map((w) => ({ ...w, text: applyWordFixes(w.text) }));
-      if (!words.length) throw new Error('No speech detected in the video');
-
-      const label = engine === 'assemblyai' ? 'AI Transcript (AssemblyAI).srt' : 'AI Transcript (Whisper).srt';
-      const enc = new TextEncoder();
-      const { opfsWriteBytes } = await import('@/services/opfs');
-      const { dbRegisterFile } = await import('@/services/db');
-      const srtId = `${proj.project_id}_srt_whisper`;
-      const wordsId = `${proj.project_id}_words`;
-      const srtBytes = enc.encode(srtText);
-      const wordBytes = enc.encode(JSON.stringify(words));
-      await opfsWriteBytes(srtId, srtBytes);
-      await opfsWriteBytes(wordsId, wordBytes);
-      (await import('@/services/wordTimeline')).clearWordTimelineCache();
-      await dbRegisterFile({ file_id: srtId, filename: label, file_type: 'srt', size_bytes: srtBytes.length, opfs_id: srtId, project_id: proj.project_id });
-      await dbRegisterFile({ file_id: wordsId, filename: 'whisper-words.json', file_type: 'words', size_bytes: wordBytes.length, opfs_id: wordsId, project_id: proj.project_id });
-      await updateCurrentProject({
-        srt_file: { file_id: srtId, filename: label, file_type: 'srt', size_bytes: srtBytes.length, path: srtId },
-        whisper_words: wordsId,
+      const { transcribeProject } = await import('@/services/transcribeProject');
+      const updates = await transcribeProject(proj, {
+        engine, language, assemblyaiKey,
+        onProgress: (p) => setProgress({ pct: p.pct, detail: p.detail }),
       });
+      // Saved to the database already; this refreshes the open project.
+      await updateCurrentProject(updates);
       setProgress({ pct: 100, detail: 'Done' });
     } catch (err) {
       console.error('Transcription failed:', err);
@@ -410,9 +423,8 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       {engine === 'local' && (
         <label className="advanced-transcribe-language">
           <span><strong>Transcript language</strong><span>Choose a language or let Whisper detect it.</span></span>
-          <select aria-label="Transcript language" value={language} onChange={(e) => setLanguage(e.target.value)} disabled={running}>
-            <option value="auto">Auto detect</option><option value="en">English</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="pt">Portuguese</option><option value="hi">Hindi</option><option value="ar">Arabic</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option>
-          </select>
+          <Select ariaLabel="Transcript language" value={language} onChange={setLanguage} disabled={running} className="min-w-[150px]"
+            options={[['auto', 'Auto detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']].map(([value, label]) => ({ value, label }))} />
         </label>
       )}
 

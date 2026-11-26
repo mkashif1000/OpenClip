@@ -143,7 +143,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       clips: [],
       // New projects start on a good-looking default (bold captions + title)
       // so skipping the Style step never produces unstyled clips.
-      styles: getPodcastStyleConfig('pod_title_captions') ?? {
+      // …or the template you picked last time (remembered across projects).
+      styles: (await import('@/lib/applyTemplate')).stylesForTemplate((await import('@/lib/applyTemplate')).rememberedTemplate(), await (await import('@/services/db')).dbGetTemplates().catch(() => []))?.styles ?? getPodcastStyleConfig('pod_title_captions') ?? {
         subtitle: { ...DEFAULT_SUBTITLE_STYLE },
         title: { ...DEFAULT_TITLE_STYLE },
         export: { ...DEFAULT_EXPORT },

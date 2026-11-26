@@ -1,6 +1,8 @@
 import { useStyleStore } from '@/stores/styleStore';
+import { Select } from '@/components/ui/Select';
 import { FORMAT_PRESETS, formatAspect } from '@/types';
 import { cn } from '@/lib/cn';
+import { SafeAreaPicker } from '@/components/player/SafeAreaPicker';
 
 export function ExportFormatPanel({ hideFormats }: { hideFormats?: boolean } = {}) {
   const { styles, setExportSettings } = useStyleStore();
@@ -53,40 +55,20 @@ export function ExportFormatPanel({ hideFormats }: { hideFormats?: boolean } = {
         </div>
         <div>
           <label className="block text-xs text-text-muted mb-1">Encoding speed</label>
-          <select
-            value={current.preset}
-            onChange={(e) => setExportSettings({ preset: e.target.value })}
-            className="w-full px-3 py-2 rounded-lg bg-input border border-border text-text text-sm focus:outline-none focus:border-accent"
-          >
-            <option value="ultrafast">Ultrafast</option>
-            <option value="fast">Fast</option>
-            <option value="medium">Medium</option>
-            <option value="slow">Slow (better quality)</option>
-          </select>
+          <Select ariaLabel="Encoding speed" className="w-full" value={current.preset} onChange={(v) => setExportSettings({ preset: v })}
+            options={[{ value: 'ultrafast', label: 'Ultrafast' }, { value: 'fast', label: 'Fast' }, { value: 'medium', label: 'Medium' }, { value: 'slow', label: 'Slow (best quality)' }]} />
         </div>
       </div>
 
 
       <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-input p-3">
         <span><span className="block text-xs font-medium text-text">Face tracking strategy</span><span className="mt-1 block text-xs text-text-muted">Smart mode follows the same speaker before switching to a clearly closer face.</span></span>
-        <select value={current.face_tracking_mode ?? 'smart'} onChange={(e) => setExportSettings({ face_tracking_mode: e.target.value as 'smart' | 'largest' | 'active' })} className="rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-text">
-          <option value="active">Whoever is talking</option><option value="smart">Smart speaker</option><option value="largest">Largest face</option>
-        </select>
+        <Select ariaLabel="Face tracking mode" size="sm" value={current.face_tracking_mode ?? 'smart'} onChange={(v) => setExportSettings({ face_tracking_mode: v as 'smart' | 'largest' | 'active' })}
+          options={[{ value: 'active', label: 'Whoever is talking' }, { value: 'smart', label: 'Smart speaker' }, { value: 'largest', label: 'Largest face' }]} />
       </label>
 
 
-      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-input p-3">
-        <input
-          type="checkbox"
-          checked={!!current.show_safe_zones}
-          onChange={(e) => setExportSettings({ show_safe_zones: e.target.checked })}
-          className="mt-0.5 h-4 w-4 accent-white"
-        />
-        <span>
-          <span className="block text-xs font-medium text-text">Show social safe zones in preview</span>
-          <span className="mt-1 block text-xs leading-4 text-text-muted">Preview guide only — guides are never burned into the exported video.</span>
-        </span>
-      </label>
+      <SafeAreaPicker />
     </div>
   );
 }

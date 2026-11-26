@@ -4,12 +4,15 @@ import {
   Image, Info, ShieldAlert, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { builtInClientId } from '@/services/googleDrive';
 import './settings-connections.css';
 
 const REFERRAL_URL = 'https://assemblyai.cello.so/WD1pBz3juBB';
 
 interface ProviderKeyCardProps {
-  name: 'AssemblyAI' | 'Pexels' | 'Pixabay';
+  name: string;
+  /** Field label (default "<name> API key"). */
+  fieldLabel?: string;
   icon: LucideIcon;
   description: string;
   dashboardUrl: string;
@@ -19,7 +22,7 @@ interface ProviderKeyCardProps {
 }
 
 function ProviderKeyCard({
-  name, icon: Icon, description, dashboardUrl, savedKey, onSave, onRemove,
+  name, icon: Icon, description, dashboardUrl, savedKey, onSave, onRemove, fieldLabel,
 }: ProviderKeyCardProps) {
   const id = useId();
   const [draft, setDraft] = useState(savedKey);
@@ -60,7 +63,7 @@ function ProviderKeyCard({
       </div>
       <p className="settings-provider-description" id={`${id}-description`}>{description}</p>
       <div className="settings-provider-field">
-        <label className="settings-provider-label" htmlFor={`${id}-key`}>{name} API key</label>
+        <label className="settings-provider-label" htmlFor={`${id}-key`}>{fieldLabel ?? `${name} API key`}</label>
         <div
           className="settings-provider-input-group"
           onBlur={(event) => {
@@ -112,7 +115,7 @@ function ProviderKeyCard({
           </button>
         </div>
         <a className="settings-provider-link" href={dashboardUrl} target="_blank" rel="noopener noreferrer">
-          Get {name} key <ExternalLink size={12} aria-hidden="true" />
+          {name === 'Google Drive' ? 'Open Google Cloud' : `Get ${name} key`} <ExternalLink size={12} aria-hidden="true" />
         </a>
       </div>
       <p className="settings-provider-feedback" role="status" aria-live="polite" aria-atomic="true" aria-label={`${name} key update`}>
@@ -133,7 +136,7 @@ function ProviderKeyCard({
 export function SettingsConnections({ section }: { section: 'transcription' | 'footage' }) {
   const {
     assemblyaiKey, setAssemblyaiKey, clearAssemblyaiKey,
-    pexelsKey, setPexelsKey, pixabayKey, setPixabayKey,
+    pexelsKey, setPexelsKey, pixabayKey, setPixabayKey, googleClientId, setGoogleClientId,
   } = useSettingsStore();
 
   return (
@@ -181,6 +184,16 @@ export function SettingsConnections({ section }: { section: 'transcription' | 'f
             savedKey={pixabayKey}
             onSave={setPixabayKey}
             onRemove={() => setPixabayKey('')}
+          />
+          <ProviderKeyCard
+            name="Google Drive"
+            fieldLabel="Google OAuth client ID"
+            icon={HardDrive}
+            description={`Import videos and B-roll from your Drive. Free: create a Google Cloud project, enable the Drive API, add an OAuth client ID of type "Web application" with ${location.origin} as an authorised JavaScript origin and ${location.origin}/google-auth.html as a redirect URI, then paste the ID here.${builtInClientId ? ' This site already has one; paste yours only to use your own.' : ''}`}
+            dashboardUrl="https://console.cloud.google.com/apis/credentials"
+            savedKey={googleClientId}
+            onSave={setGoogleClientId}
+            onRemove={() => setGoogleClientId('')}
           />
         </div>
       )}

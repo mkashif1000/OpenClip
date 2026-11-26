@@ -29,7 +29,7 @@ async function main() {
   styles.export = { ...styles.export, width: 1080, height: 1920, crf: 18, face_tracking: false };
   await dbSaveClips(project.project_id, clips);
   await dbSaveStyles(project.project_id, styles);
-  const savedStyles = getPodcastStyleConfig('pod_boxed_video')!;
+  const savedStyles = getPodcastStyleConfig('social_blur')!;
   savedStyles.export.box_width = 64;
   savedStyles.subtitle.primary_color = '#00FF00';
   savedStyles.subtitle.preset = 'minimal';

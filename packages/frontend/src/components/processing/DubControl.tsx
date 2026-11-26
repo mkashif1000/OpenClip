@@ -5,6 +5,7 @@ import { VOICES } from '@/services/ttsService';
 import { voiceModel } from '@/services/modelManager';
 import { languageName } from '@/services/translationService';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
+import { Select } from '@/components/ui/Select';
 
 /**
  * Heavy, optional dubbing: a local voice reads the translated captions over a
@@ -40,15 +41,9 @@ export function DubControl({ language, disabled }: { language: string; disabled?
       </label>
       {current && (
         <>
-          <select
-            aria-label="Dubbing voice"
-            value={current.id}
-            disabled={disabled}
-            onChange={(e) => setExportSettings({ dub_voice: e.target.value })}
-            className="w-full rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text"
-          >
-            {voices.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.sizeMB} MB</option>)}
-          </select>
+          <Select ariaLabel="Dubbing voice" value={current.id} disabled={disabled} className="w-full"
+            onChange={(v) => setExportSettings({ dub_voice: v })}
+            options={voices.map((v) => ({ value: v.id, label: v.name, hint: `${v.sizeMB} MB download` }))} />
           {ready === false && model && <ModelPrompt model={model} compact />}
           <p className="flex gap-2 text-xs leading-5 text-text">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />

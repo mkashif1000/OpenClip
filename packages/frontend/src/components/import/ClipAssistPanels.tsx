@@ -3,6 +3,7 @@ import { Check, Copy, Heart, ListTree, Loader2, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { RETRY_CHIPS, moreLikeText, type Topic } from '@/lib/clipAssist';
 import type { ClipData } from '@/types';
+import { Select } from '@/components/ui/Select';
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
@@ -121,10 +122,8 @@ export function RetryPanel({ clips, auto, busy, followUp, onRun }: {
             {c.label}
           </button>
         ))}
-        <select value={like} onChange={(e) => setLike(e.target.value)} aria-label="More like a clip" className="rounded-full px-3 py-1.5 text-xs">
-          <option value="">More like…</option>
-          {clips.map((c) => <option key={c.clip_id} value={c.clip_id}>Clip {c.index}: {(c.edits?.customTitle ?? c.title).slice(0, 40)}</option>)}
-        </select>
+        <Select ariaLabel="More like a clip" size="sm" value={like} onChange={setLike} placeholder="More like…" className="rounded-full"
+          options={[{ value: '', label: 'No preference' }, ...clips.map((c) => ({ value: c.clip_id, label: `Clip ${c.index}: ${(c.edits?.customTitle ?? c.title).slice(0, 40)}` }))]} />
       </div>
       <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Anything else? e.g. Only the parts about hiring"
         aria-label="Other feedback"

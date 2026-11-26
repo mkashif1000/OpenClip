@@ -1,6 +1,6 @@
 import { drawLookCaption, type CaptionActive, type CaptionEntrance } from './captionLook';
 import type { SubtitleEntry } from '../types/index';
-import { fontStack } from './fonts';
+import { fontStack, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
 import type { DuoCaptionConfig } from './duoConfig';
 import { drawDuoCaption } from './duoRenderer';
@@ -24,8 +24,8 @@ export function resolveSubtitleStyle(style: Partial<SubtitleStyle>, width: numbe
     ...style,
     primaryColor: style.primaryColor ?? '#FFFFFF', highlightColor: style.highlightColor ?? '#FFFF00',
     outlineColor: style.outlineColor ?? '#000000', outlineWidth: style.outlineWidth ?? 4,
-    fontSize: style.fontSize ?? (height >= width ? 62 : 36), fontName: style.fontName || 'Arial',
-    bold: style.bold ?? true, marginV: style.marginV ?? (height >= width ? 120 : 60),
+    fontSize: style.fontSize ?? (height >= width ? 46 : 34), fontName: style.fontName || 'Arial',
+    bold: style.bold ?? true, marginV: style.marginV ?? (height >= width ? 380 : 60),
     maxWidthPct: style.maxWidthPct ?? 90, preset: style.preset ?? 'karaoke',
   };
 }
@@ -129,7 +129,7 @@ export function drawTitleOverlay(
   const rawWords = displayTitle.trim().split(/\s+/).filter(Boolean);
   const words: TitleWord[] = rawWords.map((t, i) => ({ text: t, tier: style.wordColors?.[i] ?? 0 }));
 
-  ctx.font = `${style.italic ? 'italic ' : ''}${style.bold === false ? 'normal' : 'bold'} ${style.fontSize}px ${fontStack(style.fontName)}`;
+  ctx.font = `${style.italic ? 'italic ' : ''}${style.bold === false || isSingleWeightFont(style.fontName) ? 'normal' : 'bold'} ${style.fontSize}px ${fontStack(style.fontName)}`;
   const spacing = style.letterSpacing ?? 0;
   const measure = (text: string) => spacing === 0 ? ctx.measureText(text).width
     : [...text].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + Math.max(0, [...text].length - 1) * spacing;
@@ -170,6 +170,14 @@ export function drawTitleOverlay(
     boxY = height - boxH - style.padding;
   } else {
     boxY = style.padding;
+  }
+  // Vertical videos: keep the whole box clear of the apps' top bar and bottom
+  // caption area (TikTok, Reels, Shorts), so a long two- or three-line title
+  // never grows up under the "Following / For you" row.
+  if (height > width * 1.2) {
+    const top = height * 0.125, bottom = height * 0.80;
+    if (boxY < top) boxY = top;
+    if (boxY + boxH > bottom) boxY = Math.max(top, bottom - boxH);
   }
 
   ctx.save();
@@ -359,7 +367,8 @@ export function drawSubtitleOverlay(
   const keys = style.keywordHighlight ? keywordSet(style.keywords, entries) : null;
 
   const preset = style.preset || 'karaoke';
-  const fontWeight = style.bold ? 'bold' : 'normal';
+  // One-weight display fonts (Anton, Impact…) would be fake-bolded and squashed.
+  const fontWeight = style.bold && !isSingleWeightFont(style.fontName) ? 'bold' : 'normal';
   const baseFont = `${style.italic ? 'italic ' : ''}${fontWeight} ${style.fontSize}px ${fontStack(style.fontName)}`;
   const popFont = `${style.italic ? 'italic ' : ''}${fontWeight} ${Math.round(style.fontSize * 1.18)}px ${fontStack(style.fontName)}`;
   ctx.font = baseFont;

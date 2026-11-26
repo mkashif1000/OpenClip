@@ -226,3 +226,79 @@ test('a clip that starts mid-sentence is flagged and offered the whole sentence'
   const take = cc.takesFor(words, start, words[words.length - 1].t1, 60).find((x) => x.id === 'sentence');
   assert.ok(take && Math.abs(take.start - (words[0].t0 - 0.1)) < 0.11 || take.start === 0);
 });
+
+test('long transcripts split into parts at line boundaries with their time ranges', () => {
+  const ca = loadTs(path.join(front, 'lib/clipAssist.ts'));
+  const lines = Array.from({ length: 300 }, (_, i) => `[${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}] ${'word '.repeat(40).trim()}`);
+  const parts = ca.splitTranscript(lines.join('\n'), 4000);
+  assert.equal(parts.length, 4); // 300 lines × 41 words = 12,300 words
+  assert.equal(parts.reduce((s, p) => s + p.text.split('\n').length, 0), 300);
+  assert.ok(parts.every((p) => p.words <= 4000 + 41));
+  assert.equal(parts[1].start, parts[0].end + 30);
+});
+
+test('library matching: names match, generic look-alikes do not', () => {
+  const lib = loadTs(path.join(__dirname, '../../src/services/brollLibrary.ts'), { './opfs': {} });
+  const trump = { name: 'IMG_2041.jpg', tags: ['donald trump', 'man', 'suit', 'crowd', 'rally', 'podium', 'red tie'], description: 'Donald Trump speaking at a rally podium.' };
+  assert.equal(lib.libraryFits(trump, 'trump rally'), true);
+  assert.equal(lib.libraryFits(trump, 'trump speech'), true);
+  assert.equal(lib.libraryFits(trump, 'man in suit office'), false);
+  assert.equal(lib.libraryFits(trump, 'crowd cheering stadium'), false);
+  assert.equal(lib.libraryFits(trump, 'man suit'), true); // every word covered
+  assert.equal(JSON.stringify(lib.tagsFromName('Elon_Musk-Tesla factory 2024 final.mp4')), JSON.stringify(['elon', 'musk', 'tesla', 'factory']));
+});
+
+test('ask your video: time ranges in answers become clips', () => {
+  const src = require('node:fs').readFileSync(path.join(__dirname, '../../src/components/import/AskVideo.tsx'), 'utf8');
+  const fn = src.slice(src.indexOf('const RANGE'), src.indexOf('const SUGGESTED'));
+  const assist = loadTs(path.join(__dirname, '../../src/lib/clipAssist.ts'));
+  const code = ts.transpileModule(fn.replace('export function', 'function') + '\nexports.rangesIn = rangesIn;', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exp = {};
+  vm.runInNewContext(code, { exports: exp, stampToSec: assist.stampToSec });
+  const r = exp.rangesIn('They argue about rent [12:05–13:40], then again at 1:02:10 - 1:03:00. Not 5:00–4:00.');
+  assert.equal(JSON.stringify(r.map((x) => [x.start, x.end])), JSON.stringify([[725, 820], [3730, 3780]]));
+});
+
+test('transcript editing: fillers, repeats, pauses, cut ranges and replace', () => {
+  const t = loadTs(path.join(__dirname, '../../src/lib/transcriptEdit.ts'));
+  const w = (text, t0, t1) => ({ text, t0, t1 });
+  const words = [w('So', 0, 0.3), w('um,', 0.4, 0.7), w('the', 0.8, 1.0), w('the', 1.05, 1.2), w('plan', 1.3, 1.6), w('you', 2.8, 2.9), w('know', 2.9, 3.1), w('works.', 3.2, 3.6)];
+  const f = t.findFillers(words);
+  assert.equal(JSON.stringify(f.map((x) => [x.label, x.sure])), JSON.stringify([['so', false], ['um', true], ['you know', false]]));
+  assert.equal(JSON.stringify(t.findRepeats(words).map((x) => x.indexes)), JSON.stringify([[2]]));
+  const gaps = t.findGaps(words);
+  assert.equal(gaps.length, 1); assert.equal(gaps[0].after, 4);
+  const r = t.wordsRange(words, 1, 1, { start: 0, end: 4 });
+  assert.ok(r.start >= 0.3 && r.end <= 0.8 && r.start < 0.4 && r.end > 0.7);
+  const cuts = t.addCuts([], [r, { start: 0.75, end: 0.79 }]);
+  assert.equal(cuts.length, 1);
+  assert.equal(t.isCut(words[1], cuts), true); assert.equal(t.isCut(words[2], cuts), false);
+  assert.equal(t.removeCuts(cuts, [r]).length, 1); // the extra bit stays cut
+  assert.equal(t.removeCuts(cuts, [{ start: 0, end: 4 }]).length, 0);
+  assert.equal(t.replaceWords('open clip is great, Open Clip!', 'open clip', 'OpenClip'), 'OpenClip is great, OpenClip!');
+  assert.equal(t.replaceWords('scope cope', 'cope', 'hope'), 'scope hope');
+});
+
+test('b-roll pieces never overlap: a new piece trims or replaces what it covers', () => {
+  const { insertBroll } = loadTs(path.join(__dirname, '../../src/lib/brollTimeline.ts'));
+  const list = [{ id: 'a', startSec: 0, endSec: 4 }, { id: 'b', startSec: 5, endSec: 8 }, { id: 'c', startSec: 9, endSec: 9.3 }];
+  const out = insertBroll(list, { id: 'n', startSec: 3, endSec: 9.5 });
+  assert.equal(JSON.stringify(out.map((x) => [x.id, x.startSec, x.endSec])), JSON.stringify([['a', 0, 3], ['n', 3, 9.5]]));
+  for (let i = 1; i < out.length; i++) assert.ok(out[i].startSec >= out[i - 1].endSec);
+});
+
+test('b-roll rows: lowest free row, gaps, and export flattening (top row wins)', () => {
+  const t = loadTs(path.join(__dirname, '../../src/lib/brollTimeline.ts'));
+  let list = [];
+  list = t.placeBroll(list, { id: 'a', startSec: 0, endSec: 4 });
+  list = t.placeBroll(list, { id: 'b', startSec: 2, endSec: 6 });
+  list = t.placeBroll(list, { id: 'c', startSec: 5, endSec: 7 });
+  assert.equal(JSON.stringify(list.map((x) => [x.id, x.track])), JSON.stringify([['a', 0], ['b', 1], ['c', 0]]));
+  assert.equal(t.nearestGap(list, 'x', 0, 3, 1, 0, 10), 4);
+  assert.equal(t.nearestGap(list, 'x', 0, 8, 1, 0, 10), 8);
+  const flat = t.flattenForExport(list);
+  const plain = JSON.stringify(flat.map((x) => [x.id.split('@')[0], +x.startSec.toFixed(2), +x.endSec.toFixed(2), +(x.mediaOffsetSec ?? 0).toFixed(2)]));
+  assert.equal(plain, JSON.stringify([['a', 0, 2, 0], ['b', 2, 6, 0], ['c', 6, 7, 1]]));
+  const legacy = t.assignTracks([{ id: 'p', startSec: 0, endSec: 5 }, { id: 'q', startSec: 1, endSec: 3 }]);
+  assert.equal(JSON.stringify(legacy.map((x) => x.track)), JSON.stringify([0, 1]));
+});

@@ -97,6 +97,12 @@ export function parseHashtags(raw: unknown): string[] {
   return out;
 }
 
+/** Comment-bait questions: a string or a list, cleaned to at most 3 short lines. */
+export function parseQuestions(v: unknown): string[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n|(?<=\?)\s+/) : [];
+  return list.map((q) => String(q ?? '').replace(/^\s*[-*\d.)]+\s*/, '').replace(/\s+/g, ' ').trim()).filter((q) => q.length > 3).slice(0, 3).map((q) => q.slice(0, 160));
+}
+
 export interface ScoreBreakdown { hook?: number; flow?: number; value?: number; trend?: number }
 
 /** Sub-scores 0–100 (a 0–10 scale is scaled up); missing or invalid ones are left out. */
@@ -155,6 +161,7 @@ export function loadClipsFromJson(
     description: string;
     hashtags: string[];
     hook: string;
+    questions: string[];
   }> = [];
 
   let idx = 0;
@@ -194,6 +201,7 @@ export function loadClipsFromJson(
       description: String(firstDefined(item.description, item.caption, item.post_text, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 400),
       hashtags: parseHashtags(firstDefined(item.hashtags, item.tags)),
       hook: String(firstDefined(item.hook, item.hook_text, item.text_hook, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      questions: parseQuestions(firstDefined(item.questions, item.comment_questions, item.comment_bait, item.cta_questions)),
     });
   }
 

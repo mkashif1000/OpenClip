@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Play, Plus, Trash2, Upload, Loader2, Search } from 'lucide-react';
+import type { ClipData, ClipEdits } from '@/types';
+import type { Playhead } from '@/lib/playhead';
+import { QUICK_PICKS, warmSfx, addUserSfx, loadSfxCatalog, playSfx, removeUserSfx, sfxLabel, sfxSyncSec, userSfx, type SfxCatalog, type UserSfx } from '@/lib/sfxSounds';
+import { cn } from '@/lib/cn';
+
+type Placed = NonNullable<ClipEdits['sfx']>[number];
+
+function useUserSfx(): UserSfx[] {
+  const [list, setList] = useState(userSfx);
+  useEffect(() => {
+    const on = () => setList(userSfx());
+    window.addEventListener('openclip:sfx-changed', on);
+    return () => window.removeEventListener('openclip:sfx-changed', on);
+  }, []);
+  return list;
+}
+
+function useSfxCatalog(): { catalog: SfxCatalog | null; error: boolean } {
+  const [catalog, setCatalog] = useState<SfxCatalog | null>(null);
+  const [error, setError] = useState(false);
+  useEffect(() => { let live = true; loadSfxCatalog().then((c) => { if (live) setCatalog(c); }, () => { if (live) setError(true); }); return () => { live = false; }; }, []);
+  return { catalog, error };
+}
+
+const fmt = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0, sec) % 60).toFixed(1).padStart(4, '0')}`;
+
+/**
+ * Sound effects for this clip: tap ▶ to hear one, + to drop it at the
+ * playhead. Placed sounds play in the preview and are mixed into the export.
+ */
+export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits }: {
+  clip: ClipData;
+  getPlayhead: () => number;
+  onSeek: (sec: number) => void;
+  updateEdits: (patch: Partial<ClipEdits>) => void | Promise<void>;
+}) {
+  const own = useUserSfx();
+  const { catalog, error: libError } = useSfxCatalog();
+  const [cat, setCat] = useState<string>('popular');
+  const [query, setQuery] = useState('');
+  const shown = useMemo(() => {
+    if (!catalog) return [];
+    const q = query.trim().toLowerCase();
+    if (q) {
+      const words = q.split(/\s+/);
+      return catalog.sounds.filter((e) => {
+        const hay = `${e.name} ${e.desc} ${e.tags.join(' ')} ${e.use.join(' ')} ${e.cat}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      }).slice(0, 60);
+    }
+    if (cat === 'popular') return QUICK_PICKS.map((id) => catalog.sounds.find((e) => e.id === id)).filter((e): e is NonNullable<typeof e> => !!e);
+    return catalog.sounds.filter((e) => e.cat === cat);
+  }, [catalog, cat, query]);
+  const placed = [...(clip.edits?.sfx ?? [])].sort((a, b) => a.at - b.at);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const add = (sound: string) => {
+    const at = Math.min(clip.end_time - 0.05, Math.max(clip.start_time, getPlayhead()));
+    const item: Placed = { id: `sfx_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, sound, at, volume: 1 };
+    void updateEdits({ sfx: [...(clip.edits?.sfx ?? []), item] });
+    void playSfx(sound, 1);
+  };
+  const patch = (id: string, p: Partial<Placed>) => void updateEdits({ sfx: (clip.edits?.sfx ?? []).map((x) => (x.id === id ? { ...x, ...p } : x)) });
+  const remove = (id: string) => {
+    const next = (clip.edits?.sfx ?? []).filter((x) => x.id !== id);
+    void updateEdits({ sfx: next.length ? next : undefined });
+  };
+  const upload = async (files: File[]) => {
+    setBusy(true); setError(null);
+    try { for (const f of files) await addUserSfx(f); }
+    catch (e) { setError((e as Error).message || 'That file isn’t a sound we can read.'); }
+    finally { setBusy(false); }
+  };
+
+  const Row = ({ sound, label, extra, hint, dur }: { sound: string; label: string; extra?: React.ReactNode; hint?: string; dur?: number }) => (
+    <li className="flex items-center gap-1 rounded-lg bg-white/[.03] py-1 pl-1 pr-1.5 ring-1 ring-white/[.07]" title={hint}>
+      <button type="button" onClick={() => void playSfx(sound)} aria-label={`Hear ${label}`} className="rounded-md p-1.5 text-text-muted hover:bg-white/10 hover:text-text"><Play className="h-3.5 w-3.5" /></button>
+      <span className="min-w-0 flex-1 truncate text-[13px] text-text">{label}</span>
+      {dur != null && <span className="shrink-0 font-mono text-[11px] text-text-dim">{Math.max(0.1, dur).toFixed(1)}s</span>}
+      {extra}
+      <button type="button" onClick={() => add(sound)} aria-label={`Add ${label} at the playhead`} className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-text hover:bg-white/15"><Plus className="h-3 w-3" /> Add</button>
+    </li>
+  );
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <p className="mb-1.5 text-xs font-semibold text-text-dim">In this clip ({placed.length})</p>
+        {!placed.length ? (
+          <p className="text-xs leading-5 text-text-dim">Move the playhead to the moment a sound should hit, then tap Add: its hit lands right there. Sounds play in the preview and go into the export, set a little under the voice. The original audio is untouched.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {placed.map((p) => (
+              <li key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[.04] px-2.5 py-2 ring-1 ring-white/[.08]">
+                <button type="button" onClick={() => onSeek(p.at)} className="min-w-0 flex-1 text-left" title="Jump here">
+                  <span className="block truncate text-xs font-medium text-text">{sfxLabel(p.sound)}</span>
+                  <span className="font-mono text-xs text-text-dim">{fmt(p.at - clip.start_time)}</span>
+                </button>
+                <button type="button" onClick={() => patch(p.id, { at: Math.min(clip.end_time - 0.05, Math.max(clip.start_time, getPlayhead())) })} className="rounded-md px-1.5 py-1 text-[11px] text-text-muted hover:bg-white/10 hover:text-text" title="Move it to the playhead">Move here</button>
+                <input type="range" min={0.1} max={2} step={0.05} value={p.volume ?? 1} onChange={(e) => patch(p.id, { volume: Number(e.target.value) })} aria-label={`${sfxLabel(p.sound)} volume`} className="w-16 accent-[var(--color-accent)]" />
+                <button type="button" onClick={() => remove(p.id)} aria-label={`Remove ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 ring-1 ring-white/10 focus-within:ring-white/30">
+          <Search className="h-3.5 w-3.5 shrink-0 text-text-dim" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${catalog?.sounds.length ?? 320} sounds: whoosh, pop, money, typing…`}
+            aria-label="Search sounds" className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-dim" />
+        </label>
+        {!query && (
+          <div role="tablist" aria-label="Sound categories" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+            {[{ id: 'popular', label: 'Popular' }, ...(catalog?.categories ?? [])].map((c) => (
+              <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} onClick={() => setCat(c.id)}
+                className={cn('shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium ring-1', cat === c.id ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text')}>{c.label}</button>
+            ))}
+          </div>
+        )}
+        {libError ? <p className="text-xs text-error">The sound library didn’t load. Check your connection and reopen this tab.</p>
+          : !catalog ? <p className="flex items-center gap-1.5 text-xs text-text-dim"><Loader2 className="h-3 w-3 animate-spin" /> Loading sounds…</p>
+          : !shown.length ? <p className="text-xs text-text-dim">No sounds match “{query}”.</p>
+          : (
+            <ul className="space-y-1">
+              {shown.map((e) => <Row key={e.id} sound={e.id} label={e.name} dur={e.dur} hint={`${e.desc}${e.use.length ? `\nFor: ${e.use.join(', ')}` : ''}`} />)}
+            </ul>
+          )}
+        <p className="text-[11px] text-text-dim">Sounds: SFX Kit by Wyzowl (CC0, free for any use).</p>
+      </div>
+
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <p className="text-xs font-semibold text-text-dim">Your sounds</p>
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} className="flex items-center gap-1 text-xs text-text-muted hover:text-text disabled:opacity-50">
+            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />} Upload
+          </button>
+          <input ref={fileRef} type="file" accept="audio/*" multiple hidden onChange={(e) => { void upload([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        </div>
+        {!own.length ? <p className="text-xs text-text-dim">WAV or MP3, up to 30 seconds. Kept in this browser for every project.</p> : (
+          <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            {own.map((u) => <Row key={u.id} sound={`file:${u.fileId}`} label={u.label}
+              extra={<button type="button" onClick={() => { if (window.confirm(`Delete “${u.label}”? Clips using it will lose it.`)) void removeUserSfx(u.id); }} aria-label={`Delete ${u.label}`} className="rounded-md p-1 text-text-dim hover:text-error"><Trash2 className="h-3 w-3" /></button>} />)}
+          </ul>
+        )}
+        {error && <p role="alert" className="mt-1.5 text-xs text-error">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Plays placed sounds while the preview plays: when the playhead moves
+ * forward a little (playback, not a jump), any sound it passed fires.
+ */
+export function SfxPreviewPlayer({ sfx, playhead }: { sfx: Placed[] | undefined; playhead: Playhead }) {
+  const list = useRef(sfx ?? []);
+  list.current = sfx ?? [];
+  const soundsKey = (sfx ?? []).map((s) => s.sound).join('|');
+  useEffect(() => { warmSfx(soundsKey ? soundsKey.split('|') : []); }, [soundsKey]);
+  useEffect(() => {
+    void loadSfxCatalog().catch(() => {}); // sync points are needed before playback reaches a sound
+    let prev = playhead.get();
+    return playhead.subscribe(() => {
+      const now = playhead.get();
+      const d = now - prev;
+      // Start each sound early by its sync point, so its hit lands on the moment.
+      if (d > 0 && d < 0.6) for (const s of list.current) {
+        const start = s.at - sfxSyncSec(s.sound);
+        if (start > prev && start <= now) void playSfx(s.sound, s.volume ?? 1, now - start);
+      }
+      prev = now;
+    });
+  }, [playhead]);
+  return null;
+}
+

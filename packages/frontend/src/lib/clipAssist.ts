@@ -141,3 +141,31 @@ export function tasteNote(t: TasteStats): string {
   if (fav && fav[1] >= 3 && fav[0] !== 'viral') lines.push(`They most often look for: ${fav[0].replace('-', ' ')}.`);
   return lines.join(' ');
 }
+
+// ─── Long videos: split the transcript into parts ──────────────────────
+
+export interface TranscriptPart { index: number; text: string; start: number; end: number; words: number }
+
+/** About an hour of speech; longer transcripts are split for free chatbots. */
+export const LONG_TRANSCRIPT_WORDS = 9000;
+
+/** Split "[MM:SS] …" lines into parts of at most `maxWords`, at line boundaries. */
+export function splitTranscript(transcript: string, maxWords = 8000): TranscriptPart[] {
+  const lines = transcript.split('\n');
+  const parts: TranscriptPart[] = [];
+  let cur: string[] = [];
+  let count = 0;
+  const flush = () => {
+    if (!cur.length) return;
+    const times = cur.map((l) => stampToSec(l.match(/^\[([\d:]+)\]/)?.[1])).filter((t) => Number.isFinite(t));
+    parts.push({ index: parts.length, text: cur.join('\n'), start: times[0] ?? 0, end: times[times.length - 1] ?? 0, words: count });
+    cur = []; count = 0;
+  };
+  for (const line of lines) {
+    const n = line.split(/\s+/).filter(Boolean).length;
+    if (count + n > maxWords && cur.length) flush();
+    cur.push(line); count += n;
+  }
+  flush();
+  return parts;
+}

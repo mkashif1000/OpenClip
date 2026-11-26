@@ -56,11 +56,16 @@ async function getVideoEl(fileId: string): Promise<HTMLVideoElement> {
       video.muted = true;
       video.preload = 'auto';
       video.playsInline = true;
-      await new Promise<void>((resolve, reject) => {
-        const to = setTimeout(() => reject(new Error('video metadata timeout')), 20000);
-        video.onloadedmetadata = () => { clearTimeout(to); resolve(); };
-        video.onerror = () => { clearTimeout(to); reject(new Error('video load failed')); };
-      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const to = setTimeout(() => reject(new Error('video metadata timeout')), 20000);
+          video.onloadedmetadata = () => { clearTimeout(to); resolve(); };
+          video.onerror = () => { clearTimeout(to); reject(new Error('video load failed')); };
+        });
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        throw err;
+      }
       return video;
     })();
     videoEls.set(fileId, p);

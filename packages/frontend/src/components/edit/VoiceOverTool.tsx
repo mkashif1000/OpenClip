@@ -4,6 +4,7 @@ import type { ClipData, ClipEdits } from '@/types';
 import { VOICES } from '@/services/ttsService';
 import { voiceModel } from '@/services/modelManager';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
+import { Select } from '@/components/ui/Select';
 
 const VOICE_KEY = 'openclip_voiceover_voice';
 
@@ -82,11 +83,9 @@ export function VoiceOverTool({ clip, getPlayhead, updateEdits }: {
         <span>A synthetic voice made on this computer: each voice is a {voice.sizeMB} MB download, a line takes a few seconds.
           It plays over the original audio in the export, so put it in a pause or over B-roll.</span>
       </p>
-      <select aria-label="Voice" value={voice.id}
-        onChange={(e) => { setVoiceId(e.target.value); localStorage.setItem(VOICE_KEY, e.target.value); }}
-        className="w-full rounded-lg border border-white/10 bg-panel-light px-2.5 py-1.5 text-[13px] text-text">
-        {VOICES.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.sizeMB} MB</option>)}
-      </select>
+      <Select ariaLabel="Voice" value={voice.id} className="w-full"
+        onChange={(v) => { setVoiceId(v); localStorage.setItem(VOICE_KEY, v); }}
+        options={VOICES.map((v) => ({ value: v.id, label: v.name, hint: `${v.sizeMB} MB download`, group: v.language }))} />
       {ready === false && <ModelPrompt model={model} compact />}
       <textarea aria-label="Voice-over text" value={text} onChange={(e) => setText(e.target.value)} rows={2} maxLength={400}
         placeholder="What should the voice say?"

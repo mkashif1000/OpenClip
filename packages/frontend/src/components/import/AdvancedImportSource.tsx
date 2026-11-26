@@ -1,9 +1,10 @@
+import { DriveBrowser } from '@/components/drive/DriveBrowser';
 import { useCallback, useId, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { AlertCircle, Check, Film, HardDrive, Loader2, Upload } from 'lucide-react';
 import { LinkImport } from './LinkImport';
 import { useProjectStore } from '@/stores/projectStore';
-import { OpfsQuotaError } from '@/services/opfs';
+import { OpfsQuotaError, rememberHandle } from '@/services/opfs';
 import { cn } from '@/lib/cn';
 import './advanced-import-source.css';
 
@@ -42,7 +43,7 @@ function acceptsFile(file: File, accept: string): boolean {
 
 // Each source owns one controller, shared by its drop target and file input.
 // The ref locks synchronously, including while the caller's callback is pending.
-function useFileImport(accept: string, fileType: string, onUploaded: (file: File) => Promise<void>) {
+function useFileImport(accept: string, fileType: string, onUploaded: (file: File) => Promise<void>, onMany?: (files: File[]) => Promise<void>) {
   const setFile = useProjectStore((state) => state.setFile);
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
@@ -56,6 +57,24 @@ function useFileImport(accept: string, fileType: string, onUploaded: (file: File
     if (busyRef.current) return;
     setError(null);
     setQuotaInfo(null);
+    if (files.length > 1 && onMany) {
+      // Several videos: one project each, transcribed one after another.
+      const ok = files.filter((f) => acceptsFile(f, accept));
+      if (!ok.length) { setError('Choose MP4, MOV, MKV, AVI, or WEBM video files.'); return; }
+      busyRef.current = true;
+      setUploading(true);
+      setProgress(0);
+      try { await onMany(ok); }
+      catch (reason) {
+        if (reason instanceof OpfsQuotaError) { setQuotaInfo({ tried: reason.tryingToWrite, used: reason.used, quota: reason.quota }); setError('Browser storage is full.'); }
+        else setError(reason instanceof Error && reason.message ? reason.message : 'Import failed. Try again.');
+      } finally {
+        busyRef.current = false;
+        setUploading(false);
+        if (inputRef.current) inputRef.current.value = '';
+      }
+      return;
+    }
     if (files.length !== 1) {
       setError(files.length > 1
         ? `Choose one ${fileType === 'video' ? 'video' : 'file'} at a time. Nothing was imported.`
@@ -96,7 +115,7 @@ function useFileImport(accept: string, fileType: string, onUploaded: (file: File
       setFinishing(false);
       if (inputRef.current) inputRef.current.value = '';
     }
-  }, [accept, fileType, onUploaded, setFile]);
+  }, [accept, fileType, onUploaded, onMany, setFile]);
 
   const onInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
@@ -106,7 +125,20 @@ function useFileImport(accept: string, fileType: string, onUploaded: (file: File
   };
 
   const chooseFile = () => {
-    if (!busyRef.current) inputRef.current?.click();
+    if (busyRef.current) return;
+    // Desktop Chrome/Edge: the system picker hands over a file handle, so a
+    // multi-GB recording is used where it is instead of copied (see opfs.ts).
+    const picker = (window as unknown as { showOpenFilePicker?: (o: unknown) => Promise<FileSystemFileHandle[]> }).showOpenFilePicker;
+    if (fileType === 'video' && picker && !navigator.webdriver) {
+      picker({ types: [{ description: 'Video', accept: { 'video/*': VIDEO_ACCEPT.split(',') } }], excludeAcceptAllOption: false, multiple: !!onMany })
+        .then(async (handles) => {
+          const files = await Promise.all(handles.map(async (h) => { const f = await h.getFile(); rememberHandle(f, h); return f; }));
+          await importFiles(files);
+        })
+        .catch((err: Error) => { if (err?.name !== 'AbortError') inputRef.current?.click(); });
+      return;
+    }
+    inputRef.current?.click();
   };
 
   return { inputRef, busyRef, uploading, progress, finishing, error, quotaInfo, importFiles, onInputChange, chooseFile };
@@ -220,7 +252,13 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
   file?: { filename: string; size_bytes: number; duration?: number } | null;
   onUpload: (file: File) => Promise<void>;
 }) {
-  const state = useFileImport(VIDEO_ACCEPT, 'video', onUpload);
+  const [batchNote, setBatchNote] = useState<string | null>(null);
+  const state = useFileImport(VIDEO_ACCEPT, 'video', onUpload, async (files) => {
+    const { importVideos } = await import('@/services/batchImport');
+    await importVideos(files, setBatchNote);
+    setBatchNote(null);
+  });
+  const [driveOpen, setDriveOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const titleId = useId();
@@ -252,7 +290,15 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
     event.stopPropagation();
     dragDepth.current = 0;
     setDragging(false);
-    if (!inactive) void state.importFiles(Array.from(event.dataTransfer.files));
+    if (inactive) return;
+    const files = Array.from(event.dataTransfer.files);
+    // Ask for handles now: the drop data is gone after this event returns.
+    const items = Array.from(event.dataTransfer.items ?? []) as Array<DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }>;
+    const handles = items.filter((i) => i.kind === 'file').map((i) => i.getAsFileSystemHandle?.().catch(() => null) ?? Promise.resolve(null));
+    void Promise.all(handles).then((hs) => {
+      hs.forEach((h, i) => { if (h?.kind === 'file' && files[i]) rememberHandle(files[i], h as FileSystemFileHandle); });
+      void state.importFiles(files);
+    });
   };
 
   // Done: one compact row (file + Replace), so finished steps don't crowd the page.
@@ -274,7 +320,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
             {file && (
               <div className="import-compact-summary" title={file.filename}>
                 <span className="import-compact-name">{file.filename}</span>
-                <FileMetadata filename={file.filename} sizeBytes={file.size_bytes} duration={file.duration} showDuration />
+                {file.duration ? <span className="tabular shrink-0">{Math.floor(file.duration / 3600) ? `${Math.floor(file.duration / 3600)}:` : ''}{String(Math.floor((file.duration % 3600) / 60)).padStart(Math.floor(file.duration / 3600) ? 2 : 1, '0')}:{String(Math.floor(file.duration % 60)).padStart(2, '0')}</span> : null}
               </div>
             )}
           </div>
@@ -283,7 +329,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
             {state.uploading ? <Loader2 className="import-file-spinner" aria-hidden="true" /> : 'Replace'}
           </button>
         </div>
-        <input ref={state.inputRef} type="file" accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden disabled={disabled} aria-label="Replace Video" />
+        <input ref={state.inputRef} type="file" multiple accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden disabled={disabled} aria-label="Replace Video" />
         <ImportFeedback state={state} fileType="video" id={feedbackId} />
       </section>
     );
@@ -360,7 +406,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
             {state.uploading ? 'Bringing in your recording…' : dragging ? 'Drop to import your video' : 'Drop your video here'}
           </span>
           <span id={hintId} className="import-source-drop-hint">
-            {state.uploading ? 'Keep this tab open while your video is prepared.' : 'Drag a file from your device, or browse to find it.'}
+            {state.uploading ? 'Keep this tab open while your video is prepared.' : 'Drag a file from your device, or browse to find it. Several at once works too.'}
           </span>
           <span className="import-source-browse">
             <Upload aria-hidden="true" /> {state.uploading ? 'Importing video…' : 'Choose video'}
@@ -371,13 +417,16 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
         </button>
       )}
 
-      <input ref={state.inputRef} type="file" accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden disabled={disabled} aria-label={done ? 'Replace Video' : 'Choose video'} />
+      <input ref={state.inputRef} type="file" multiple accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden disabled={disabled} aria-label={done ? 'Replace Video' : 'Choose video'} />
+      {batchNote && <p className="import-link-note" role="status">{batchNote}</p>}
       <ImportFeedback state={state} fileType="video" id={feedbackId} />
 
       <div className="import-source-footer">
         <p className="import-source-local"><HardDrive aria-hidden="true" /><span>{done ? 'Stored in this browser. Your original stays untouched.' : 'Saved in this browser. No server upload.'}</span></p>
         <LinkImport onFile={(file) => state.importFiles([file])} disabled={disabled || state.uploading} />
+        <button type="button" className="import-source-help" onClick={() => setDriveOpen(true)} disabled={disabled || state.uploading}><HardDrive aria-hidden="true" /><span>From Google Drive</span></button>
       </div>
+      <DriveBrowser open={driveOpen} mode="video" onClose={() => setDriveOpen(false)} onImport={(f) => state.importFiles([f])} />
     </section>
   );
 }

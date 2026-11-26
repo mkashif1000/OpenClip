@@ -15,6 +15,8 @@ export interface AutoSplitAnalysisOptions {
   fps: number;
   outputWidth: number;
   outputHeight: number;
+  /** Full face detection every N frames (frames between reuse it unless the shot cuts). Default 1 = every frame. */
+  analysisStride?: number;
   autoSplitFaces?: boolean;
   autoSplitScreenShare?: boolean;
   signal: AbortSignal;
@@ -88,7 +90,12 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
     let cachedSource: WeakRef<VideoFrame> | null = null;
     let previous: { requestedSec: number; analysis: FrameAnalysis } | null = null;
     let processed = 0;
-    const analyze = (frame: VideoFrame): FrameAnalysis => {
+    // Cheap per-frame fingerprint (tiny thumbnail) for spotting hard cuts.
+    const signatureOf = (frame: VideoFrame) => {
+      signatureContext.drawImage(frame, 0, 0, signatureCanvas.width, signatureCanvas.height);
+      return signatureContext.getImageData(0, 0, signatureCanvas.width, signatureCanvas.height).data;
+    };
+    const analyze = (frame: VideoFrame, signature: Uint8ClampedArray): FrameAnalysis => {
       const width = Math.min(AUTO_SPLIT_POLICY.detectionWidth, frame.displayWidth);
       const height = Math.max(2, Math.round(frame.displayHeight * width / frame.displayWidth));
       if (canvas.width !== width) canvas.width = width;
@@ -111,13 +118,16 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
       const faces = screenShare ? null : detectedFaces;
       const crops = screenShare?.crops ?? (faces
         ? buildAutoSplitCrops(faces, frame.displayWidth, frame.displayHeight, outputWidth, outputHeight) : null);
-      signatureContext.drawImage(frame, 0, 0, signatureCanvas.width, signatureCanvas.height);
       return {
         timestampUs: frame.timestamp, width: frame.displayWidth, height: frame.displayHeight, faces,
-        screenShare, kind: screenShare ? 'screen-share' : crops ? 'faces' : null, crops,
-        signature: signatureContext.getImageData(0, 0, signatureCanvas.width, signatureCanvas.height).data,
+        screenShare, kind: screenShare ? 'screen-share' : crops ? 'faces' : null, crops, signature,
       };
     };
+    // Full detection on about 5 frames a second (3 on slow computers), and
+    // on every frame where the shot changes; frames in between reuse the last
+    // result. Same decisions, a fraction of the work, and the app stays usable.
+    const stride = Math.max(1, Math.round(opts.analysisStride ?? 1));
+    let lastFull = -Infinity;
 
     const decoded = await decodeClipFrames({
       file,
@@ -145,9 +155,16 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
         const sourceContinuous = previous !== null && isAutoSplitSourceContinuous(
           previous.requestedSec, requestedSec, previous.analysis.timestampUs, frame.timestamp, fps,
         );
-        const analysis = sourceContinuous && cachedSource?.deref() === frame && cached?.timestampUs === frame.timestamp
-          && cached.width === frame.displayWidth && cached.height === frame.displayHeight
-          ? cached : analyze(frame);
+        const signature = signatureOf(frame);
+        const sameFrame = sourceContinuous && cachedSource?.deref() === frame && cached?.timestampUs === frame.timestamp
+          && cached.width === frame.displayWidth && cached.height === frame.displayHeight;
+        const cut = !previous || previous.analysis.width !== frame.displayWidth || previous.analysis.height !== frame.displayHeight
+          || isAutoSplitHardCut(previous.analysis.signature, signature);
+        const reuse = !cut && sourceContinuous && cached && index - lastFull < stride;
+        const analysis: FrameAnalysis = sameFrame ? cached!
+          : reuse ? { ...cached!, timestampUs: frame.timestamp, signature }
+          : analyze(frame, signature);
+        if (!sameFrame && !reuse) lastFull = index;
         const shotStart = !previous || !sourceContinuous
           || previous.analysis.width !== analysis.width || previous.analysis.height !== analysis.height
           || isAutoSplitHardCut(previous.analysis.signature, analysis.signature);

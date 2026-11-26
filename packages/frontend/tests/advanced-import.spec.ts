@@ -64,7 +64,7 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await dropFiles(page, [invalid]);
   await expect(page.getByRole('alert')).toContainText('Choose an MP4');
   await dropFiles(page, [invalid, invalid]);
-  await expect(page.getByRole('alert')).toContainText('one video at a time');
+  await expect(page.getByRole('alert')).toContainText('Choose MP4, MOV, MKV');
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(0);
   await dropFiles(page, [{ name: 'recording.mp4', type: 'video/mp4', bytes: Array.from(readFileSync(fixture)) }]);
   await expect(page.getByRole('heading', { name: 'Video', exact: true })).toBeVisible();
@@ -75,8 +75,9 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await expect(page.getByText('Audio is sent to AssemblyAI for transcription.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make transcript', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: /AI On-device Whisper/ }).click();
-  await page.getByLabel('Transcript language', { exact: true }).selectOption('en');
-  await expect(page.getByLabel('Transcript language', { exact: true })).toHaveValue('en');
+  await page.getByRole('combobox', { name: 'Transcript language', exact: true }).click();
+  await page.getByRole('option', { name: 'English', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Transcript language', exact: true })).toContainText('English');
   const srtChooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Upload SRT', exact: true }).click();
   await (await srtChooser).setFiles({ name: 'new-transcript.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:00,000 --> 00:00:04,000\nA moment worth sharing.\n') });

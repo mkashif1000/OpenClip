@@ -178,7 +178,9 @@ export function renderFrame(job: FrameRenderJob): void {
 
   // ─── Title overlay ──────────────────────────────────────────────────────────
   const titleStyle = styleConfig.title;
-  if (clip.title) {
+  // On a post card the title is the post text (drawn with the frame).
+  const titleTimeOk = !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
+  if (clip.title && titleTimeOk && !(layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame))) {
     drawTitleOverlay(ctx, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors), width, height);
   }
 

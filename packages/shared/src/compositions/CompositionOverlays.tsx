@@ -7,13 +7,16 @@ import { CanvasOverlay } from './CanvasOverlay';
 import { drawClipExtras, hasClipExtras, type ClipExtras } from '../rendering/cards';
 
 export function CompositionOverlays(p: ClipCompositionProps) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const titleVisible = (sec?: number) => !sec || frame / fps < sec;
   return <>
     {p.logoSrc && <LogoOverlay logoSrc={p.logoSrc} logoX={p.logoX} logoY={p.logoY} logoSize={p.logoSize} logoOpacity={p.logoOpacity} />}
-    <TitleOverlay enabled={p.titleEnabled} title={p.title} fontSize={p.titleFontSize} fontColor={p.titleFontColor}
+    <TitleOverlay title={p.title} fontSize={p.titleFontSize} fontColor={p.titleFontColor}
       bgColor={p.titleBgColor} bgOpacity={p.titleBgOpacity} padding={p.titlePadding}
       position={p.titlePosition} positionY={p.titlePositionY} borderRadius={p.titleBorderRadius}
       maxCharsPerLine={p.titleMaxChars} maxWidthPct={p.titleMaxWidthPct} fontName={p.titleFontName}
-      highlightColor={p.titleHighlightColor} accentColor={p.titleAccentColor} wordColors={p.titleWordColors} {...p.titleStyle} />
+      highlightColor={p.titleHighlightColor} accentColor={p.titleAccentColor} wordColors={p.titleWordColors} {...p.titleStyle} enabled={p.titleEnabled !== false && p.titleStyle?.enabled !== false && titleVisible(p.titleShowSeconds)} />
     <SubtitleOverlay entries={p.entries} clipStartSec={p.clipStartSec}
       primaryColor={p.subtitlePrimaryColor} highlightColor={p.subtitleHighlightColor}
       outlineColor={p.subtitleOutlineColor} outlineWidth={p.subtitleOutlineWidth}

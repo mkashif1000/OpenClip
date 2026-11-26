@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -46,15 +46,37 @@ export function Chips<T extends string>({ label, value, options, onChange }: {
 }
 
 /** A titled group that can fold away (open by default unless `closed`). */
+/**
+ * A collapsible group of settings. Sections side by side behave like an
+ * accordion: the first starts open, and opening one closes the others, so a
+ * panel never turns into a wall of controls.
+ */
 export function Section({ title, hint, closed, children, right }: {
   title: string; hint?: string; closed?: boolean; children: ReactNode; right?: ReactNode;
 }) {
-  const [open, setOpen] = useState(!closed);
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
   const id = useId();
+  useEffect(() => {
+    const el = ref.current;
+    const parent = el?.parentElement;
+    if (!el || !parent) return;
+    if (!closed && parent.querySelector(':scope > section[data-accordion]') === el) setOpen(true);
+    const onOpen = (e: Event) => {
+      const d = (e as CustomEvent<{ parent: Element; id: string }>).detail;
+      if (d.parent === parent && d.id !== id) setOpen(false);
+    };
+    window.addEventListener('studio-section-open', onOpen);
+    return () => window.removeEventListener('studio-section-open', onOpen);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = () => setOpen((o) => {
+    if (!o && ref.current?.parentElement) window.dispatchEvent(new CustomEvent('studio-section-open', { detail: { parent: ref.current.parentElement, id } }));
+    return !o;
+  });
   return (
-    <section className="border-t border-white/[0.07] first:border-t-0">
+    <section ref={ref} data-accordion="" className="border-t border-white/[0.07] first:border-t-0">
       <div className="flex items-center gap-2">
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={toggle}
           className="flex min-w-0 flex-1 items-center gap-2 py-3.5 text-left focus-visible:outline-2 focus-visible:outline-accent">
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-text">{title}</span>

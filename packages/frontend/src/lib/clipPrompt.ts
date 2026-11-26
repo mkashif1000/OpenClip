@@ -95,6 +95,7 @@ Selection rules:
 - Write a "description": 1–2 sentences to post with the clip (no hashtags in it).
 - Add 3–6 "hashtags" that fit the topic, e.g. ["#money", "#investing"].
 - Write a "hook": 3–7 words of on-screen text for the first seconds that makes people stay (no emoji).
+- Write 2–3 "questions" that make viewers comment: short, specific to this clip, easy to answer (take a side, share their own experience, guess what happens next). Never generic ("What do you think?").
 ${titleRule}${visualRule}${brollRule}${focusBlock}${extraBlock}
 Output format — THIS IS CRITICAL:
 - Reply with ONLY a raw JSON array. No markdown, no \`\`\` code fences, no text before or after it.
@@ -110,7 +111,8 @@ ${titleField}  "score": 0,
   "emojis": [{ "word": "word", "emoji": "🔥" }],
   "description": "1–2 sentences for the post",
   "hashtags": ["#topic"],
-  "hook": "on-screen hook text"${brollField}
+  "hook": "on-screen hook text",
+  "questions": ["a question viewers will want to answer in the comments"]${brollField}
 }
 ]
 - "start"/"end" must be timestamps copied from the transcript (format MM:SS or HH:MM:SS).

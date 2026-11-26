@@ -122,27 +122,46 @@ function renderPop(sampleRate: number): Float32Array {
   return out;
 }
 
+export type AutoSfxKind = 'whoosh' | 'pop' | 'zoom';
+
+/** Which library sound each automatic effect uses (see lib/sfxSounds.ts). */
+const AUTO_SOUND: Record<AutoSfxKind, string> = {
+  whoosh: 'whoosh-medium-soft', // a B-roll cut: the whoosh peaks on the cut
+  pop: 'pop-small-in',          // an emoji appearing
+  zoom: 'whoosh-fast-soft',     // the quick auto-zoom punch-in
+};
+
 /**
- * Sound-effect track from timed events on the output timeline: whooshes and
- * pops, mixed additively. Returns f32le stereo bytes for ffmpeg, or null.
+ * Sound-effect track from timed events on the output timeline, mixed
+ * additively. Each sound is placed so its sync point (its hit or peak) meets
+ * the event. Returns f32le stereo bytes for ffmpeg, or null.
  */
 export async function buildSfxTrack(
-  events: Array<{ t: number; kind: 'whoosh' | 'pop' }>,
+  events: Array<{ t: number; kind: AutoSfxKind }>,
   outputDurationSec: number,
   sampleRate = 44100,
 ): Promise<Uint8Array | null> {
   if (!events.length || outputDurationSec <= 0) return null;
-  let whoosh: Float32Array | null = null;
-  try { whoosh = await renderWhoosh(sampleRate); } catch { whoosh = null; }
-  const pop = renderPop(sampleRate);
+  const { sfxSamples, sfxSyncSec, mixInto, loadSfxCatalog } = await import('@/lib/sfxSounds');
+  let library = true;
+  try { await loadSfxCatalog(); } catch { library = false; }
   const track = new Float32Array(Math.ceil(outputDurationSec * sampleRate) * 2);
+  // Built-in fallbacks if the library can't be read (never fail the export for an effect).
+  let whoosh: Float32Array | null = null;
+  const fallback = async (kind: AutoSfxKind): Promise<{ data: Float32Array | null; lead: number }> => {
+    if (kind === 'pop') return { data: renderPop(sampleRate), lead: 0 };
+    whoosh ??= await renderWhoosh(sampleRate).catch(() => null);
+    return { data: whoosh, lead: 0.08 };
+  };
   for (const e of events) {
-    const sample = e.kind === 'pop' ? pop : whoosh;
-    if (!sample) continue;
-    const lead = e.kind === 'whoosh' ? 0.08 : 0;
-    const start = Math.max(0, Math.floor((e.t - lead) * sampleRate)) * 2;
-    const len = Math.min(sample.length, track.length - start);
-    for (let i = 0; i < len; i++) track[start + i] += sample[i];
+    let data: Float32Array | null = null, lead = 0;
+    if (library) {
+      const id = AUTO_SOUND[e.kind];
+      data = await sfxSamples(id, sampleRate).catch(() => null);
+      lead = sfxSyncSec(id);
+    }
+    if (!data) ({ data, lead } = await fallback(e.kind));
+    if (data) mixInto(track, data, sampleRate, e.t - lead, 1);
   }
   return new Uint8Array(track.buffer, track.byteOffset, track.byteLength);
 }

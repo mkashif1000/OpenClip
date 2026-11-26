@@ -14,11 +14,11 @@ export function TemplateGalleryCard({ template, onClick, selected, disabled, lab
   label?: string;
   style?: CSSProperties;
 }) {
-  const kind = template.category === 'creator' ? 'creator' : template.category === 'social' ? 'social' : 'podcast';
+  const kind = template.category ?? 'podcast';
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label ?? `Use ${template.name}`} aria-pressed={selected}
       data-template-card={kind} title={template.blurb}
-      className="group relative flex min-w-0 flex-col gap-2 rounded-xl text-left focus-visible:outline-none disabled:cursor-wait disabled:opacity-50"
+      className="group relative flex w-full min-w-0 flex-col gap-2 rounded-xl text-left focus-visible:outline-none disabled:cursor-wait disabled:opacity-50"
       style={style}>
       <div className={cn('relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-panel-light ring-offset-2 ring-offset-surface transition-shadow group-focus-visible:ring-2 group-focus-visible:ring-accent',
         selected ? 'ring-2 ring-accent' : 'group-hover:ring-1 group-hover:ring-border-light')}>
@@ -139,7 +139,7 @@ export function TemplateThumbnail({ template }: { template: PodcastTemplate }) {
     void (async () => {
       // Real podcast footage: social frames on the studio interview, the
       // rest on the JRE sample (split layouts stack host + guest).
-      const main = await getSampleFrame(template.category === 'social' ? 'studio' : 'rogan');
+      const main = await getSampleFrame(template.layout === 'boxed' ? 'studio' : 'rogan');
       const second = template.layout === 'split-2h' ? await getSampleFrame('guest') : null;
       const url = await renderThumb(template, main, second);
       if (!cancelled) setSrc(url);

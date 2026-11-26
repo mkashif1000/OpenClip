@@ -6,6 +6,80 @@ import { downloadBlob, getClipFilename } from '@/services/renderService';
 import { cn } from '@/lib/cn';
 import type { ClipData } from '@/types';
 
+function useBlobUrl(blob: Blob | undefined): string | undefined {
+  const [url, setUrl] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!blob) {
+      setUrl(undefined);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    setUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [blob]);
+  return url;
+}
+
+function OutputClipCard({
+  clip, blob, idx, onPlay,
+}: {
+  clip: ClipData; blob: Blob | undefined; idx: number; onPlay: () => void;
+}) {
+  const url = useBlobUrl(blob);
+  return (
+    <div
+      className="group rounded-xl glass-subtle overflow-hidden border border-white/8 hover:border-white/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-pop animate-rise"
+      style={{ animationDelay: `${220 + idx * 30}ms` }}
+    >
+      <div
+        className="aspect-[9/16] bg-black flex items-center justify-center relative cursor-pointer"
+        onClick={onPlay}
+      >
+        <video
+          src={url}
+          className="w-full h-full object-contain"
+          muted
+          preload="metadata"
+          onMouseEnter={(e) => (e.target as HTMLVideoElement).play().catch(() => {})}
+          onMouseLeave={(e) => {
+            const v = e.target as HTMLVideoElement;
+            v.pause();
+            v.currentTime = 0;
+          }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="w-12 h-12 rounded-full glass-strong flex items-center justify-center">
+            <Play className="w-5 h-5 text-white" fill="currentColor" />
+          </div>
+        </div>
+        {clip.score > 0 && (
+          <div className="absolute top-1.5 right-1.5 text-xs tabular px-1.5 py-0.5 rounded-md bg-black/70 text-white">
+            Score {clip.score}
+          </div>
+        )}
+      </div>
+      <div className="p-2.5">
+        <p className="text-xs text-text font-medium truncate">{clip.title || clip.output_file}</p>
+        <div className="flex items-center justify-between mt-1.5">
+          <span className="text-xs text-text-dim font-mono">
+            {clip.duration.toFixed(0)}s · {blob ? (blob.size / (1024 * 1024)).toFixed(1) + ' MB' : ''}
+          </span>
+          <button
+            onClick={(e) => { e.stopPropagation(); blob && downloadBlob(blob, getClipFilename(clip, clip.index)); }}
+            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-text-muted hover:text-text hover:bg-white/8"
+            title="Download"
+          >
+            <Download className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function OutputGallery() {
   const clips = useClipStore((s) => s.clips);
   const outputBlobs = useProcessingStore((s) => s.outputBlobs);
@@ -48,61 +122,15 @@ export function OutputGallery() {
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-        {completed.map((clip, idx) => {
-          const blob = outputBlobs[clip.clip_id];
-          const url = blob ? URL.createObjectURL(blob) : '#';
-          return (
-            <div
-              key={clip.clip_id}
-              className="group rounded-xl glass-subtle overflow-hidden border border-white/8 hover:border-white/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-pop animate-rise"
-              style={{ animationDelay: `${220 + idx * 30}ms` }}
-            >
-              <div
-                className="aspect-[9/16] bg-black flex items-center justify-center relative cursor-pointer"
-                onClick={() => setPlayingClip(clip)}
-              >
-                <video
-                  src={url}
-                  className="w-full h-full object-contain"
-                  muted
-                  preload="metadata"
-                  onMouseEnter={(e) => (e.target as HTMLVideoElement).play().catch(() => {})}
-                  onMouseLeave={(e) => {
-                    const v = e.target as HTMLVideoElement;
-                    v.pause();
-                    v.currentTime = 0;
-                  }}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
-                <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                  <div className="w-12 h-12 rounded-full glass-strong flex items-center justify-center">
-                    <Play className="w-5 h-5 text-white" fill="currentColor" />
-                  </div>
-                </div>
-                {clip.score > 0 && (
-                  <div className="absolute top-1.5 right-1.5 text-xs tabular px-1.5 py-0.5 rounded-md bg-black/70 text-white">
-                    Score {clip.score}
-                  </div>
-                )}
-              </div>
-              <div className="p-2.5">
-                <p className="text-xs text-text font-medium truncate">{clip.title || clip.output_file}</p>
-                <div className="flex items-center justify-between mt-1.5">
-                  <span className="text-xs text-text-dim font-mono">
-                    {clip.duration.toFixed(0)}s · {blob ? (blob.size / (1024 * 1024)).toFixed(1) + ' MB' : ''}
-                  </span>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); blob && downloadBlob(blob, getClipFilename(clip, clip.index)); }}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-text-muted hover:text-text hover:bg-white/8"
-                    title="Download"
-                  >
-                    <Download className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {completed.map((clip, idx) => (
+          <OutputClipCard
+            key={clip.clip_id}
+            clip={clip}
+            blob={outputBlobs[clip.clip_id]}
+            idx={idx}
+            onPlay={() => setPlayingClip(clip)}
+          />
+        ))}
       </div>
 
       {playingClip && (
@@ -164,7 +192,7 @@ function VideoPlayerModal({
   onPrev?: () => void; onNext?: () => void;
   currentIndex: number; totalClips: number;
 }) {
-  const url = blob ? URL.createObjectURL(blob) : '#';
+  const url = useBlobUrl(blob);
 
   return (
     <div
@@ -244,7 +272,7 @@ function PostPanel({ clip, blob }: { clip: ClipData; blob: Blob }) {
   const [copied, setCopied] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
   const title = clip.edits?.customTitle || clip.title || '';
-  const caption = [title, clip.description, (clip.hashtags ?? []).join(' ')].filter(Boolean).join(String.fromCharCode(10, 10));
+  const caption = [title, clip.description, clip.comment_questions?.[0], (clip.hashtags ?? []).join(' ')].filter(Boolean).join(String.fromCharCode(10, 10));
   const file = new File([blob], getClipFilename(clip, clip.index), { type: 'video/mp4' });
   const canShare = typeof navigator !== 'undefined' && !!navigator.canShare?.({ files: [file] });
 

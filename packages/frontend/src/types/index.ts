@@ -43,6 +43,10 @@ export interface ClipBroll {
   transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   /** Box on the frame (fractions, top-left origin); full screen when absent. */
   placement?: { x: number; y: number; w: number; h: number } | null;
+  /** Part of the picture or video to show (fractions of its size); the whole thing when absent. */
+  crop?: { x: number; y: number; w: number; h: number } | null;
+  /** Timeline row (0 = bottom). Rows above show on top. */
+  track?: number;
 }
 
 /** A B-roll suggestion from the AI clip finder: what to show, and when. */
@@ -99,10 +103,22 @@ export interface ClipEdits {
   titleColors?: number[];
   /** Free text on screen for a time range (source seconds). */
   textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
+  /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
+  musicTrack?: string;
   /** The clip's range before a different take was picked (so you can go back). */
   takeBase?: { start: number; end: number };
   /** Generated voice-overs placed at a source time (audio saved in browser storage). */
   voiceovers?: Array<{ id: string; text: string; voiceId: string; at: number; fileId: string; duration: number }>;
+  /** A different template for just this clip (premade id or "saved:<id>"); unset = the project's template. */
+  templateId?: string;
+  /** Full-frame framing: the point of the source to keep centred (0–1). Unset = follow the speaker automatically. */
+  frameFocus?: { x: number; y: number } | null;
+  /** Where the speaker's face was found (filled automatically; the preview's starting framing). */
+  autoFocus?: { x: number; y: number } | null;
+  /** Source second to take this clip's thumbnail from (set in Edit). */
+  thumbAt?: number;
+  /** Sound effects placed on the timeline: a built-in sound id or "file:<fileId>", at absolute source seconds. */
+  sfx?: Array<{ id: string; sound: string; at: number; volume?: number }>;
   /** Speaker changes, by source time: from `t` on, `speaker` (0 or 1) is talking. */
   speakerTurns?: Array<{ t: number; speaker: number }>;
 }
@@ -143,6 +159,8 @@ export interface ClipData {
   /** AI-written post description and hashtags (with "#"). */
   description?: string;
   hashtags?: string[];
+  /** Questions that get viewers commenting (AI-written, editable). */
+  comment_questions?: string[];
   /** Scores from the video itself (Rank by the video), 0–100; null = signal not available. */
   signals?: ClipSignals;
   /** Length the AI first suggested (to learn whether you trim longer or shorter). */
@@ -209,6 +227,8 @@ export interface SubtitleStyle extends DuoCaptionConfig {
 
 export interface TitleStyle {
   enabled?: boolean;
+  /** Show the title only for the first N seconds of each clip (unset or 0 = the whole clip). */
+  show_seconds?: number;
   bold?: boolean;
   italic?: boolean;
   text_case?: 'upper' | 'lower' | 'original';
@@ -256,6 +276,8 @@ export interface ExportSettings {
   clean_audio?: boolean;
   /** Preview-only social UI safe-zone overlay. */
   show_safe_zones?: boolean;
+  /** Which app's interface to draw over previews (preview only). */
+  safe_zone?: 'none' | 'tiktok' | 'reels' | 'shorts';
   /** Cut silences and filler words at render time. */
   remove_silences?: boolean;
   /** Pause tightening strength for the silence remover. */
@@ -361,6 +383,8 @@ export interface Project {
   /** OPFS id of the word-level timestamp JSON produced by Whisper (enables silence/filler removal). */
   whisper_words?: string | null;
   /** What's on screen at sampled times (optional visual understanding). */
+  /** Turn the visual notes off without deleting them (clips are found from the words only). */
+  visual_notes_off?: boolean;
   visual_notes?: Array<{ t: number; text: string }>;
 }
 
@@ -382,7 +406,7 @@ export interface Template {
   name: string;
   description: string;
   styles: StyleConfig;
-  layout?: 'standard' | 'pip' | 'boxed' | 'split-2h' | 'split-2v';
+  layout?: 'standard' | 'pip' | 'boxed' | 'split-2h' | 'split-2v' | 'gameplay';
   region_crops?: Array<{ x: number; y: number; w: number; h: number }>;
   layout_range?: { start: number; end: number } | null;
   pip_config?: PIPConfig;
@@ -481,7 +505,7 @@ export const DEFAULT_TITLE_STYLE: TitleStyle = {
   bg_opacity: 0.75,
   padding: 20,
   position: 'top',
-  position_y: 5,
+  position_y: 20,
   border_radius: 6,
   max_chars_per_line: null,
   font_name: 'Inter',

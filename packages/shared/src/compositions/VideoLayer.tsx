@@ -9,9 +9,11 @@ interface VideoLayerProps {
   clipStartSec?: number;
   /** Mute (e.g. a decorative blurred copy). */
   muted?: boolean;
+  /** Which part of the source stays in frame (CSS object-position, 0–1). */
+  position?: { x: number; y: number } | null;
 }
 
-export const VideoLayer: React.FC<VideoLayerProps> = ({ videoSrc, clipStartSec = 0, muted }) => {
+export const VideoLayer: React.FC<VideoLayerProps> = ({ videoSrc, clipStartSec = 0, muted, position }) => {
   const { fps } = useVideoConfig();
   // Video in Player (browser preview), OffthreadVideo in renderer (frame-accurate)
   const VideoComponent = getRemotionEnvironment().isRendering ? OffthreadVideo : Video;
@@ -24,6 +26,7 @@ export const VideoLayer: React.FC<VideoLayerProps> = ({ videoSrc, clipStartSec =
         width: '100%',
         height: '100%',
         objectFit: 'cover',
+        ...(position ? { objectPosition: `${(position.x * 100).toFixed(2)}% ${(position.y * 100).toFixed(2)}%` } : {}),
       }}
     />
   );

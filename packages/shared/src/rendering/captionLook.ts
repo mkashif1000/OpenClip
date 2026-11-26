@@ -18,7 +18,7 @@
  * identical frames. Pixel sizes arrive already scaled to the frame (scale.ts).
  */
 
-import { fontStack } from './fonts';
+import { fontStack, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -155,7 +155,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   for (let i = a; i < b; i++) if (relTime >= slots[i].start && relTime < slots[i].end) activeIdx = i;
   if (activeIdx < 0 && relTime >= slots[b - 1].start) activeIdx = b - 1;
 
-  const weight = s.bold ? '800' : '500';
+  const weight = s.bold && !isSingleWeightFont(s.fontName) ? '800' : isSingleWeightFont(s.fontName) ? '400' : '500';
   const font = `${s.italic ? 'italic ' : ''}${weight} ${s.fontSize}px ${fontStack(s.fontName)}`;
   ctx.save();
   ctx.font = font;

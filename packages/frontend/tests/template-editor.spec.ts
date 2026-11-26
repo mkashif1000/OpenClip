@@ -16,16 +16,19 @@ test('templates, caption looks, undo/redo, title, layout and saved templates all
   await expect(page.locator('video').first()).toBeVisible();
 
   // A ready-made template sets the look and every clip's layout.
-  await page.getByRole('button', { name: 'Use Boxed Video', exact: true }).click();
+  await page.getByRole('button', { name: 'Use Blurred Frame', exact: true }).click();
   await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['boxed', 'boxed']);
-  await expect(page.getByRole('button', { name: 'Use Boxed Video', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Use Blurred Frame', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   // Caption library + controls.
   await tab(page, 'Captions').click();
   expect(await page.getByRole('button', { name: /^Use caption style / }).count()).toBeGreaterThanOrEqual(40);
   await page.getByRole('button', { name: 'Use caption style Comic', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ preset: 'look', look_id: 'comic', font_name: 'Bangers' });
+  // Settings sit in an accordion: one section open at a time.
+  await page.getByRole('button', { name: /^Animation/ }).click();
   await page.getByRole('radiogroup', { name: 'Words on screen' }).getByRole('radio', { name: '1', exact: true }).click();
+  await page.getByRole('button', { name: /^Text/ }).first().click();
   await page.getByLabel('Size value', { exact: true }).first().fill('90');
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ words_per_page: 1, font_size: 90 });
   await page.screenshot({ path: info.outputPath('studio-captions.png') });
@@ -45,9 +48,9 @@ test('templates, caption looks, undo/redo, title, layout and saved templates all
   // Title text for this clip, and a title style.
   await tab(page, 'Title').click();
   await page.getByLabel('Title of this clip', { exact: true }).fill('My custom headline');
-  await page.getByRole('button', { name: 'Use title style Violet Neon', exact: true }).click();
+  await page.getByRole('button', { name: 'Use title style Neon Pink', exact: true }).click();
   await expect.poll(async () => (await state(page)).clips[0].edits.customTitle).toBe('My custom headline');
-  await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#CA4DFF', shadow_blur: 24 });
+  await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#EC4899', font_name: 'Russo One' });
 
   // Layout applies to every clip.
   await tab(page, 'Layout').click();
@@ -59,7 +62,7 @@ test('templates, caption looks, undo/redo, title, layout and saved templates all
   await page.getByLabel('Template name', { exact: true }).fill('Comic Studio');
   await page.getByRole('button', { name: 'Save template', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Saved');
-  await page.getByRole('button', { name: 'Use Clean Captions', exact: true }).click();
+  await page.getByRole('button', { name: 'Use Podcast Classic', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle.look_id).not.toBe('comic');
   await page.getByRole('button', { name: 'Use Comic Studio', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ look_id: 'comic', words_per_page: 1 });

@@ -49,7 +49,7 @@ export const LOOK_BASE: SubtitleStyle = {
   shadow_y: 0,
   active_text_color: '#FFFFFF',
   max_width: 80,
-  margin_v: 250,
+  margin_v: 390,
   words_per_page: 3,
   reveal: 'page',
   entrance: 'pop',
@@ -66,8 +66,23 @@ export const LOOK_BASE: SubtitleStyle = {
   tilt: 0,
 };
 
-const look = (id: string, name: string, category: LookCategory, patch: Partial<SubtitleStyle>): CaptionLook =>
-  ({ id, name, category, style: { ...LOOK_BASE, ...patch, look_id: id } });
+/**
+ * Sizes below are written large for readability; this brings every pixel
+ * size down to what reads well on a phone (captions about 7–8 % of the frame
+ * width) while keeping each style's proportions.
+ */
+const SIZE = 0.72;
+const PX_KEYS = ['font_size', 'outline_width', 'outline2_width', 'glow_blur', 'shadow_blur', 'shadow_x', 'shadow_y', 'bg_padding', 'bg_radius', 'letter_spacing'] as const;
+const look = (id: string, name: string, category: LookCategory, patch: Partial<SubtitleStyle>): CaptionLook => {
+  const style = { ...LOOK_BASE, ...patch, look_id: id } as SubtitleStyle;
+  for (const k of PX_KEYS) {
+    const v = style[k];
+    if (typeof v === 'number') (style as unknown as Record<string, number>)[k] = Math.round(v * SIZE * 10) / 10;
+  }
+  // Captions sit above the apps' bottom text (about 36 % up) unless a style says otherwise.
+  if (patch.margin_v == null) style.margin_v = 390;
+  return { id, name, category, style };
+};
 
 export const CAPTION_LOOKS: CaptionLook[] = [
   // ── Trending ───────────────────────────────────────────────────────────
@@ -95,7 +110,7 @@ export const CAPTION_LOOKS: CaptionLook[] = [
 
   // ── Clean ──────────────────────────────────────────────────────────────
   look('clean-bar', 'Clean Bar', 'Clean', { font_name: 'Inter', font_size: 48, bold: true, text_case: 'original', words_per_page: 0, entrance: 'fade', active_style: 'none', outline_width: 0, bg_opacity: 0.6, bg_radius: 10, bg_padding: 16 }),
-  look('documentary', 'Documentary', 'Clean', { font_name: 'Inter', font_size: 46, bold: false, text_case: 'original', words_per_page: 0, entrance: 'none', active_style: 'none', outline_width: 0, shadow_blur: 8, shadow_y: 2, shadow_color: '#000000E6', margin_v: 150 }),
+  look('documentary', 'Documentary', 'Clean', { font_name: 'Inter', font_size: 46, bold: false, text_case: 'original', words_per_page: 0, entrance: 'none', active_style: 'none', outline_width: 0, shadow_blur: 8, shadow_y: 2, shadow_color: '#000000E6', margin_v: 360 }),
   look('lowercase', 'Lowercase', 'Clean', { font_name: 'Space Grotesk', font_size: 58, text_case: 'lower', words_per_page: 4, entrance: 'fade', active_style: 'color', highlight_color: '#C4B5FD', outline_width: 0, shadow_blur: 12, shadow_color: '#000000CC' }),
   look('blur-in', 'Blur In', 'Clean', { font_name: 'Outfit', font_size: 60, words_per_page: 3, entrance: 'blur', active_style: 'none', outline_width: 0, shadow_blur: 14, shadow_color: '#000000CC' }),
   look('podcast', 'Podcast', 'Clean', { font_name: 'Poppins', font_size: 56, words_per_page: 4, entrance: 'rise', highlight_color: '#4ADE80', outline_width: 0, shadow_blur: 10, shadow_y: 3, shadow_color: '#000000E6' }),

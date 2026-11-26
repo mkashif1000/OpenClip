@@ -258,6 +258,25 @@ export interface BrollSegment {
   transition?: BrollTransition;
   /** Box on the frame; full screen when absent. */
   placement?: BrollPlacement | null;
+  /** Part of the source to show (fractions); the whole source when absent. */
+  crop?: { x: number; y: number; w: number; h: number } | null;
+  /** Start this far into the B-roll video (seconds). */
+  mediaOffsetSec?: number;
+}
+
+/** Copy the cropped part of a video frame into a reusable canvas (no crop: the frame itself). */
+function cropper() {
+  let cv: OffscreenCanvas | null = null;
+  return (src: VideoFrame | ImageBitmap, crop: BrollSegment['crop']): VideoFrame | ImageBitmap | OffscreenCanvas => {
+    if (!crop) return src;
+    const fw = 'displayWidth' in src ? src.displayWidth : src.width;
+    const fh = 'displayHeight' in src ? src.displayHeight : src.height;
+    const w = Math.max(2, Math.round(crop.w * fw)), h = Math.max(2, Math.round(crop.h * fh));
+    if (!cv || cv.width !== w || cv.height !== h) cv = new OffscreenCanvas(w, h);
+    const c = cv.getContext('2d')!;
+    c.drawImage(src, crop.x * fw, crop.y * fh, crop.w * fw, crop.h * fh, 0, 0, w, h);
+    return cv;
+  };
 }
 
 export interface BrollEncodeOpts extends ClipEncodeSpec {
@@ -329,7 +348,14 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   const images = new Map<BrollSegment, ImageBitmap>();
   for (const s of all) {
     if (s.kind !== 'image') continue;
-    try { images.set(s, await createImageBitmap(s.file)); } catch (err) { console.warn('B-roll photo unreadable; skipped:', err); }
+    try {
+      const full = await createImageBitmap(s.file);
+      if (s.crop) {
+        const c = s.crop;
+        images.set(s, await createImageBitmap(full, Math.round(c.x * full.width), Math.round(c.y * full.height), Math.max(2, Math.round(c.w * full.width)), Math.max(2, Math.round(c.h * full.height))));
+        full.close();
+      } else images.set(s, full);
+    } catch (err) { console.warn('B-roll photo unreadable; skipped:', err); }
   }
 
   // ── Boxed videos: pre-decode at box size.
@@ -354,12 +380,13 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       const frames: ImageBitmap[] = [];
       try {
         await decodeClipFrames({
-          file: s.file, startSec: 0, durationSec: Math.min(spanSec + 1 / fpsB, dur), fps: fpsB, signal,
-          frameTimes: { at: (j: number) => Math.min(j / fpsB, Math.max(dur - 1 / fpsB, 0)), total: count },
+          file: s.file, startSec: Math.min(s.mediaOffsetSec ?? 0, Math.max(0, dur - 1 / fpsB)), durationSec: Math.min(spanSec + 1 / fpsB, Math.max(dur - (s.mediaOffsetSec ?? 0), 1 / fpsB)), fps: fpsB, signal,
+          frameTimes: { at: (j: number) => Math.min((s.mediaOffsetSec ?? 0) + j / fpsB, Math.max(dur - 1 / fpsB, 0)), total: count },
           onFrame: (frame) => {
-            const fw = frame.displayWidth, fh = frame.displayHeight;
+            const c = s.crop ?? { x: 0, y: 0, w: 1, h: 1 };
+            const fw = frame.displayWidth * c.w, fh = frame.displayHeight * c.h;
             const k = Math.max(bw / fw, bh / fh);
-            tctx.drawImage(frame, (bw - fw * k) / 2, (bh - fh * k) / 2, fw * k, fh * k);
+            tctx.drawImage(frame, c.x * frame.displayWidth, c.y * frame.displayHeight, fw, fh, (bw - fw * k) / 2, (bh - fh * k) / 2, fw * k, fh * k);
             frames.push(tmp.transferToImageBitmap());
           },
         });
@@ -484,6 +511,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
     });
   };
 
+  const cropFrame = cropper();
   const renderBrollFrame = (seg: Seg, prev: Seg | undefined, src: VideoFrame | ImageBitmap, j: number, wantTail: boolean) => {
     const count = seg.b - seg.a;
     const gi = seg.a + j;
@@ -536,16 +564,16 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       try {
         await decodeClipFrames({
           file: broll.file,
-          startSec: 0,
-          durationSec: Math.min(count / fps + 1 / fps, dur),
+          startSec: Math.min(broll.mediaOffsetSec ?? 0, Math.max(0, dur - 1 / fps)),
+          durationSec: Math.min(count / fps + 1 / fps, Math.max(dur - (broll.mediaOffsetSec ?? 0), 1 / fps)),
           fps,
           // No looping: clamp to the clip's last frame if the span outlasts it.
-          frameTimes: { at: (j: number) => Math.min(j / fps, Math.max(dur - 1 / fps, 0)), total: count },
+          frameTimes: { at: (j: number) => Math.min((broll.mediaOffsetSec ?? 0) + j / fps, Math.max(dur - 1 / fps, 0)), total: count },
           signal,
           paused: () => encoder.encodeQueueSize > 24,
           onFrame: (frame, j) => {
             if (encoderError) throw encoderError;
-            renderBrollFrame(seg, prev, frame, j, wantTail);
+            renderBrollFrame(seg, prev, cropFrame(frame, broll.crop) as VideoFrame, j, wantTail);
           },
         });
       } catch (err) {

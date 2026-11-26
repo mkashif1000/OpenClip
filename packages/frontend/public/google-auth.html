@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Connecting Google Drive…</title>
+<body style="font:14px system-ui;background:#111;color:#ddd;display:grid;place-items:center;height:100vh;margin:0">
+<p id="m">Connecting Google Drive…</p>
+<script>
+  // OAuth redirect page: hands the access token to the OpenClip tab that asked
+  // for it (same origin), then closes. Nothing is stored here.
+  const p = new URLSearchParams(location.hash.slice(1));
+  const msg = { state: p.get('state'), token: p.get('access_token'), expires: Number(p.get('expires_in') || 0), error: p.get('error') };
+  new BroadcastChannel('openclip-google-auth').postMessage(msg);
+  document.getElementById('m').textContent = msg.error ? 'Google sign-in was cancelled. You can close this window.' : 'Connected. You can close this window.';
+  history.replaceState(null, '', location.pathname);
+  setTimeout(() => window.close(), 400);
+</script>

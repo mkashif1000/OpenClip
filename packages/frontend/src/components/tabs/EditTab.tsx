@@ -16,13 +16,18 @@
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Select } from '@/components/ui/Select';
 import {
   Film, Scissors, Loader2, ChevronLeft, ChevronRight, Download,
   Pause, Play, RotateCcw, CheckCircle2, ImageDown, FileText, Type,
   LayoutGrid, Clapperboard, Eraser, Pencil, EyeOff, Eye,
+  AudioWaveform,
+  LayoutTemplate,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { useDraft } from '@/lib/useDraft';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useStyleStore } from '@/stores/styleStore';
@@ -41,21 +46,28 @@ import { TranscriptEditor } from '@/components/edit/TranscriptEditor';
 import { ClipTimeline } from '@/components/edit/ClipTimeline';
 import { BrollPanel } from '@/components/edit/BrollPanel';
 import { VoiceOverTool } from '@/components/edit/VoiceOverTool';
+import { SfxPanel, SfxPreviewPlayer } from '@/components/edit/SfxPanel';
+import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
 import { BrollBoxHandle } from '@/components/edit/BrollBoxHandle';
 import { ClipCheckup } from '@/components/edit/ClipCheckup';
+import { PlatformOverlay } from '@/components/player/PlatformOverlay';
+import { SafeAreaPicker, safePlatformOf } from '@/components/player/SafeAreaPicker';
 import { LayoutEditorModal, type EditableLayout, type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { RemotionPreview, type PlayerRef } from '@/components/player/RemotionPreview';
+import { useClipLook } from '@/lib/useClipLook';
+import { TemplateGalleryModal, useClipTemplateName } from '@/components/templates/TemplateGallery';
 
 const PREVIEW_FPS = 30; // Must match RemotionPreview's internal fps.
 const PLAYHEAD_UPDATE_MS = 80;
 
-type ToolTab = 'transcript' | 'text' | 'layout' | 'broll' | 'cleanup';
+type ToolTab = 'transcript' | 'text' | 'layout' | 'broll' | 'sounds' | 'cleanup';
 
 const TOOL_TABS: Array<{ id: ToolTab; label: string; icon: React.ElementType }> = [
   { id: 'transcript', label: 'Transcript', icon: FileText },
   { id: 'text', label: 'Title', icon: Type },
   { id: 'layout', label: 'Layout', icon: LayoutGrid },
   { id: 'broll', label: 'B-roll', icon: Clapperboard },
+  { id: 'sounds', label: 'Sounds', icon: AudioWaveform },
   { id: 'cleanup', label: 'Cleanup', icon: Eraser },
 ];
 
@@ -86,7 +98,10 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const videoDuration = project?.video_file?.duration;
 
   const videoUrl = useOpfsUrl(previewOpfsId);
-  const selectedTrack = (project?.music_tracks ?? []).find((t) => t.selected) ?? null;
+  const clipMusic = clip?.edits?.musicTrack;
+  const selectedTrack = clipMusic === 'none' ? null
+    : ((clipMusic ? (project?.music_tracks ?? []).find((t) => t.path === clipMusic) : undefined)
+      ?? (project?.music_tracks ?? []).find((t) => t.selected) ?? null);
   const musicBlobUrl = useOpfsUrl(selectedTrack?.path ?? null);
   const logoBlobUrl = useOpfsUrl(project?.logo_config?.file_id ?? null);
 
@@ -175,6 +190,28 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const setPlayheadSec = playhead.set;
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedBrollId, setSelectedBrollId] = useState<string | null>(null);
+  const [thumbOpen, setThumbOpen] = useState(false);
+  const [findingFocus, setFindingFocus] = useState(false);
+  // Side panel width: drag its left edge. Remembered on this computer.
+  const [sideW, setSideW] = useState(() => { const v = Number(localStorage.getItem('openclip_edit_side_w')); return v >= 320 ? v : 400; });
+  const setSideWidth = (w: number) => {
+    const max = Math.max(360, Math.min(960, window.innerWidth * 0.6));
+    const v = Math.round(Math.min(max, Math.max(320, w)));
+    setSideW(v);
+    try { localStorage.setItem('openclip_edit_side_w', String(v)); } catch { /* ignore */ }
+  };
+  const startSideResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = sideW;
+    let raf = 0;
+    const move = (ev: PointerEvent) => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => setSideWidth(w0 + (x0 - ev.clientX))); };
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.cursor = ''; document.body.style.userSelect = ''; };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none';
+  };
+  const [pendingSlot, setPendingSlot] = useState<{ at: number; query: string; length?: number } | null>(null);
+  const [thumbAt, setThumbAt] = useState<number | undefined>();
   const [tool, setTool] = useState<ToolTab>('transcript');
   const [editingLayout, setEditingLayout] = useState<EditableLayout | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -190,12 +227,19 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 
   // Remotion frame updates → throttled source-seconds playhead + live
   // skipping over every range the export will cut.
+  const stopAtRef = useRef<number | null>(null);
   const cutsRef = useRef(cutInfo.ranges);
   cutsRef.current = previewCutsOn ? cutInfo.ranges : (clip?.edits?.cutRanges ?? []);
   useEffect(() => {
     if (!player || !clip) return;
     const onFrame = (e: { detail: { frame: number } }) => {
       const srcSec = clip.start_time + e.detail.frame / PREVIEW_FPS;
+      if (stopAtRef.current != null && srcSec >= stopAtRef.current) {
+        stopAtRef.current = null;
+        player.pause();
+        setPlayheadSec(srcSec);
+        return;
+      }
       for (const r of cutsRef.current) {
         if (srcSec >= r.start && srcSec < r.end - 0.03) {
           const skipFrame = Math.ceil((r.end - clip.start_time) * PREVIEW_FPS);
@@ -234,6 +278,25 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
     if (!clip) return Promise.resolve();
     return updateClipEdits(clip.clip_id, patch).catch(console.error);
   }, [clip, updateClipEdits]);
+
+  // Full frame: find the speaker's face once per clip (a few frames, in the
+  // background) so the preview frames them; saved on the clip.
+  useEffect(() => {
+    if (!clip || !videoOpfsId || (clip.edits?.layout ?? 'standard') !== 'standard' || clip.edits?.autoFocus !== undefined) return;
+    let live = true;
+    const t = window.setTimeout(async () => {
+      setFindingFocus(true);
+      try {
+        const mm = await import('@/services/modelManager');
+        if (!(await mm.isDownloaded(mm.FACE_MODEL))) return; // try again once face detection is downloaded
+        const { estimateFocus } = await import('@/services/frameFocus');
+        const f = await estimateFocus(videoOpfsId, clip.start_time, clip.end_time);
+        if (live) await updateClipEdits(clip.clip_id, { autoFocus: f ?? null });
+      } catch { /* no face model: stays centred */ }
+      finally { if (live) setFindingFocus(false); }
+    }, 1500);
+    return () => { live = false; clearTimeout(t); };
+  }, [clip?.clip_id, clip?.edits?.layout, videoOpfsId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const togglePlay = () => {
     if (!player) return;
@@ -280,23 +343,6 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
     downloadClipAction(clip.clip_id);
   };
 
-  const handleDownloadCover = async () => {
-    if (!videoOpfsId || !clip) return;
-    try {
-      const { getClipThumbnail } = await import('@/services/thumbnails');
-      const url = await getClipThumbnail(videoOpfsId, playhead.get());
-      const blob = await (await fetch(url)).blob();
-      const downloadUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = `clip_${String(clip.index).padStart(2, '0')}_cover.jpg`;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 5_000);
-    } catch (error) {
-      console.warn('Could not export cover frame:', error);
-    }
-  };
-
   const goImport = () => (onExport ? undefined : setActiveTab('import'));
 
   if (!project?.video_file) {
@@ -328,13 +374,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <ClipSelector clips={clips} selectedId={clip.clip_id} videoOpfsId={videoOpfsId} onSelect={selectClip} />
         <div className="flex shrink-0 items-center gap-2">
+          <EditTemplateButton clipId={clip.clip_id} clipName={clip.edits?.customTitle ?? clip.title} templateId={clip.edits?.templateId} />
           <button
-            onClick={() => void handleDownloadCover()}
-            disabled={!videoUrl || isProcessing}
+            onClick={() => { setThumbAt(playhead.get()); setThumbOpen(true); }}
+            disabled={!videoOpfsId || isProcessing}
             className="flex h-10 items-center gap-1.5 rounded-xl border border-white/10 bg-white/[.04] px-3 text-xs font-medium text-text-muted hover:bg-white/[.08] hover:text-text disabled:opacity-40"
-            title="Download the current frame as a cover image"
+            title="Thumbnails for this clip and all others, in one style"
           >
-            <ImageDown className="h-4 w-4" /> <span className="hidden sm:inline">Cover</span>
+            <ImageDown className="h-4 w-4" /> <span className="hidden sm:inline">Thumbnail</span>
           </button>
           <button
             onClick={() => void handleRenderAndDownload()}
@@ -357,7 +404,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       </div>
 
       {/* ─── Main ──────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] lg:gap-4">
+      <div className="flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--side-w)] lg:gap-4"
+        style={{ '--side-w': `${sideW}px` } as React.CSSProperties}>
         {/* Preview column */}
         <div className="flex min-w-0 flex-col gap-2.5 lg:min-h-0">
           <div className="flex items-center justify-center rounded-2xl glass p-2 sm:p-3 lg:min-h-0 lg:flex-1">
@@ -387,9 +435,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                     onChange={(p) => void updateEdits({ brolls: (clip.edits?.brolls ?? []).map((b) => (b.id === selectedBroll.id ? { ...b, placement: p } : b)) })}
                   />
                 )}
-                {exportStyles.show_safe_zones && (
-                  <div aria-hidden className="pointer-events-none absolute inset-[8%_7%] rounded border border-dashed border-white/45" />
-                )}
+                {formatAspect(exportStyles.format) < 0.7 && <PlatformOverlay platform={safePlatformOf(exportStyles)} />}
                 <button
                   type="button"
                   onClick={togglePlay}
@@ -443,9 +489,10 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 <span>Final {fmt(exportedLen)}</span>
               </button>
             )}
-            <span className="ml-auto hidden text-xs text-text-dim xl:inline">Space play · J/L ±5s · ←/→ frame</span>
+            {formatAspect(exportStyles.format) < 0.7 && <SafeAreaPicker className="ml-auto" />}
           </div>
 
+          <SfxPreviewPlayer sfx={clip.edits?.sfx} playhead={playhead} />
           <ClipCheckup
             clip={clip}
             words={words}
@@ -459,9 +506,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
               });
             }}
           />
-          <LivePlayhead playhead={playhead}>{(playheadSec) => (<ClipTimeline
+          <ClipTimeline
             clip={clip}
-            playheadSec={playheadSec}
+            playhead={playhead}
             cutRanges={cutInfo.ranges}
             selectedBrollId={selectedBrollId}
             onSelectBroll={(id) => { setSelectedBrollId(id); if (id) setTool('broll'); }}
@@ -474,12 +521,15 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             musicLabel={selectedTrack?.filename ?? null}
             logoLabel={project.logo_config?.filename ?? null}
             transcriptWords={words}
-          />)}</LivePlayhead>
+          />
         </div>
 
-        {/* Tools column */}
-        <div className="flex h-[72vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass lg:h-auto lg:min-h-0">
-          <div role="tablist" aria-label="Editing tools" className="grid shrink-0 grid-cols-5 gap-1 border-b border-white/8 p-1.5">
+        {/* Tools column (drag its left edge to make it wider) */}
+        <div className="relative flex h-[72vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass lg:h-auto lg:min-h-0">
+          <div role="separator" aria-orientation="vertical" aria-label="Drag to resize the side panel" title="Drag to resize · double-click to reset"
+            onPointerDown={startSideResize} onDoubleClick={() => setSideWidth(400)}
+            className="absolute inset-y-0 left-0 z-30 hidden w-2 cursor-col-resize hover:bg-accent/40 active:bg-accent/60 lg:block" />
+          <div role="tablist" aria-label="Editing tools" className="grid shrink-0 grid-cols-6 gap-1 border-b border-white/8 p-1.5">
             {TOOL_TABS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -487,12 +537,13 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 aria-selected={tool === id}
                 onClick={() => setTool(id)}
                 className={cn(
-                  'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-xs font-medium sm:text-[13px]',
+                  'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[11px] font-medium tracking-tight',
                   tool === id ? 'bg-white text-black' : 'text-text-muted hover:bg-white/8 hover:text-text',
                 )}
               >
                 <Icon className="h-4 w-4" /><span className="max-w-full truncate">{label}</span>
                 {id === 'broll' && (clip.edits?.brolls?.length ?? 0) > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
+                {id === 'sounds' && (clip.edits?.sfx?.length ?? 0) > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
                 {id === 'cleanup' && exportStyles.remove_silences && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
               </button>
             ))}
@@ -508,9 +559,27 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 onCutsChange={(cuts) => updateClipEdits(clip.clip_id, { cutRanges: cuts.length ? cuts : undefined })}
                 onSpeakersChange={(turns) => updateClipEdits(clip.clip_id, { speakerTurns: turns })}
                 onSeek={seekToSrcSec}
+                onPlayRange={(a, b) => { seekToSrcSec(a); stopAtRef.current = b; player?.play(); }}
+                onSetBounds={({ start, end }) => {
+                  const s0 = start ?? clip.start_time, e0 = end ?? clip.end_time;
+                  if (e0 - s0 < 1) return;
+                  void updateClip(clip.clip_id, { start_time: s0, end_time: e0 });
+                }}
+                onAddBroll={(at, query, length) => { setPendingSlot({ at, query, length }); setTool('broll'); }}
+                onCorrect={async (fix) => {
+                  const { correctTranscript } = await import('@/services/transcriptFix');
+                  const next = await correctTranscript(project, useClipStore.getState().clips, fix, updateClip);
+                  if (next) setWords(next);
+                  else {
+                    const { loadProjectWords, clearWordTimelineCache } = await import('@/services/wordTimeline');
+                    clearWordTimelineCache();
+                    const t = await loadProjectWords(useProjectStore.getState().currentProject);
+                    setWords(t?.words ?? null);
+                  }
+                }}
               />
             )}
-            {tool === 'text' && <TitleTool clip={clip} updateEdits={updateEdits} onOpenTemplates={onExport ? undefined : () => setActiveTab('style')} />}
+            {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} onOpenTemplates={onExport ? undefined : () => setActiveTab('style')} />}
             {tool === 'text' && <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'text' && <VoiceOverTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'layout' && (
@@ -527,17 +596,28 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 onAdjust={() => { if (layout !== 'standard' && layout !== 'boxed') setEditingLayout(layout as EditableLayout); }}
               />
             )}
-            {tool === 'broll' && (<LivePlayhead playhead={playhead}>{(playheadSec) => (
+            {tool === 'layout' && layout === 'standard' && (
+              <FramingControl
+                focus={clip.edits?.frameFocus ?? null}
+                auto={clip.edits?.autoFocus ?? null}
+                finding={findingFocus}
+                onChange={(f) => void updateEdits({ frameFocus: f })}
+              />
+            )}
+            {tool === 'broll' && (
               <BrollPanel
                 project={project}
                 clip={clip}
-                playheadSec={playheadSec}
+                getPlayhead={playhead.get}
+                openSlot={pendingSlot}
+                onSlotOpened={() => setPendingSlot(null)}
                 selectedId={selectedBrollId}
                 onSelect={setSelectedBrollId}
                 onSeek={seekToSrcSec}
                 onChange={(brolls) => void updateEdits({ brolls })}
-              />)}</LivePlayhead>
+              />
             )}
+            {tool === 'sounds' && <SfxPanel clip={clip} getPlayhead={playhead.get} onSeek={seekToSrcSec} updateEdits={updateEdits} />}
             {tool === 'cleanup' && (
               <CleanupTool
                 enabled={!!exportStyles.remove_silences}
@@ -556,6 +636,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
         </div>
       </div>
 
+      {thumbOpen && videoOpfsId && (
+        <ThumbnailStudio open onClose={() => setThumbOpen(false)} videoId={videoOpfsId} clips={clips} focusClipId={clip.clip_id} playheadSec={thumbAt} />
+      )}
       {editingLayout && (
         <LayoutEditorModal
           open
@@ -606,7 +689,8 @@ const EditPreview = memo(function EditPreview({
     () => (edits?.customTitle != null ? { ...clip, title: edits.customTitle } : clip),
     [clip, edits?.customTitle],
   );
-  const brolls = useMemo(() => (edits?.brolls ?? [])
+  const brolls = useMemo(() => [...(edits?.brolls ?? [])]
+    .sort((a, b) => (a.track ?? 0) - (b.track ?? 0)) // higher rows on top
     .map((b) => {
       const src = brollUrls[b.id];
       if (!src) return null;
@@ -614,7 +698,7 @@ const EditPreview = memo(function EditPreview({
         src,
         startFrame: Math.max(0, Math.round((b.startSec - clip.start_time) * PREVIEW_FPS)),
         durationInFrames: Math.max(1, Math.round((b.endSec - b.startSec) * PREVIEW_FPS)),
-        kind: b.kind, transition: b.transition, placement: b.placement ?? null,
+        kind: b.kind, transition: b.transition, placement: b.placement ?? null, crop: b.crop ?? null,
       };
     })
     .filter((x): x is NonNullable<typeof x> => !!x),
@@ -623,10 +707,13 @@ const EditPreview = memo(function EditPreview({
   const layout = edits?.layout;
   const split = (layout === 'pip' && !edits?.pipConfig) || layout === 'gameplay' || layout === 'split-2v'
     || layout === 'split-2h' || layout === 'split-3' || layout === 'split-4' ? layout : undefined;
+  const look = useClipLook(edits?.templateId);
+  const bx = look ? look.export : box;
 
   return (
     <RemotionPreview
       playerRef={onPlayer}
+      overrideLook={look}
       wordTimes={wordTimes}
       clip={previewClip}
       videoSegmentUrl={videoUrl}
@@ -642,15 +729,16 @@ const EditPreview = memo(function EditPreview({
       overridePip={layout === 'pip' && edits?.pipConfig ? edits.pipConfig : undefined}
       splitLayout={split}
       sourceAspect={sourceAspect}
+      frameFocus={edits?.frameFocus ?? edits?.autoFocus ?? null}
       regionCrops={edits?.regionCrops}
       splitRange={edits?.layoutRange ?? null}
       titleFontName={edits?.titleFont}
       titleWordColors={edits?.titleColors}
       boxed={layout === 'boxed'}
-      boxRadiusPx={box.box_radius}
-      boxWidthPct={box.box_width}
-      boxHeightPct={box.box_height}
-      boxYPct={box.box_y}
+      boxRadiusPx={bx.box_radius}
+      boxWidthPct={bx.box_width}
+      boxHeightPct={bx.box_height}
+      boxYPct={bx.box_y}
       brolls={brolls}
       controls={false}
       autoPlay={false}
@@ -669,42 +757,24 @@ function ClipSelector({
   const idx = clips.findIndex((c) => c.clip_id === selectedId);
   const prev = clips[idx - 1];
   const next = clips[idx + 1];
-  const activeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selectedId]);
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1 rounded-2xl glass p-1.5">
       <button disabled={!prev} onClick={() => prev && onSelect(prev.clip_id)} aria-label="Previous clip" className="shrink-0 rounded-lg p-2 text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-30">
         <ChevronLeft className="h-4 w-4" />
       </button>
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain [scrollbar-width:none]">
-        {clips.map((c) => {
-          const isActive = c.clip_id === selectedId;
-          return (
-            <button
-              key={c.clip_id}
-              ref={isActive ? activeRef : undefined}
-              onClick={() => onSelect(c.clip_id)}
-              aria-current={isActive ? 'true' : undefined}
-              className={cn(
-                'flex shrink-0 items-center gap-2 rounded-xl border py-1 pl-1 pr-3',
-                isActive ? 'border-white/30 bg-white/12' : 'border-white/8 bg-white/4 hover:border-white/15 hover:bg-white/8',
-              )}
-            >
-              <ClipThumbnail
-                fileId={videoOpfsId}
-                timeSec={c.start_time + Math.min(2, c.duration / 2)}
-                className="aspect-video w-11 overflow-hidden rounded-md ring-1 ring-white/10"
-              />
-              <span className="text-left">
-                <span className="block max-w-[120px] truncate text-[13px] font-medium leading-tight text-text">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
-                <span className="block font-mono text-xs leading-tight text-text-dim">#{c.index} · {Math.round(c.duration)}s{c.status === 'completed' ? ' · ✓' : ''}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <Select ariaLabel="Clip to edit" className="min-w-0 flex-1" value={selectedId} onChange={onSelect}
+        options={clips.map((c) => ({
+          value: c.clip_id,
+          text: c.edits?.customTitle || c.title || `Clip ${c.index}`,
+          label: (
+            <span className="flex min-w-0 items-center gap-2">
+              <ClipThumbnail fileId={videoOpfsId} timeSec={c.start_time + Math.min(2, c.duration / 2)} className="aspect-video w-10 shrink-0 overflow-hidden rounded ring-1 ring-white/10" />
+              <span className="min-w-0 truncate">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
+            </span>
+          ),
+          hint: `#${c.index} · ${Math.round(c.duration)} s${c.score ? ` · score ${c.score}` : ''}${c.status === 'completed' ? ' · exported' : ''}`,
+        }))} />
+      <span className="shrink-0 px-1 text-xs tabular-nums text-text-dim">{idx + 1}/{clips.length}</span>
       <button disabled={!next} onClick={() => next && onSelect(next.clip_id)} aria-label="Next clip" className="shrink-0 rounded-lg p-2 text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-30">
         <ChevronRight className="h-4 w-4" />
       </button>
@@ -722,6 +792,7 @@ function TitleTool({
   const customFonts = useCustomFonts();
   const hidden = clip.edits?.customTitle === '';
   const value = clip.edits?.customTitle ?? clip.title;
+  const title = useDraft(hidden ? '' : value, (v) => void updateEdits({ customTitle: v === clip.title ? undefined : v }));
   return (
     <div className="space-y-4">
       <div>
@@ -729,12 +800,11 @@ function TitleTool({
         <textarea
           id="clip-title"
           rows={2}
-          value={hidden ? '' : value}
+          key={clip.clip_id}
+          value={title.value}
           disabled={hidden}
-          onChange={(e) => {
-            const v = e.target.value;
-            void updateEdits({ customTitle: v === clip.title ? undefined : v });
-          }}
+          onChange={(e) => title.onChange(e.target.value)}
+          onBlur={title.onBlur}
           placeholder="Write a hook…"
           className="w-full resize-none rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-text focus:border-white/30 focus:outline-none disabled:opacity-40"
         />
@@ -756,18 +826,13 @@ function TitleTool({
       </div>
       <div>
         <label htmlFor="clip-title-font" className="mb-1.5 block text-xs font-medium text-text-muted">Title font</label>
-        <select
-          id="clip-title-font"
-          value={clip.edits?.titleFont ?? ''}
-          onChange={(e) => void updateEdits({ titleFont: e.target.value || undefined })}
-          className="h-9 w-full rounded-lg border border-white/10 bg-white/5 px-2.5 text-sm text-text focus:outline-none"
-        >
-          <option value="">Template default</option>
-          {customFonts.map((f) => <option key={f.family} value={f.family}>{f.family} (yours)</option>)}
-          {FONT_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
+        <Select id="clip-title-font" ariaLabel="Title font" className="w-full" value={clip.edits?.titleFont ?? ''}
+          onChange={(v) => void updateEdits({ titleFont: v || undefined })}
+          options={[{ value: '', label: 'Template default' },
+            ...customFonts.map((f) => ({ value: f.family, label: f.family, group: 'Your fonts', style: { fontFamily: `'${f.family}'` } })),
+            ...FONT_OPTIONS.map((f) => ({ value: f, label: f, group: 'Built-in fonts', style: { fontFamily: `'${f}', sans-serif` } }))]} />
       </div>
-      <PostCaption clip={clip} />
+      <PostCaption key={clip.clip_id} clip={clip} />
       {(clip.reason || clip.scores) && (
         <div className="rounded-xl border border-white/8 bg-white/[.03] p-3">
           <p className="text-xs font-semibold text-text-dim">Why AI picked this{clip.score ? <span className="ml-1.5 tabular text-text">{clip.score}/100</span> : null}</p>
@@ -818,9 +883,46 @@ function LayoutTool({
           <Pencil className="h-3.5 w-3.5" /> {hasCrops ? 'Adjust framing' : 'Set framing'}
         </button>
       )}
-      <p className="text-[13px] leading-5 text-text-dim">
-        Split layouts open a framing editor: drag a box over each speaker or screen area. You can limit the layout to part of the clip.
-      </p>
+      {adjustable && <p className="text-[13px] leading-5 text-text-dim">
+        Drag a box over each speaker or screen area. You can limit the layout to part of the clip.
+      </p>}
+    </div>
+  );
+}
+
+/** Full frame: follow the speaker automatically, or set the framing by hand. */
+function FramingControl({ focus, auto, finding, onChange }: {
+  focus: { x: number; y: number } | null; auto: { x: number; y: number } | null; finding: boolean;
+  onChange: (f: { x: number; y: number } | null) => void;
+}) {
+  const cur = focus ?? auto ?? { x: 0.5, y: 0.5 };
+  return (
+    <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
+      <div>
+        <p className="text-sm font-medium text-text">Framing</p>
+        <p className="mt-0.5 text-[13px] leading-4 text-text-muted">Which part of the video stays in the frame.</p>
+      </div>
+      <div role="radiogroup" aria-label="Framing" className="grid grid-cols-2 gap-1.5">
+        <button type="button" role="radio" aria-checked={!focus} onClick={() => onChange(null)}
+          className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', !focus ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
+          <span className="block font-semibold">Follow the speaker</span>
+          <span className="block text-text-dim">{finding ? 'Finding the face…' : auto ? 'Face found' : 'Download face detection in Settings → AI models'}</span>
+        </button>
+        <button type="button" role="radio" aria-checked={!!focus} onClick={() => onChange(focus ?? cur)}
+          className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', focus ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
+          <span className="block font-semibold">Set by hand</span>
+          <span className="block text-text-dim">Same framing all clip</span>
+        </button>
+      </div>
+      {focus && <>
+        <label className="block text-xs text-text-muted">Left ↔ right
+          <input type="range" min={0} max={1} step={0.005} value={focus.x} onChange={(e) => onChange({ ...focus, x: Number(e.target.value) })} aria-label="Framing left to right" className="mt-1 w-full accent-[var(--color-accent)]" />
+        </label>
+        <label className="block text-xs text-text-muted">Up ↔ down
+          <input type="range" min={0} max={1} step={0.005} value={focus.y} onChange={(e) => onChange({ ...focus, y: Number(e.target.value) })} aria-label="Framing up and down" className="mt-1 w-full accent-[var(--color-accent)]" />
+        </label>
+        {auto && <button type="button" onClick={() => onChange(auto)} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Start from the speaker’s face</button>}
+      </>}
     </div>
   );
 }
@@ -963,7 +1065,8 @@ function PostCaption({ clip }: { clip: ClipData }) {
   const updateClip = useClipStore((s) => s.updateClip);
   const [copied, setCopied] = useState(false);
   const tags = (clip.hashtags ?? []).join(' ');
-  const full = [clip.edits?.customTitle ?? clip.title, clip.description, tags].filter(Boolean).join(String.fromCharCode(10, 10));
+  const desc = useDraft(clip.description ?? '', (v) => void updateClip(clip.clip_id, { description: v }));
+  const full = [clip.edits?.customTitle ?? clip.title, clip.description, clip.comment_questions?.[0], tags].filter(Boolean).join(String.fromCharCode(10, 10));
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
@@ -977,8 +1080,9 @@ function PostCaption({ clip }: { clip: ClipData }) {
       <textarea
         id="clip-description"
         rows={3}
-        value={clip.description ?? ''}
-        onChange={(e) => void updateClip(clip.clip_id, { description: e.target.value })}
+        value={desc.value}
+        onChange={(e) => desc.onChange(e.target.value)}
+        onBlur={desc.onBlur}
         placeholder="What to write under the post. The AI prompt fills this in."
         className="w-full resize-y rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-sm text-text placeholder:text-text-dim focus:outline-none focus:border-accent"
       />
@@ -990,6 +1094,59 @@ function PostCaption({ clip }: { clip: ClipData }) {
         placeholder="#hashtags"
         className="h-9 w-full rounded-lg border border-white/10 bg-white/5 px-2.5 text-sm text-text placeholder:text-text-dim focus:outline-none focus:border-accent"
       />
+      <CommentQuestions clip={clip} />
+    </div>
+  );
+}
+
+/**
+ * Questions that get people commenting: put one at the end of the caption or
+ * pin it as the first comment. Written by the clip-finding prompt; a free AI
+ * model can write them for clips that don't have any.
+ */
+function CommentQuestions({ clip }: { clip: ClipData }) {
+  const updateClip = useClipStore((s) => s.updateClip);
+  const hasAI = useSettingsStore((s) => !!s.openrouterKey);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<number | null>(null);
+  const qs = clip.comment_questions ?? [];
+  const write = async () => {
+    setBusy(true); setError(null);
+    try {
+      const { chat } = await import('@/services/openRouter');
+      const { parseQuestions } = await import('@viral-clipper/shared/utils');
+      const said = clip.entries.map((e) => e.text).join(' ').slice(0, 4000);
+      const r = await chat([{ role: 'user', content: `Write 3 short questions to put under this short video so viewers comment. Specific to what is said, easy to answer (take a side, share their own experience, guess what happens next). Never generic ("What do you think?"). Reply with ONLY a JSON array of 3 strings.\n\nTitle: ${clip.edits?.customTitle ?? clip.title}\nWhat is said: ${said}` }], { temperature: 0.8 });
+      const m = r.text.match(/\[[\s\S]*\]/);
+      const list = parseQuestions(m ? JSON.parse(m[0]) : r.text);
+      if (!list.length) throw new Error('No questions came back. Try again.');
+      await updateClip(clip.clip_id, { comment_questions: list });
+    } catch (e) { setError((e as Error).message || 'That didn’t work. Try again.'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-1.5 pt-1">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-text-dim">Comment starters</p>
+        {hasAI && <button type="button" onClick={() => void write()} disabled={busy} className="text-xs text-text-muted hover:text-text disabled:opacity-50">{busy ? 'Writing…' : qs.length ? 'New ones' : 'Write with AI'}</button>}
+      </div>
+      {!qs.length ? (
+        <p className="text-xs leading-5 text-text-dim">{hasAI ? 'Questions that get people commenting. Pin one as the first comment.' : 'Find clips again with the latest prompt to get questions that get people commenting, or add a free AI model in Settings → AI chat.'}</p>
+      ) : (
+        <ul className="space-y-1">
+          {qs.map((q, i) => (
+            <li key={i} className="flex items-start gap-2 rounded-lg bg-white/[.04] px-2.5 py-1.5 ring-1 ring-white/[.07]">
+              <input defaultValue={q} key={`${clip.clip_id}-${i}-${q}`} aria-label={`Comment question ${i + 1}`}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== q) void updateClip(clip.clip_id, { comment_questions: qs.map((x, j) => (j === i ? v : x)).filter(Boolean) }); }}
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none" />
+              <button type="button" onClick={() => { void navigator.clipboard.writeText(q).then(() => { setCopied(i); setTimeout(() => setCopied(null), 1200); }).catch(() => {}); }}
+                className="shrink-0 text-xs text-text-muted hover:text-text">{copied === i ? 'Copied' : 'Copy'}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p role="alert" className="text-xs text-error">{error}</p>}
     </div>
   );
 }
@@ -1027,11 +1184,9 @@ function TextOverlaysTool({ clip, getPlayhead, updateEdits }: {
                 <input aria-label="Overlay end (seconds into clip)" type="number" step={0.1} min={0} value={rel(o.end).toFixed(1)}
                   onChange={(e) => { const v = clip.start_time + Number(e.target.value); if (Number.isFinite(v)) patch({ end: Math.max(v, o.start + 0.2) }); }}
                   className="w-full min-w-0 rounded border border-white/10 bg-white/5 px-1.5 py-1 text-text" /></label>
-              <select aria-label="Overlay position" value={o.y <= 40 ? 'top' : o.y >= 66 ? 'bottom' : 'middle'}
-                onChange={(e) => patch({ y: e.target.value === 'top' ? 34 : e.target.value === 'bottom' ? 74 : 50 })}
-                className="rounded border border-white/10 bg-panel-light px-1.5 py-1 text-text">
-                <option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option>
-              </select>
+              <Select ariaLabel="Overlay position" size="sm" value={o.y <= 40 ? 'top' : o.y >= 66 ? 'bottom' : 'middle'}
+                onChange={(v) => patch({ y: v === 'top' ? 34 : v === 'bottom' ? 74 : 50 })}
+                options={[{ value: 'top', label: 'Top' }, { value: 'middle', label: 'Middle' }, { value: 'bottom', label: 'Bottom' }]} />
               <button type="button" aria-label="Remove text" onClick={() => save(items.filter((x) => x.id !== o.id))} className="px-1.5 text-text-dim hover:text-error">×</button>
             </div>
             <div className="flex gap-1" role="group" aria-label="Text style">
@@ -1046,5 +1201,22 @@ function TextOverlaysTool({ clip, getPlayhead, updateEdits }: {
         );
       })}
     </div>
+  );
+}
+
+/** This clip's template: the project's, or one of its own. */
+function EditTemplateButton({ clipId, clipName, templateId }: { clipId: string; clipName?: string; templateId?: string }) {
+  const [open, setOpen] = useState(false);
+  const own = useClipTemplateName(templateId);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} title="Use a different template for this clip"
+        className={cn('flex h-10 max-w-[170px] items-center gap-1.5 rounded-xl border px-3 text-xs font-medium',
+          own ? 'border-accent/40 bg-accent/15 text-text hover:bg-accent/25' : 'border-white/10 bg-white/[.04] text-text-muted hover:bg-white/[.08] hover:text-text')}>
+        <LayoutTemplate className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{own ?? 'Template'}</span>
+      </button>
+      <TemplateGalleryModal open={open} onClose={() => setOpen(false)} clipId={clipId} clipName={clipName} />
+    </>
   );
 }

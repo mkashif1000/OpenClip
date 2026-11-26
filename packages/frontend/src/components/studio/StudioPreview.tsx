@@ -1,14 +1,23 @@
+import { pickLookExport } from '@/types';
 import { memo, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye, Redo2, Undo2, Loader2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Pause, Play, Redo2, Undo2, Loader2, Volume2, VolumeX } from 'lucide-react';
 import { RemotionPreview } from '@/components/player/RemotionPreview';
+import { useClipLook } from '@/lib/useClipLook';
+import type { PlayerRef } from '@remotion/player';
+import { Select } from '@/components/ui/Select';
+import { dbGetTemplates } from '@/services/db';
+import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
+import { applyTemplate } from '@/lib/applyTemplate';
 import { TemplateSample } from '@/components/styles/TemplateSample';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl } from '@/services/opfs';
 import { computeOutputDims } from '@/lib/outputDims';
 import { cn } from '@/lib/cn';
-import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TITLE_STYLE, type ClipData } from '@/types';
+import type { ClipData, Template } from '@/types';
 import type { StudioHistory } from './useStudioHistory';
+import { PlatformOverlay } from '@/components/player/PlatformOverlay';
+import { SafeAreaPicker, safePlatformOf } from '@/components/player/SafeAreaPicker';
 
 function useMediaUrl(id?: string | null) {
   const [url, setUrl] = useState<string | undefined>();
@@ -21,18 +30,28 @@ function useMediaUrl(id?: string | null) {
   return url;
 }
 
-export function StudioPreview({ clips, clip, onClip, history }: {
-  clips: ClipData[]; clip: ClipData | null; onClip: (id: string) => void; history: StudioHistory;
+export function StudioPreview({ clips, clip, onClip, history, templatePicker }: {
+  clips: ClipData[]; clip: ClipData | null; onClip: (id: string) => void; history?: StudioHistory;
+  /** Show a template dropdown under the preview (Import tab). */
+  templatePicker?: boolean;
 }) {
   const project = useProjectStore((s) => s.currentProject);
   const styles = useStyleStore((s) => s.styles);
-  const [comparing, setComparing] = useState(false);
   const videoUrl = useMediaUrl(project?.video_file?.path);
   const logoUrl = useMediaUrl(project?.logo_config?.file_id);
   const music = project?.music_tracks?.find((t) => t.selected);
   const musicUrl = useMediaUrl(music?.path);
   const dims = computeOutputDims(styles.export, project?.video_file?.width, project?.video_file?.height);
   const idx = clip ? clips.findIndex((c) => c.clip_id === clip.clip_id) : -1;
+  const [player, setPlayer] = useState<PlayerRef | null>(null);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!player) return;
+    const on = () => setPlaying(true), off = () => setPlaying(false);
+    player.addEventListener('play', on);
+    player.addEventListener('pause', off);
+    return () => { player.removeEventListener('play', on); player.removeEventListener('pause', off); };
+  }, [player]);
   const vertical = dims.height > dims.width;
 
   return (
@@ -41,59 +60,65 @@ export function StudioPreview({ clips, clip, onClip, history }: {
         <div className="flex min-w-0 items-center gap-1">
           <button type="button" aria-label="Previous clip" disabled={idx <= 0} onClick={() => onClip(clips[idx - 1].clip_id)}
             className="rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
-          <p className="min-w-0 truncate text-[13px] text-text-muted" title={clip?.title}>
-            {clip ? <><span className="tabular-nums text-text-dim">{idx + 1}/{clips.length}</span> <span className="text-text">{clip.edits?.customTitle ?? clip.title}</span></> : 'Sample preview'}
-          </p>
+          {clip ? (
+            <Select ariaLabel="Clip to preview" size="sm" className="min-w-0 max-w-[340px]" value={clip.clip_id} onChange={onClip}
+              options={clips.map((c, i) => ({ value: c.clip_id, label: `${i + 1}. ${c.edits?.customTitle ?? c.title}`, hint: `${Math.round(c.duration)} s${c.score ? ` · score ${c.score}` : ''}` }))} />
+          ) : <p className="text-[13px] text-text-muted">Sample preview</p>}
           <button type="button" aria-label="Next clip" disabled={idx < 0 || idx >= clips.length - 1} onClick={() => onClip(clips[idx + 1].clip_id)}
             className="rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {history && <div className="flex shrink-0 items-center gap-1">
           <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={() => void history.undo()}
             className="rounded-lg p-2 text-text-muted ring-1 ring-white/10 hover:text-text disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
           <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={() => void history.redo()}
             className="rounded-lg p-2 text-text-muted ring-1 ring-white/10 hover:text-text disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-        </div>
+        </div>}
       </div>
 
       <div className={cn('relative min-h-0 overflow-hidden rounded-xl bg-black shadow-2xl ring-1 ring-white/10', vertical ? 'h-full max-h-full' : 'w-full')}
         style={{ aspectRatio: `${dims.width}/${dims.height}`, maxWidth: '100%' }}>
         {project?.video_file && clip ? (
           videoUrl ? (
-            <StudioPlayer clip={clip} videoUrl={videoUrl} width={dims.width} height={dims.height} comparing={comparing}
+            <StudioPlayer clip={clip} videoUrl={videoUrl} width={dims.width} height={dims.height} onPlayer={setPlayer}
               logoUrl={logoUrl} musicUrl={musicUrl} musicVolume={music?.volume}
               sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined} />
           ) : <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-text-dim" aria-label="Loading preview" /></div>
         ) : (
-          <TemplateSample styles={comparing ? { ...styles, subtitle: DEFAULT_SUBTITLE_STYLE, title: DEFAULT_TITLE_STYLE } : styles}
+          <TemplateSample styles={styles}
             title="Your next clip starts here" colors={[0, 0, 1, 0, 0]}
             layout={(clip?.edits?.layout as 'standard') ?? 'standard'} width={dims.width} height={dims.height} />
         )}
-        {styles.export.show_safe_zones && <div aria-hidden className="pointer-events-none absolute inset-[8%_7%] rounded border border-dashed border-white/45" />}
+        {vertical && <PlatformOverlay platform={safePlatformOf(styles.export)} />}
+        {player && (
+          <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
+            className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none">
+            {!playing && (
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                <Play className="ml-0.5 h-6 w-6" fill="currentColor" />
+              </span>
+            )}
+          </button>
+        )}
       </div>
 
-      <div className="flex items-center gap-3 text-xs text-text-dim">
-        <button type="button" aria-pressed={comparing}
-          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setComparing(true); }}
-          onPointerUp={() => setComparing(false)} onPointerCancel={() => setComparing(false)} onLostPointerCapture={() => setComparing(false)}
-          onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setComparing(true); } }} onKeyUp={() => setComparing(false)}
-          className={cn('flex items-center gap-1.5 rounded-full px-3 py-1.5 ring-1 select-none touch-none', comparing ? 'bg-white text-black ring-white' : 'ring-white/10 hover:text-text')}>
-          <Eye className="h-3.5 w-3.5" /> {comparing ? 'Plain captions' : 'Hold to compare'}
-        </button>
-        <span className="tabular-nums">{dims.width}×{dims.height}</span>
-        <span>Saved automatically</span>
-      </div>
+      {player && clip && <PlayerBar player={player} playing={playing} durationSec={clip.duration} />}
+      {vertical && <SafeAreaPicker />}
+      {templatePicker && <TemplatePicker />}
+      <p className="text-xs tabular-nums text-text-dim">{dims.width}×{dims.height}{history ? ' · saved automatically' : ''}</p>
       {!project?.video_file && <p className="text-center text-xs text-text-dim">Add a video in Import to preview your own clips.</p>}
     </div>
   );
 }
 
-const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height, comparing, logoUrl, musicUrl, musicVolume, sourceAspect }: {
-  clip: ClipData; videoUrl: string; width: number; height: number; comparing: boolean;
+const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height, logoUrl, musicUrl, musicVolume, sourceAspect, onPlayer }: {
+  clip: ClipData; videoUrl: string; width: number; height: number; onPlayer: (p: PlayerRef | null) => void;
   logoUrl?: string; musicUrl?: string; musicVolume?: number; sourceAspect?: number;
 }) {
   const project = useProjectStore((s) => s.currentProject);
-  const exp = useStyleStore((s) => s.styles.export);
+  const projectExp = useStyleStore((s) => s.styles.export);
   const edits = clip.edits;
+  const look = useClipLook(edits?.templateId);
+  const exp = look ? { ...projectExp, ...pickLookExport(look.export) } : projectExp;
   const layout = edits?.layout;
   const split = (layout === 'pip' && !edits?.pipConfig) || layout === 'gameplay' || layout === 'split-2v'
     || layout === 'split-2h' || layout === 'split-3' || layout === 'split-4' ? layout : undefined;
@@ -101,11 +126,12 @@ const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height,
   return (
     <RemotionPreview
       key={clip.clip_id}
+      playerRef={onPlayer}
+      overrideLook={look}
       clip={previewClip}
       videoSegmentUrl={videoUrl}
       width={width}
       height={height}
-      {...(comparing ? { overrideSubtitle: DEFAULT_SUBTITLE_STYLE, overrideTitle: DEFAULT_TITLE_STYLE } : {})}
       musicSrc={musicUrl}
       musicVolume={musicVolume}
       logoSrc={logoUrl}
@@ -116,6 +142,7 @@ const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height,
       overridePip={layout === 'pip' && edits?.pipConfig ? edits.pipConfig : undefined}
       splitLayout={split}
       sourceAspect={sourceAspect}
+      frameFocus={edits?.frameFocus ?? edits?.autoFocus ?? null}
       regionCrops={edits?.regionCrops}
       splitRange={edits?.layoutRange ?? null}
       titleFontName={edits?.titleFont}
@@ -126,10 +153,68 @@ const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height,
       boxWidthPct={exp.box_width}
       boxHeightPct={exp.box_height}
       boxYPct={exp.box_y}
-      controls
+      controls={false}
       autoPlay={false}
       initialSec={Math.min(1.2, clip.duration / 3)}
       loop
     />
   );
 });
+
+/** Pick a premade or saved template; the choice is applied and remembered for new projects. */
+function TemplatePicker() {
+  const applied = useStyleStore((s) => s.styles.export.applied_template);
+  const [saved, setSaved] = useState<Template[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { dbGetTemplates().then(setSaved).catch(() => {}); }, []);
+  const groups = { podcast: 'Podcasts and interviews', creator: 'Creators and talking heads', gaming: 'Gaming', any: 'Any video' } as const;
+  return (
+    <div className="flex w-full max-w-[420px] items-center gap-2">
+      <Select ariaLabel="Template" className="min-w-0 flex-1" value={applied ?? ''} placeholder="Choose a template"
+        disabled={busy}
+        onChange={async (v) => { setBusy(true); try { await applyTemplate(v, saved); } finally { setBusy(false); } }}
+        collapsibleGroups
+        options={(() => {
+          const premade = PODCAST_TEMPLATES.map((t) => ({ value: t.id, label: t.name, group: groups[t.category ?? 'podcast'] as string, hint: t.blurb }));
+          // Your own templates first when you have some; otherwise a pointer at the end.
+          return saved.length
+            ? [...saved.map((t) => ({ value: `saved:${t.template_id}`, label: t.name, group: 'Your templates' })), ...premade]
+            : [...premade, { value: '__none', label: 'Save one in the Templates tab', group: 'Your templates', disabled: true }];
+        })()} />
+      {busy && <Loader2 className="h-4 w-4 animate-spin text-text-dim" aria-label="Applying" />}
+    </div>
+  );
+}
+
+const fmtTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+/** Play, scrub, time and sound under the preview, where no app interface covers them. */
+function PlayerBar({ player, playing, durationSec }: { player: PlayerRef; playing: boolean; durationSec: number }) {
+  const fps = 30;
+  const [frame, setFrame] = useState(0);
+  const [muted, setMuted] = useState(() => player.isMuted());
+  useEffect(() => {
+    const onFrame = (e: { detail: { frame: number } }) => setFrame(e.detail.frame);
+    const onMute = () => setMuted(player.isMuted());
+    player.addEventListener('frameupdate', onFrame);
+    player.addEventListener('mutechange', onMute);
+    setFrame(player.getCurrentFrame());
+    return () => { player.removeEventListener('frameupdate', onFrame); player.removeEventListener('mutechange', onMute); };
+  }, [player]);
+  const total = Math.max(1, Math.round(durationSec * fps));
+  return (
+    <div className="flex w-full max-w-[420px] items-center gap-2.5">
+      <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-black hover:bg-accent-hover">
+        {playing ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
+      </button>
+      <input type="range" min={0} max={total - 1} value={Math.min(frame, total - 1)} aria-label="Seek"
+        onChange={(e) => player.seekTo(Number(e.target.value))} className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--color-accent)]" />
+      <span className="shrink-0 font-mono text-xs tabular-nums text-text-muted">{fmtTime(frame / fps)} / {fmtTime(durationSec)}</span>
+      <button type="button" onClick={() => (muted ? player.unmute() : player.mute())} aria-label={muted ? 'Unmute' : 'Mute'}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted ring-1 ring-white/10 hover:text-text">
+        {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+      </button>
+    </div>
+  );
+}

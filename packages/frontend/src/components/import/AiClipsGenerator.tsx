@@ -9,6 +9,8 @@
  *    fences, prose, smart quotes, trailing commas) and loads the clips.
  */
 
+import { useLibrary } from '@/components/broll/BrollLibrary';
+import { libraryHint } from '@/services/brollLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy, Check, Wand2, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle,
@@ -21,7 +23,7 @@ import { buildClipPrompt, CHATBOTS, CLIP_GOALS } from '@/lib/clipPrompt';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
 import {
-  buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra,
+  buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra, splitTranscript, LONG_TRANSCRIPT_WORDS,
   loadTaste, tasteNote, recordTaste, clearTaste, type Topic,
 } from '@/lib/clipAssist';
 import type { ChatMessage } from '@/services/openRouter';
@@ -61,6 +63,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const openrouterKey = useSettingsStore((s) => s.openrouterKey);
   const openrouterModel = useSettingsStore((s) => s.openrouterModel);
   const auto = !!openrouterKey;
+  const [optsOpen, setOptsOpen] = useState(false);
   const [manual, setManual] = useState(false);
   const clips = useClipStore((s) => s.clips);
   const [runError, setRunError] = useState<string | null>(null);
@@ -92,7 +95,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       setLoadingTranscript(true);
       try {
         const { buildTranscriptForPrompt } = await import('@/services/clipDetector');
-        const { text, words: w } = await buildTranscriptForPrompt(srtId, project?.visual_notes);
+        const { text, words: w } = await buildTranscriptForPrompt(srtId, project?.visual_notes_off ? undefined : project?.visual_notes);
         if (!cancelled) { setTranscript(text); setWords(w); }
       } catch (err) {
         console.warn('Transcript build failed:', err);
@@ -103,21 +106,46 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [srtId, project?.visual_notes]);
+  }, [srtId, project?.visual_notes, project?.visual_notes_off]);
 
+  const libItems = useLibrary();
+  const libHint = useMemo(() => libraryHint(libItems ?? []), [libItems]);
   const ranges = useMemo(() => (topics ?? []).filter((_, i) => picked.includes(i)), [topics, picked]);
   const usedTranscript = useMemo(() => filterTranscript(transcript, ranges), [transcript, ranges]);
   const combinedExtra = useMemo(() => [
     useTaste && taste ? `What this creator liked before: ${taste}` : '',
+    libHint,
     ranges.length ? `Only pick clips from these topics: ${ranges.map((r) => r.title).join('; ')}.` : '',
     extra,
-  ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra]);
+  ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint]);
   const buildPrompt = (more = '') => buildClipPrompt({ transcript: usedTranscript, numClips, wantTitles, minLen, maxLen, extra: [combinedExtra, more].filter(Boolean).join(NL), goal });
   const prompt = useMemo(
     () => buildPrompt(),
     [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const topicsPrompt = useMemo(() => buildTopicsPrompt(transcript), [transcript]);
+
+  // Long videos (about an hour of speech or more): split into parts so free
+  // chatbots can read every word. Replies from all parts are combined.
+  const usedWords = useMemo(() => usedTranscript.split(/\s+/).filter(Boolean).length, [usedTranscript]);
+  const parts = useMemo(() => (usedWords > LONG_TRANSCRIPT_WORDS ? splitTranscript(usedTranscript) : []), [usedTranscript, usedWords]);
+  const [partIdx, setPartIdx] = useState(0);
+  const partReplies = useRef<Record<number, unknown[]>>({});
+  useEffect(() => { partReplies.current = {}; setPartIdx(0); }, [parts.length, srtId]);
+  const partPrompt = (i: number) => {
+    const part = parts[i];
+    const share = Math.max(1, Math.round((numClips * part.words) / Math.max(usedWords, 1)));
+    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal,
+      extra: [combinedExtra, `This is part ${i + 1} of ${parts.length} of a long video; pick the best moments from this part only.`].filter(Boolean).join(NL) });
+  };
+  /** Load the clips from every part answered so far (one combined list). */
+  const loadParts = async (via?: string) => {
+    const all = Object.keys(partReplies.current).sort((a, b) => Number(a) - Number(b)).flatMap((k) => partReplies.current[Number(k)]);
+    const count = await loadClipsFromParsed(all);
+    const answered = Object.keys(partReplies.current).length;
+    setSuccess(`Loaded ${count} clip${count === 1 ? '' : 's'} from ${answered} of ${parts.length} parts${via ? ` (${via})` : ''}.`);
+    return count;
+  };
 
   /** Parse a chatbot reply and load its clips (shared by paste and OpenRouter). */
   const applyReply = async (text: string, via?: string): Promise<boolean> => {
@@ -145,9 +173,44 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       abortRef.current = null;
     }
   };
-  const findAuto = () => {
+  const findAuto = async () => {
     recordTaste((t) => { t.goals[goal] = (t.goals[goal] ?? 0) + 1; });
+    if (parts.length) {
+      // Send everything at once when the model can read it all (e.g. 1M-token models).
+      const or = await import('@/services/openRouter');
+      const list = await or.rankedFreeModels().catch(() => []);
+      const id = await or.resolveModel();
+      const ctx = list.find((m) => m.id === id)?.context ?? 0;
+      if (ctx < usedWords * 1.6 + 6000) { void runParts(); return; }
+    }
     void runAuto([{ role: 'user', content: prompt }]);
+  };
+  /** OpenRouter, long video: one request per part, then one combined list. */
+  const runParts = async () => {
+    setError(null); setSuccess(null); setRunError(null); setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    partReplies.current = {};
+    try {
+      const { chat } = await import('@/services/openRouter');
+      let model = '';
+      for (let i = 0; i < parts.length; i++) {
+        ctrl.signal.throwIfAborted();
+        setSuccess(`Reading part ${i + 1} of ${parts.length}…`);
+        const r = await chat([{ role: 'user', content: partPrompt(i) }], { signal: ctrl.signal });
+        model = r.model.replace(/:free$/, '');
+        const parsed = sanitizeAndParseClipsJson(r.text);
+        if (parsed.ok && Array.isArray(parsed.data)) partReplies.current[i] = parsed.data;
+      }
+      if (!(await loadParts(model))) setError('No usable clips came back. Try again or pick another model.');
+      session.current = null;
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') setRunError((err as Error)?.message || 'The AI request failed.');
+      if (Object.keys(partReplies.current).length) await loadParts();
+    } finally {
+      setBusy(false);
+      abortRef.current = null;
+    }
   };
   const retry = (feedback: string[]) => {
     const previous = clips.map((c) => ({ start: c.start_time, end: c.end_time, title: c.edits?.customTitle ?? c.title }));
@@ -176,12 +239,13 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   };
 
   const copyPrompt = async () => {
+    const text = parts.length ? partPrompt(partIdx) : prompt;
     try {
-      await navigator.clipboard.writeText(prompt);
+      await navigator.clipboard.writeText(text);
     } catch {
       // Fallback for older browsers / insecure contexts.
       const ta = document.createElement('textarea');
-      ta.value = prompt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
       document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); } catch { /* ignore */ }
       document.body.removeChild(ta);
@@ -194,7 +258,18 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     setError(null); setSuccess(null);
     setBusy(true);
     try {
-      if (await applyReply(pasted)) recordTaste((t) => { t.goals[goal] = (t.goals[goal] ?? 0) + 1; });
+      if (parts.length) {
+        const parsed = sanitizeAndParseClipsJson(pasted);
+        if (!parsed.ok || !Array.isArray(parsed.data)) setError(parsed.error ?? 'The reply wasn’t valid clip JSON.');
+        else {
+          partReplies.current[partIdx] = parsed.data;
+          await loadParts();
+          setPasted('');
+          // Move on to the next part that has no reply yet.
+          const next = parts.findIndex((_, i) => !partReplies.current[i]);
+          if (next >= 0) setPartIdx(next);
+        }
+      } else if (await applyReply(pasted)) recordTaste((t) => { t.goals[goal] = (t.goals[goal] ?? 0) + 1; });
     } catch (err) {
       setError((err as Error)?.message || 'Could not load clips.');
     }
@@ -211,8 +286,33 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
 
   return (
     <div className={appearance === 'quick' ? 'quick-ai-flow' : 'w-full space-y-3'}>
-      {/* ── Step 1 · Customize ─────────────────────────────────────── */}
-      <Step n={1} title="Customize" subtitle="Tell the AI what you want.">
+      {/* ── How: one click with a free key, or copy and paste ───────── */}
+      <div role="radiogroup" aria-label="How to find clips" className="grid gap-2 sm:grid-cols-2">
+        <button type="button" role="radio" aria-checked={auto && !manual} onClick={() => (auto ? setManual(false) : useSettingsStore.getState().openSettings('ai'))}
+          className={'rounded-xl p-3.5 text-left ring-1 transition-colors ' + (auto && !manual ? 'bg-accent/10 ring-accent/70' : 'bg-white/[0.03] ring-white/10 hover:ring-white/25')}>
+          <span className="flex items-center gap-2 text-sm font-semibold text-text"><Wand2 className="h-4 w-4 text-accent" /> One click{!auto && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-black">Recommended</span>}</span>
+          <span className="mt-1 block text-xs leading-5 text-text-muted">{auto ? 'A free AI model reads the transcript and picks the clips. Nothing to copy.' : 'Add a free OpenRouter key once (2 minutes, no card) and clips are found with one button.'}</span>
+          {!auto && <span className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black">Add a free key</span>}
+        </button>
+        <button type="button" role="radio" aria-checked={!auto || manual} onClick={() => setManual(true)}
+          className={'rounded-xl p-3.5 text-left ring-1 transition-colors ' + (!auto || manual ? 'bg-accent/10 ring-accent/70' : 'bg-white/[0.03] ring-white/10 hover:ring-white/25')}>
+          <span className="flex items-center gap-2 text-sm font-semibold text-text"><Copy className="h-4 w-4 text-text-muted" /> Copy and paste</span>
+          <span className="mt-1 block text-xs leading-5 text-text-muted">Copy one prompt into ChatGPT, Gemini, Claude or any free chatbot, then paste its reply back.</span>
+        </button>
+      </div>
+      {!auto && (
+        <details className="rounded-xl bg-white/[0.03] px-3.5 py-2.5 text-xs text-text-muted ring-1 ring-white/[0.07]">
+          <summary className="cursor-pointer text-text">How to get the free key</summary>
+          <ol className="mt-2 list-decimal space-y-1 pl-5 leading-5">
+            <li>Sign up free at <a href="https://openrouter.ai" target="_blank" rel="noreferrer noopener" className="text-text underline underline-offset-2">openrouter.ai</a> (Google sign-in works; no card).</li>
+            <li>Open <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer noopener" className="text-text underline underline-offset-2">Keys</a> and click Create key.</li>
+            <li>Paste it in <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="text-text underline underline-offset-2">Settings → AI chat</button>. It stays in this browser only.</li>
+          </ol>
+        </details>
+      )}
+
+      <OptionsBox open={optsOpen} onToggle={() => setOptsOpen((v) => !v)}
+        summary={`${CLIP_GOALS.find((g) => g.id === goal)?.label ?? 'Most shareable'} · ${numClips} clips · ${minLen}–${maxLen} s · titles ${wantTitles ? 'on' : 'off'}${extra.trim() ? ' · your instructions' : ''}${ranges.length ? ` · ${ranges.length} topics` : ''}`}>
         <p className="mb-1.5 text-[13px] text-text-dim">What should it look for?</p>
         <div role="radiogroup" aria-label="What to look for" className="mb-3 flex flex-wrap gap-1.5">
           {CLIP_GOALS.map((g) => (
@@ -279,21 +379,20 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           </label>
         </div>
         <TasteToggle note={taste} on={useTaste} onChange={setUseTaste} onForget={() => { clearTaste(); setTaste(''); }} />
-      </Step>
 
       <TopicsPicker auto={auto} prompt={topicsPrompt} topics={topics} picked={picked} onPicked={setPicked}
         onRun={() => void findTopics()} onPasted={useTopicsReply} busy={topicsBusy} error={topicsError} disabled={!transcript} />
+      </OptionsBox>
 
       {auto && !manual && (
-        <Step n={2} title="Find clips" subtitle="Runs on a free AI model with your OpenRouter key.">
+        <Step n={1} title="Find clips" subtitle="Runs on a free AI model with your key. Change what it looks for under Options above.">
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={findAuto} disabled={busy || loadingTranscript || !transcript}
+            <button onClick={() => void findAuto()} disabled={busy || loadingTranscript || !transcript}
               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-soft hover:bg-accent-hover disabled:opacity-50">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
               {busy ? 'Finding clips…' : clips.length ? 'Find clips again' : 'Find clips'}
             </button>
             {busy && <button type="button" onClick={() => abortRef.current?.abort()} className="text-xs text-text-muted underline underline-offset-2">Stop</button>}
-            <button type="button" onClick={() => setManual(true)} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Use copy and paste instead</button>
           </div>
           <p className="mt-2 text-xs text-text-dim">
             Model: {openrouterModel === 'openrouter/free' ? 'any free model' : openrouterModel ? openrouterModel.replace(/:free$/, '') : 'best available free model'} ·{' '}
@@ -316,10 +415,20 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
 
       {(!auto || manual) && <>
       {/* ── Step 2 · Get the JSON ──────────────────────────────────── */}
-      <Step n={2} title="Run it in a free chatbot" subtitle="Copy the prompt, paste it into any of these.">
+      <Step n={1} title="Copy the prompt into a chatbot" subtitle={parts.length ? `Long video: ${parts.length} parts. Copy each part, paste its reply in step 3, then the next.` : 'Copy the prompt, paste it into any of these.'}>
+        {parts.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Transcript part">
+            {parts.map((p, i) => (
+              <button key={i} type="button" role="radio" aria-checked={partIdx === i} onClick={() => setPartIdx(i)}
+                className={'rounded-lg px-2.5 py-1.5 text-xs ring-1 ' + (partIdx === i ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text')}>
+                Part {i + 1} <span className="opacity-70">{Math.floor(p.start / 60)}–{Math.ceil(p.end / 60)} min</span>{partReplies.current[i] ? ' ✓' : ''}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <button
-            onClick={copyPrompt}
+            onClick={() => void copyPrompt()}
             disabled={loadingTranscript || !transcript}
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black hover:bg-accent-hover text-sm font-semibold disabled:opacity-50 shadow-soft shrink-0"
           >
@@ -346,12 +455,10 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
             Long transcript (~{words.toLocaleString()} words). Some free chatbots truncate — if results look thin, run it in two halves.
           </p>
         )}
-        {!auto && <p className="mt-2.5 text-xs text-text-dim">Tip: add a free OpenRouter key in Settings → AI chat to do this in one click.</p>}
-        {auto && manual && <button type="button" onClick={() => setManual(false)} className="mt-2.5 text-xs text-text-muted underline underline-offset-2 hover:text-text">Back to one-click</button>}
       </Step>
 
       {/* ── Step 3 · Load ──────────────────────────────────────────── */}
-      <Step n={3} title="Paste the reply" subtitle="Code fences or extra text are fine — they’re cleaned automatically.">
+      <Step n={2} title="Paste the reply" subtitle="Code fences or extra text are fine — they’re cleaned automatically.">
         <textarea
           aria-label="AI clip reply"
           value={pasted}
@@ -391,7 +498,25 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       </Step>
       </>}
 
+      {/* ── Step 1 · Customize ─────────────────────────────────────── */}
+
       {clips.length > 0 && <RetryPanel clips={clips} auto={auto && !manual} busy={busy} followUp={followUp} onRun={retry} />}
+    </div>
+  );
+}
+
+/** Everything you can tune, folded away behind a one-line summary. */
+function OptionsBox({ open, onToggle, summary, children }: { open: boolean; onToggle: () => void; summary: string; children: React.ReactNode }) {
+  return (
+    <div className="rounded-xl bg-white/[0.03] ring-1 ring-white/8">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 px-3.5 py-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-text">Options</span>
+          <span className="block truncate text-xs text-text-dim">{summary}</span>
+        </span>
+        <ChevronDown className={'h-4 w-4 shrink-0 text-text-dim transition-transform ' + (open ? 'rotate-180' : '')} aria-hidden="true" />
+      </button>
+      {open && <div className="space-y-3 border-t border-white/[0.06] px-3.5 pb-3.5 pt-3">{children}</div>}
     </div>
   );
 }

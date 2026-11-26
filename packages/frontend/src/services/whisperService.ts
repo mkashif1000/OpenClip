@@ -122,7 +122,26 @@ export async function transcribeVideo(opts: {
   const words: WhisperWord[] = [];
   const segments = Math.max(1, Math.ceil(durationSec / segmentSec));
 
-  for (let s = 0; s < segments; s++) {
+  // Resume: long recordings take a while; progress is saved after every
+  // segment so a closed tab or a crash doesn't start the whole job over.
+  const ckId = `whisper_ck_${videoOpfsId}`;
+  const opfs = await import('./opfs');
+  let first = 0;
+  try {
+    const ck = JSON.parse(await (await opfs.opfsReadFile(ckId)).text()) as { segmentSec: number; language: string; done: number; words: WhisperWord[] };
+    if (ck.segmentSec === segmentSec && ck.language === language && ck.done > 0 && ck.done < segments) {
+      first = ck.done;
+      words.push(...ck.words);
+      onProgress?.({ stage: 'transcribe', pct: Math.round(10 + (first / segments) * 90), detail: `Resuming from ${Math.round((first * segmentSec) / 60)} min` });
+    }
+  } catch { /* no checkpoint */ }
+  // Keep the screen (and the laptop) awake while transcribing.
+  let wake: { release: () => Promise<void> } | null = null;
+  try { wake = await (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request('screen') ?? null; } catch { /* not allowed */ }
+  const started = performance.now();
+
+  try {
+  for (let s = first; s < segments; s++) {
     signal?.throwIfAborted();
     const base = s * segmentSec;
     const segDur = Math.min(segmentSec, durationSec - base);
@@ -149,9 +168,18 @@ export async function transcribeVideo(opts: {
       const t1 = base + (chunk.timestamp?.[1] ?? (chunk.timestamp?.[0] ?? 0) + 0.4);
       words.push({ t0, t1: Math.max(t1, t0 + 0.02), text });
     }
-    onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan), detail: `Transcribed ${s + 1}/${segments}` });
+    const perSeg = (performance.now() - started) / 1000 / (s - first + 1);
+    const leftMin = Math.ceil(((segments - s - 1) * perSeg) / 60);
+    onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan), detail: `Transcribed ${s + 1}/${segments}${s + 1 < segments ? ` · about ${leftMin} min left` : ''}` });
+    try {
+      await opfs.opfsWriteBytes(ckId, new TextEncoder().encode(JSON.stringify({ segmentSec, language, done: s + 1, words })));
+    } catch { /* storage full: carry on without a checkpoint */ }
     await yieldToBrowser();
   }
+  } finally {
+    void wake?.release().catch(() => {});
+  }
+  try { await opfs.opfsDeleteFile(ckId); } catch { /* none */ }
 
   const entries = groupWordsIntoEntries(words);
   const srtText = entriesToSrt(entries);

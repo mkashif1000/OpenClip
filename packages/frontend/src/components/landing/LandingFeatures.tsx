@@ -270,7 +270,7 @@ function ShapesDemo() {
 
 // ─── Templates: thumbnails pre-rendered by the app's template renderer ──────
 
-const SHOWN = ['pod_title_captions', 'social_post_dark', 'creator_hormozi', 'pod_two_speaker_split', 'social_color', 'creator_yellow_box', 'pod_white_header', 'creator_cinematic'];
+const SHOWN = ['pod_title_captions', 'social_post', 'creator_talking_head', 'pod_two_speakers', 'gaming_highlight', 'social_blur', 'creator_tips', 'story_cinematic'];
 
 function TemplatesDemo() {
   return (

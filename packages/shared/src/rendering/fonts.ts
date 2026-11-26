@@ -41,7 +41,7 @@ export const FONT_OPTIONS: FontOption[] = [
   { value: 'Rubik Mono One', label: 'Rubik Mono One', google: true, single: true },
   { value: 'Righteous', label: 'Righteous — Retro', google: true, single: true },
   { value: 'Kanit', label: 'Kanit', google: true },
-  { value: 'Impact', label: 'Impact', google: false },
+  { value: 'Impact', label: 'Impact', google: false, single: true },
 
   // ── Modern sans (clean, versatile) ──
   { value: 'Inter', label: 'Inter', google: true },

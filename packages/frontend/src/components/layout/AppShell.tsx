@@ -6,6 +6,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { isChunkLoadError, reloadForUpdate } from '@/lib/chunkReload';
 
 import { SettingsModal } from '@/components/settings/SettingsModal';
+import { LinkedVideoBanner } from './LinkedVideoBanner';
 import { safeImport } from '@/lib/chunkReload';
 
 // Each surface is its own chunk: the landing page never downloads the editor,
@@ -131,6 +132,7 @@ export function AppShell() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
         <main className="flex-1 flex flex-col overflow-hidden bg-surface relative z-0">
+          <LinkedVideoBanner />
           <div className="flex-1 overflow-auto">
             <div key={activeTab} className="h-full">
               <Suspense fallback={<Loading />}>

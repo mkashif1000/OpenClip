@@ -10,13 +10,14 @@ import { cn } from '@/lib/cn';
 import { Chips, ColorField, Section, Segmented } from './controls';
 import type { StudioHistory } from './useStudioHistory';
 
-type StudioLayout = 'standard' | 'boxed' | 'split-2h' | 'split-2v';
+type StudioLayout = 'standard' | 'boxed' | 'post' | 'split-2h' | 'gameplay';
 
 const LAYOUTS: Array<{ id: StudioLayout; label: string; hint: string }> = [
   { id: 'standard', label: 'Full frame', hint: 'Video fills the screen' },
   { id: 'boxed', label: 'Framed', hint: 'Video in a box, room for a title' },
+  { id: 'post', label: 'Social post', hint: 'Inside a post card with your name' },
   { id: 'split-2h', label: 'Stacked', hint: 'Two speakers, one above the other' },
-  { id: 'split-2v', label: 'Side by side', hint: 'Two speakers next to each other' },
+  { id: 'gameplay', label: 'Gameplay', hint: 'Face cam on top, the game below' },
 ];
 
 function LayoutGlyph({ id }: { id: StudioLayout }) {
@@ -25,8 +26,9 @@ function LayoutGlyph({ id }: { id: StudioLayout }) {
       <rect x="0.75" y="0.75" width="16.5" height="30.5" rx="2.5" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.5" />
       {id === 'standard' && <rect x="2.5" y="2.5" width="13" height="27" rx="1.2" fill="currentColor" />}
       {id === 'boxed' && <rect x="2.5" y="9" width="13" height="12" rx="1.5" fill="currentColor" />}
+      {id === 'post' && <><circle cx="4.5" cy="5.5" r="1.6" fill="currentColor" /><rect x="7" y="4.5" width="7" height="1.2" rx="0.6" fill="currentColor" /><rect x="2.5" y="8" width="13" height="1.2" rx="0.6" fill="currentColor" fillOpacity="0.6" /><rect x="2.5" y="11" width="13" height="13" rx="1.5" fill="currentColor" /></>}
+      {id === 'gameplay' && <><rect x="5" y="2.5" width="8" height="9" rx="1.2" fill="currentColor" fillOpacity="0.6" /><rect x="2.5" y="12.5" width="13" height="17" rx="1.2" fill="currentColor" /></>}
       {id === 'split-2h' && <><rect x="2.5" y="2.5" width="13" height="13" rx="1.2" fill="currentColor" /><rect x="2.5" y="16.5" width="13" height="13" rx="1.2" fill="currentColor" fillOpacity="0.6" /></>}
-      {id === 'split-2v' && <><rect x="2.5" y="8" width="6" height="16" rx="1.2" fill="currentColor" /><rect x="9.5" y="8" width="6" height="16" rx="1.2" fill="currentColor" fillOpacity="0.6" /></>}
     </svg>
   );
 }
@@ -47,17 +49,26 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
   const [cropOpen, setCropOpen] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
-  const layout = (clip?.edits?.layout ?? 'standard') as StudioLayout | string;
+  const rawLayout = (clip?.edits?.layout ?? 'standard') as string;
   const setExp = (patch: Partial<ExportSettings>, key = Object.keys(patch).join()) => { history.record(`exp:${key}`); setExportSettings(patch); };
 
   const applyToAll = async (patch: Partial<ClipEdits>, key: string) => {
     history.record(key);
     await Promise.all(clips.map((c) => updateClip(c.clip_id, { edits: { ...(c.edits ?? {}), ...patch } })));
   };
-  const pickLayout = (id: StudioLayout) => void applyToAll({ layout: id, regionCrops: undefined, layoutRange: null, pipConfig: undefined }, `layout:${id}`);
+  const isPost = exp.frame === 'post-light' || exp.frame === 'post-dark';
+  const pickLayout = (id: StudioLayout) => {
+    // "Social post" is the boxed layout with a post-card frame around it.
+    if (id === 'post') {
+      if (!isPost) setExp({ frame: 'post-light', frame_name: exp.frame_name || 'Your Name', frame_handle: exp.frame_handle || 'yourhandle',
+        box_width: 88, box_height: 46, box_y: 35, box_radius: 28 }, 'post');
+    } else if (id === 'boxed' && isPost) setExp({ frame: 'none' }, 'frame');
+    void applyToAll({ layout: id === 'post' ? 'boxed' : id, regionCrops: undefined, layoutRange: null, pipConfig: undefined }, `layout:${id}`);
+  };
+  const layout = rawLayout === 'boxed' && isPost ? 'post' : rawLayout;
   const shape = SHAPES.find((s) => s.value === exp.format)?.value
     ?? (formatAspect(exp.format) < 0.7 ? 'match_source' : formatAspect(exp.format) < 0.9 ? 'portrait_4_5' : formatAspect(exp.format) < 1.2 ? 'square' : 'horizontal');
-  const split = layout === 'split-2h' || layout === 'split-2v';
+  const split = layout === 'split-2h';
   const frame = exp.frame ?? 'none';
 
   const openCrop = async () => {
@@ -69,11 +80,6 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
 
   return (
     <div className="space-y-1">
-      <Section title="Shape">
-        <Segmented label="Aspect ratio" value={shape} onChange={(v) => setExp({ format: v, width: FORMAT_PRESETS[v].width, height: FORMAT_PRESETS[v].height })} options={SHAPES} />
-        <p className="text-xs text-text-dim">9:16 for TikTok, Reels and Shorts. 4:5 and 1:1 for feed posts.</p>
-      </Section>
-
       <Section title="Layout" hint="Applies to every clip">
         <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Layout">
           {LAYOUTS.map((l) => (
@@ -88,7 +94,7 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
             </button>
           ))}
         </div>
-        {!['standard', 'boxed', 'split-2h', 'split-2v'].includes(layout) && (
+        {!['standard', 'boxed', 'post', 'split-2h', 'gameplay'].includes(layout) && (
           <p className="text-xs text-text-dim">This clip uses a layout set in Edit. Picking one here replaces it on every clip.</p>
         )}
         {split && (
@@ -99,11 +105,21 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
         )}
       </Section>
 
-      {layout === 'boxed' && (
-        <Section title="Frame">
-          <Chips label="Around the video" value={frame} onChange={(v) => setExp({ frame: v })}
-            options={[{ value: 'none', label: 'Plain' }, { value: 'blur', label: 'Blurred video' }, { value: 'color', label: 'Colour' },
-              { value: 'post-light', label: 'Post card' }, { value: 'post-dark', label: 'Dark post card' }]} />
+      <Section title="Shape" hint={`${shape} · 9:16 for TikTok, Reels, Shorts`}>
+        <Segmented label="Aspect ratio" value={shape} onChange={(v) => setExp({ format: v, width: FORMAT_PRESETS[v].width, height: FORMAT_PRESETS[v].height })} options={SHAPES} />
+        <p className="text-xs text-text-dim">9:16 for TikTok, Reels and Shorts. 4:5 and 1:1 for feed posts.</p>
+      </Section>
+
+      {(layout === 'boxed' || layout === 'post') && (
+        <Section title={layout === 'post' ? 'Post card' : 'Frame'}>
+          {layout === 'post' ? (
+            <Segmented label="Card" value={frame === 'post-dark' ? 'post-dark' : 'post-light'} onChange={(v) => setExp({ frame: v })}
+              options={[{ value: 'post-light', label: 'Light' }, { value: 'post-dark', label: 'Dark' }]} />
+          ) : (
+            <Chips label="Around the video" value={frame} onChange={(v) => setExp({ frame: v })}
+              options={[{ value: 'none', label: 'Plain' }, { value: 'blur', label: 'Blurred video' }, { value: 'color', label: 'Colour' }]} />
+          )}
+          {layout === 'post' && <p className="text-xs text-text-dim">The post text is each clip’s title (edit it in the Title tab). Your logo becomes the avatar (Brand tab).</p>}
           {frame === 'color' && <ColorField label="Frame colour" value={exp.frame_bg ?? '#5B34F5'} onChange={(v) => setExp({ frame_bg: v })} />}
           {(frame === 'post-light' || frame === 'post-dark') && (
             <div className="grid grid-cols-2 gap-2">
@@ -121,15 +137,10 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
         </Section>
       )}
 
-      <Section title="Guides" closed>
-        <Toggle label="Show safe area while editing" checked={!!exp.show_safe_zones} onChange={(v) => setExp({ show_safe_zones: v })} />
-        <p className="text-xs text-text-dim">Marks the edges that app buttons and captions cover on phones. Never exported.</p>
-      </Section>
-
       {split && clip && (
         <LayoutEditorModal
           open={cropOpen}
-          layout={layout as 'split-2h' | 'split-2v'}
+          layout="split-2h"
           videoUrl={videoUrl}
           previewSec={clip.start_time}
           sourceAspect={(project?.video_file?.width ?? 1280) / (project?.video_file?.height ?? 720)}

@@ -6,8 +6,12 @@
  */
 
 import { FFmpeg, FFFSType } from '@ffmpeg/ffmpeg';
-import { toBlobURL } from '@ffmpeg/util';
-import { opfsReadBytes, opfsWriteBytes, opfsReadFile } from './opfs';
+// The cores ship with the app (no CDN download in the middle of a render).
+// The JS parts are loaded as raw text (the dev server would otherwise rewrite
+// them, which breaks the core's threads); the wasm is a plain file URL.
+import coreMtWasmUrl from '@ffmpeg/core-mt/wasm?url';
+import coreStWasmUrl from '@ffmpeg/core/wasm?url';
+import { opfsWriteBytes, opfsReadFile } from './opfs';
 import { getPerformanceProfile } from './performanceProfile';
 
 export interface VideoInfo {
@@ -35,13 +39,63 @@ export function lastRunHadNoAudio(): boolean {
  * the single-thread core (low-end devices) must use exactly one.
  */
 function x264Threads(): string[] {
-  return ['-threads', getPerformanceProfile().tier === 'low' ? '1' : '2'];
+  return ['-threads', loadedSingle || getPerformanceProfile().tier === 'low' ? '1' : '2'];
 }
 let loadPromise: Promise<void> | null = null;
+/** After a stall or crash the next load uses the single-thread core (slower, but it never deadlocks). */
+let forceSingleThread = false;
+/** The core currently loaded is the single-thread one. */
+let loadedSingle = false;
+/** Bumped by every kill, so a load that was in flight can't come back as the live instance. */
+let generation = 0;
+
+/** Whether exports run on the single-thread core (slower; used for time estimates). */
+export function isSingleThreadCore(): boolean {
+  return forceSingleThread || loadedSingle || getPerformanceProfile().tier === 'low'
+    || typeof SharedArrayBuffer === 'undefined' || !globalThis.crossOriginIsolated;
+}
+/** Last time ffmpeg showed any sign of life (log line, progress, download bytes). */
+let lastActivity = 0;
+const touch = () => { lastActivity = performance.now(); };
+
+/** ffmpeg went silent for too long and was stopped. */
+export class FFmpegStallError extends Error { override name = 'FFmpegStallError'; }
+/** A render needed ffmpeg, so a background job (preview proxy) was stopped. */
+export class FFmpegPreemptedError extends Error { override name = 'FFmpegPreemptedError'; }
+
+/** Seconds of silence before ffmpeg counts as stuck. Slow laptops still print a stats line every ~0.5 s. */
+const idleLimitMs = () => (getPerformanceProfile().tier === 'low' ? 45_000 : 30_000);
+
+/** Download a core file to a blob: URL; gives up when no bytes arrive for a while. */
+async function fetchBlobUrl(url: string, mime: string): Promise<string> {
+  const ctrl = new AbortController();
+  let last = performance.now();
+  const timer = setInterval(() => { if (performance.now() - last > 30_000) ctrl.abort(); }, 1000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value); last = performance.now(); touch();
+    }
+    return URL.createObjectURL(new Blob(chunks as BlobPart[], { type: mime }));
+  } finally { clearInterval(timer); }
+}
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new FFmpegStallError(`${what} took over ${Math.round(ms / 1000)} s`)), ms); })])
+    .finally(() => clearTimeout(t));
+}
 
 /**
  * Lazy-load the ffmpeg.wasm core.
  * Safe to call multiple times — resolves immediately if already loaded.
+ * Tries the bundled core first, then the CDN; the multi-thread core is only
+ * used when the page is cross-origin isolated and it hasn't stalled before.
  */
 export async function ensureFFmpegLoaded(
   onProgress?: (ratio: number) => void,
@@ -49,48 +103,205 @@ export async function ensureFFmpegLoaded(
   if (ffmpegInstance?.loaded) return ffmpegInstance;
 
   if (!loadPromise) {
+    const gen = generation;
     loadPromise = (async () => {
-      const ff = new FFmpeg();
-
-      if (onProgress) {
-        ff.on('progress', ({ progress }) => onProgress(progress));
+      const single = forceSingleThread || getPerformanceProfile().tier === 'low'
+        || typeof SharedArrayBuffer === 'undefined' || !globalThis.crossOriginIsolated;
+      type Src = { js: () => Promise<string>; wasm: () => Promise<string>; worker?: () => Promise<string> };
+      const rawUrl = (load: () => Promise<{ default: string }>) => async () =>
+        URL.createObjectURL(new Blob([(await load()).default], { type: 'text/javascript' }));
+      const cdn = (pkg: string, worker: boolean): Src => ({
+        js: () => fetchBlobUrl(`https://unpkg.com/${pkg}@0.12.10/dist/esm/ffmpeg-core.js`, 'text/javascript'),
+        wasm: () => fetchBlobUrl(`https://unpkg.com/${pkg}@0.12.10/dist/esm/ffmpeg-core.wasm`, 'application/wasm'),
+        ...(worker ? { worker: () => fetchBlobUrl(`https://unpkg.com/${pkg}@0.12.10/dist/esm/ffmpeg-core.worker.js`, 'text/javascript') } : {}),
+      });
+      const sources: Src[] = single
+        ? [
+          { js: rawUrl(() => import('@ffmpeg/core?raw')), wasm: () => fetchBlobUrl(coreStWasmUrl, 'application/wasm') },
+          cdn('@ffmpeg/core', false),
+        ]
+        : [
+          { js: rawUrl(() => import('@ffmpeg/core-mt?raw')), wasm: () => fetchBlobUrl(coreMtWasmUrl, 'application/wasm'), worker: rawUrl(() => import('@ffmpeg/core-mt/worker?raw')) },
+          cdn('@ffmpeg/core-mt', true),
+        ];
+      let lastErr: unknown = null;
+      for (const src of sources) {
+        const ff = new FFmpeg();
+        try {
+          // Keep the last few hundred ffmpeg log lines for diagnosing slow or
+          // stuck jobs (window.__ffLog in dev tools).
+          const ring = logRing;
+          (globalThis as unknown as { __ffLog?: string[] }).__ffLog = ring;
+          ff.on('log', ({ message }) => { touch(); ring.push(message); if (ring.length > 300) ring.shift(); });
+          ff.on('progress', ({ progress }) => { touch(); onProgress?.(progress); });
+          const config = {
+            coreURL: await src.js(),
+            wasmURL: await src.wasm(),
+            ...(src.worker ? { workerURL: await src.worker() } : {}),
+          };
+          // Compiling ~30 MB of wasm is silent; give it a generous but finite limit.
+          await withTimeout(ff.load(config), 120_000, 'Loading the audio tools');
+          if (gen !== generation) { ff.terminate(); throw new Error('ffmpeg was stopped (terminate) while loading'); }
+          ffmpegInstance = ff;
+          loadedSingle = single;
+          return;
+        } catch (err) {
+          lastErr = err;
+          try { ff.terminate(); } catch { /* not started */ }
+          console.warn('ffmpeg core failed to load; trying the next source', err);
+        }
       }
-      // Keep the last few hundred ffmpeg log lines for diagnosing slow or
-      // stuck jobs (window.__ffLog in dev tools).
-      const ring = logRing;
-      (globalThis as unknown as { __ffLog?: string[] }).__ffLog = ring;
-      ff.on('log', ({ message }) => { ring.push(message); if (ring.length > 300) ring.shift(); });
-
-      // Use CDN-hosted WASM for simplicity. The toBlobURL helper fetches
-      // with credentials and re-serves from a blob: URL to satisfy COOP/COEP.
-       const lowEnd = getPerformanceProfile().tier === 'low';
-       const baseURL = lowEnd
-         ? 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'
-         : 'https://unpkg.com/@ffmpeg/core-mt@0.12.6/dist/esm';
-       const config = {
-         coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-         wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
-         ...(lowEnd ? {} : { workerURL: await toBlobURL(`${baseURL}/ffmpeg-core.worker.js`, 'text/javascript') }),
-       };
-       await ff.load(config);
-
-      ffmpegInstance = ff;
-    })();
+      throw lastErr ?? new Error('Could not load the audio tools');
+    })().catch((err) => { loadPromise = null; throw err; }); // a failed load can be retried
   }
 
   await loadPromise;
   return ffmpegInstance!;
 }
 
+/** Stop ffmpeg right now (stuck job, cancel). The next call starts a fresh one. */
+export function killFFmpeg(): void {
+  generation++;
+  const ff = ffmpegInstance;
+  ffmpegInstance = null;
+  loadPromise = null;
+  try { ff?.terminate(); } catch { /* already gone */ }
+  // Release every command still waiting on the old instance.
+  for (const stop of [...onKill]) stop();
+}
+const onKill = new Set<() => void>();
+
+/**
+ * Start ffmpeg afresh for the next try (optionally on the single-thread core).
+ * Waits its turn, so it never kills a job that another clip just started.
+ */
+export function restartFFmpeg(singleThread: boolean): Promise<void> {
+  return withFF(async () => {
+    if (singleThread) forceSingleThread = true;
+    killFFmpeg();
+  });
+}
+
+/** Use the single-thread core from now on (after the multi-thread one stalled). */
+export function useSingleThreadCore(): void {
+  if (forceSingleThread) return;
+  forceSingleThread = true;
+  killFFmpeg();
+}
+
+// ─── One job at a time ──────────────────────────────────────────────────────
+// Every job shares one ffmpeg instance, its file names and mount folders, so
+// jobs never overlap. Background jobs (the preview proxy) give way to a render.
+let chain: Promise<unknown> = Promise.resolve();
+let running: { background: boolean; preempted: boolean } | null = null;
+let queuedForeground = 0;
+
+function withFF<T>(fn: () => Promise<T>, opts: { background?: boolean } = {}): Promise<T> {
+  const background = !!opts.background;
+  if (!background) {
+    queuedForeground++;
+    preemptBackground();
+  }
+  const job = chain.then(async () => {
+    if (!background) queuedForeground--;
+    else if (queuedForeground > 0) throw new FFmpegPreemptedError('A render needs the audio tools');
+    const me = { background, preempted: false };
+    running = me;
+    try {
+      return await fn();
+    } catch (err) {
+      if (me.preempted) throw new FFmpegPreemptedError('A render needs the audio tools');
+      throw err;
+    } finally { if (running === me) running = null; }
+  });
+  chain = job.catch(() => {});
+  return job;
+}
+
+/** Stop a running background job so a render can start at once. */
+export function preemptBackground(): void {
+  if (running?.background) { running.preempted = true; killFFmpeg(); }
+}
+
+/** Parsed from ffmpeg's stats line. */
+export interface FFStat { frame?: number; timeSec?: number }
+
+/**
+ * Run one ffmpeg command. Throws on a non-zero exit (ffmpeg.exec resolves with
+ * the code instead of throwing) and stops ffmpeg when it goes silent.
+ */
+async function run(ff: FFmpeg, args: string[], opts: { allowFail?: boolean; onStat?: (s: FFStat) => void } = {}): Promise<number> {
+  touch();
+  const onLog = ({ message }: { message: string }) => {
+    touch();
+    if (!opts.onStat) return;
+    const fm = message.match(/frame=\s*(\d+)/);
+    const tm = message.match(/time=\s*(-?\d+):(\d+):([\d.]+)/);
+    if (fm || tm) opts.onStat({ frame: fm ? Number(fm[1]) : undefined, timeSec: tm ? Math.max(0, Number(tm[1]) * 3600 + Number(tm[2]) * 60 + Number(tm[3])) : undefined });
+  };
+  ff.on('log', onLog);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  // Dev-only fault injection for testing recovery: window.__ffFault = { match: 'mux_output', count: 1 }
+  const dbg = (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV ? (globalThis as unknown as { __ffFault?: { match: string; count: number }; __ffIdleMs?: number }) : null;
+  const fault = dbg?.__ffFault && dbg.__ffFault.count > 0 && args.some((x) => x.includes(dbg.__ffFault!.match)) ? dbg.__ffFault : null;
+  if (fault) fault.count--;
+  const limit = dbg?.__ffIdleMs ?? idleLimitMs();
+  let stopKilled: (() => void) | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    stopKilled = () => reject(new Error('ffmpeg was stopped (terminate)'));
+    onKill.add(stopKilled);
+    timer = setInterval(() => {
+      if (performance.now() - lastActivity > limit) reject(new FFmpegStallError(`ffmpeg stopped responding (${args.filter((a) => a.startsWith('-') === false).slice(-1)[0] ?? 'job'})`));
+    }, 1000);
+  });
+  try {
+    const code = await Promise.race([fault ? new Promise<number>(() => {}) : ff.exec(args), stalled]);
+    if (code !== 0 && !opts.allowFail) {
+      throw new Error(`ffmpeg failed (code ${code}): ${logRing.slice(-4).join(' | ')}`);
+    }
+    return code;
+  } catch (err) {
+    if (err instanceof FFmpegStallError) {
+      // Keep the evidence: which command, and what ffmpeg said last.
+      const report = { at: new Date().toISOString(), args, log: logRing.slice(-25), single: forceSingleThread };
+      console.warn('ffmpeg stalled; restarting it', report);
+      try { localStorage.setItem('openclip:lastFfmpegStall', JSON.stringify(report)); } catch { /* storage full */ }
+      killFFmpeg();
+    }
+    throw err;
+  } finally {
+    clearInterval(timer);
+    if (stopKilled) onKill.delete(stopKilled);
+    try { ff.off('log', onLog); } catch { /* terminated */ }
+  }
+}
+
+/** Turn ffmpeg's `time=` into a 0..1 fraction of `totalSec`. */
+function statToFrac(totalSec: number, onFrac?: (f: number) => void): ((s: FFStat) => void) | undefined {
+  if (!onFrac) return undefined;
+  return (st) => { if (st.timeSec != null && totalSec > 0) onFrac(Math.min(1, st.timeSec / totalSec)); };
+}
+
+/** A stall/preempt/terminate: retrying in-memory with the same dead instance is pointless. */
+function isFatal(err: unknown): boolean {
+  const e = err as Error;
+  return e instanceof FFmpegStallError || e instanceof FFmpegPreemptedError || /terminate/i.test(e?.message ?? '');
+}
+
 /**
  * Probe a video file stored in OPFS.
  * Returns duration, dimensions, fps, codec.
  */
-export async function probeVideo(fileId: string): Promise<VideoInfo> {
+export function probeVideo(fileId: string): Promise<VideoInfo> {
+  return withFF(() => probeVideoImpl(fileId));
+}
+
+async function probeVideoImpl(fileId: string): Promise<VideoInfo> {
   const ff = await ensureFFmpegLoaded();
 
-  const bytes = await opfsReadBytes(fileId);
-  await ff.writeFile('probe_input.mp4', bytes);
+  // Mount, don't copy: a 3-hour recording can be several GB.
+  const file = await opfsReadFile(fileId);
+  const input = await mountInput(ff, file, '/mnt_probe');
 
   let stderrOutput = '';
   ff.on('log', ({ message }) => {
@@ -99,21 +310,45 @@ export async function probeVideo(fileId: string): Promise<VideoInfo> {
 
   // ffmpeg -i triggers an error (no output) but prints stream info to stderr
   try {
-    await ff.exec(['-i', 'probe_input.mp4']);
-  } catch {
-    // Expected — ffmpeg errors when no output is given
+    await run(ff, ['-i', input], { allowFail: true });
+  } catch (err) {
+    if (isFatal(err)) throw err; // otherwise expected: no output given
   }
 
-  await ff.deleteFile('probe_input.mp4').catch(() => {});
+  await ff.unmount('/mnt_probe').catch(() => {});
 
   return parseFFmpegProbeOutput(stderrOutput);
+}
+
+/**
+ * Last-resort path that copies the whole file into memory. Fine for short
+ * videos; for long recordings it would crash the tab, so refuse clearly.
+ */
+async function readForFallback(fileId: string): Promise<Uint8Array> {
+  const file = await opfsReadFile(fileId);
+  if (file.size > 1024 * 1024 * 1024) {
+    throw new Error('This video is too large to process this way. Try Chrome or Edge, which can read large files without loading them into memory.');
+  }
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+/** Expose a File to ffmpeg without copying it into WASM memory. */
+async function mountInput(ff: FFmpeg, file: File, dir: string): Promise<string> {
+  try { await ff.createDir(dir); } catch { /* exists */ }
+  await ff.unmount(dir).catch(() => {});
+  await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: file }] }, dir);
+  return `${dir}/src`;
 }
 
 /**
  * Probe a video from a File object (before it's stored in OPFS).
  * Used during the upload flow for immediate metadata extraction.
  */
-export async function probeVideoFile(file: File): Promise<VideoInfo> {
+export function probeVideoFile(file: File): Promise<VideoInfo> {
+  return withFF(() => probeVideoFileImpl(file));
+}
+
+async function probeVideoFileImpl(file: File): Promise<VideoInfo> {
   // Most browsers can provide the metadata without loading the ~30 MB FFmpeg
   // core or copying the entire upload into WASM memory. The FFmpeg probe below
   // remains the accuracy fallback for fps/codec when native metadata is absent.
@@ -126,8 +361,7 @@ export async function probeVideoFile(file: File): Promise<VideoInfo> {
 
   const ff = await ensureFFmpegLoaded();
 
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  await ff.writeFile('probe_input.mp4', bytes);
+  const input = await mountInput(ff, file, '/mnt_probe_file');
 
   let stderrOutput = '';
   const logHandler = ({ message }: { message: string }) => {
@@ -136,13 +370,13 @@ export async function probeVideoFile(file: File): Promise<VideoInfo> {
   ff.on('log', logHandler);
 
   try {
-    await ff.exec(['-i', 'probe_input.mp4']);
-  } catch {
-    // Expected
+    await run(ff, ['-i', input], { allowFail: true });
+  } catch (err) {
+    if (isFatal(err)) throw err;
   }
 
   ff.off('log', logHandler);
-  await ff.deleteFile('probe_input.mp4').catch(() => {});
+  await ff.unmount('/mnt_probe_file').catch(() => {});
 
   return parseFFmpegProbeOutput(stderrOutput);
 }
@@ -233,45 +467,21 @@ function parseFFmpegProbeOutput(stderr: string): VideoInfo {
   return { duration, width, height, fps: Math.round(fps * 100) / 100, codec, hasAudio };
 }
 
-/**
- * Extract a time-range segment from a video in OPFS using stream-copy (fast).
- * Returns the OPFS file ID of the new segment.
- */
-export async function extractSegment(
-  fileId: string,
-  startSec: number,
-  durationSec: number,
-  outputId: string,
-): Promise<string> {
-  const ff = await ensureFFmpegLoaded();
-
-  const bytes = await opfsReadBytes(fileId);
-  await ff.writeFile('seg_input.mp4', bytes);
-
-  await ff.exec([
-    '-y',
-    '-ss', String(startSec),
-    '-i', 'seg_input.mp4',
-    '-t', String(durationSec),
-    '-c', 'copy',
-    '-movflags', '+faststart',
-    'seg_output.mp4',
-  ]);
-
-  const result = await ff.readFile('seg_output.mp4') as Uint8Array;
-  await opfsWriteBytes(outputId, result);
-
-  await ff.deleteFile('seg_input.mp4').catch(() => {});
-  await ff.deleteFile('seg_output.mp4').catch(() => {});
-
-  return outputId;
-}
 
 /**
  * Create a small, silent proxy for responsive thumbnails/scrubbing. The source
  * remains untouched and final exports always use the original video.
  */
-export async function createPreviewProxy(
+export function createPreviewProxy(
+  fileId: string,
+  outputId: string,
+  maxWidth = 540,
+): Promise<{ size_bytes: number; width: number; height: number }> {
+  // Background work: a render stops it instead of waiting behind it.
+  return withFF(() => createPreviewProxyImpl(fileId, outputId, maxWidth), { background: true });
+}
+
+async function createPreviewProxyImpl(
   fileId: string,
   outputId: string,
   maxWidth = 540,
@@ -283,7 +493,7 @@ export async function createPreviewProxy(
   try { await ff.createDir(dir); } catch { /* exists */ }
   await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: source }] }, dir);
   try {
-    await ff.exec([
+    await run(ff, [
       '-y', '-i', `${dir}/src`,
       '-vf', `scale='min(${maxWidth},iw)':-2`,
       '-an', '-c:v', 'libx264', ...x264Threads(), '-preset', 'ultrafast', '-crf', '30',
@@ -329,7 +539,7 @@ function audioFilter(normalize: boolean, clean: boolean): string {
  * looping background music track and/or a pre-rendered SFX PCM track.
  * Returns raw AAC bytes suitable for muxing.
  */
-export async function extractAudio(
+export function extractAudio(
   fileId: string,
   startSec: number,
   durationSec: number,
@@ -337,11 +547,26 @@ export async function extractAudio(
   sfx?: SfxTrack | null,
   normalize = false,
   cleanAudio = false,
+  onFrac?: (f: number) => void,
+): Promise<Uint8Array> {
+  return withFF(() => extractAudioImpl(fileId, startSec, durationSec, music, sfx, normalize, cleanAudio, onFrac));
+}
+
+async function extractAudioImpl(
+  fileId: string,
+  startSec: number,
+  durationSec: number,
+  music?: MusicMix | null,
+  sfx?: SfxTrack | null,
+  normalize = false,
+  cleanAudio = false,
+  onFrac?: (f: number) => void,
 ): Promise<Uint8Array> {
   if (music || sfx) {
     try {
-      return await extractAudioWithExtras(fileId, startSec, durationSec, music ?? null, sfx ?? null, normalize, cleanAudio);
+      return await extractAudioWithExtras(fileId, startSec, durationSec, music ?? null, sfx ?? null, normalize, cleanAudio, onFrac);
     } catch (err) {
+      if (isFatal(err) || lastRunHadNoAudio()) throw err;
       console.warn('Audio mix (music/sfx) failed; falling back to source-only audio:', err);
       // fall through to source-only extraction
     }
@@ -370,7 +595,7 @@ export async function extractAudio(
     try { await ff.createDir(dir); } catch { /* may already exist */ }
     await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: file }] }, dir);
     try {
-      await ff.exec(args(`${dir}/src`));
+      await run(ff, args(`${dir}/src`), { onStat: statToFrac(durationSec, onFrac) });
       const result = await ff.readFile(OUT) as Uint8Array;
       await ff.deleteFile(OUT).catch(() => {});
       return result;
@@ -378,14 +603,15 @@ export async function extractAudio(
       await ff.unmount(dir).catch(() => {});
     }
   } catch (err) {
+    if (isFatal(err) || lastRunHadNoAudio()) throw err;
     console.warn('WORKERFS audio extract failed; using in-memory fallback:', err);
   }
 
   // Fallback: load the whole file into memory (works everywhere, heavier).
-  const bytes = await opfsReadBytes(fileId);
+  const bytes = await readForFallback(fileId);
   await ff.writeFile('audio_input.mp4', bytes);
   try {
-    await ff.exec(args('audio_input.mp4'));
+    await run(ff, args('audio_input.mp4'), { onStat: statToFrac(durationSec, onFrac) });
     return await ff.readFile(OUT) as Uint8Array;
   } finally {
     // Always free the in-memory copy — it can be hundreds of MB.
@@ -409,6 +635,7 @@ async function extractAudioWithExtras(
   sfx: SfxTrack | null,
   normalize: boolean,
   cleanAudio: boolean,
+  onFrac?: (f: number) => void,
 ): Promise<Uint8Array> {
   const ff = await ensureFFmpegLoaded();
   const OUT = 'audio_mix_out.aac';
@@ -455,7 +682,7 @@ async function extractAudioWithExtras(
     try { await ff.createDir(musDir); } catch { /* exists */ }
     await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'mus', data: musicFile }] }, musDir);
   }
-  if (sfx) await ff.writeFile(SFX_FILE, sfx.pcm);
+  if (sfx) await ff.writeFile(SFX_FILE, sfx.pcm.slice()); // a copy: writeFile takes the bytes, and a retry needs them
 
   try {
     const args: string[] = ['-y', '-ss', String(startSec), '-i', `${srcDir}/src`];
@@ -468,7 +695,7 @@ async function extractAudioWithExtras(
       '-acodec', 'aac', '-b:a', '128k',
       OUT,
     );
-    await ff.exec(args);
+    await run(ff, args, { onStat: statToFrac(durationSec, onFrac) });
     const result = await ff.readFile(OUT) as Uint8Array;
     await ff.deleteFile(OUT).catch(() => {});
     return result;
@@ -489,6 +716,7 @@ async function extractPcm(
   durationSec: number,
   sampleRate: number,
   channels: number,
+  onFrac?: (f: number) => void,
 ): Promise<Uint8Array> {
   const ff = await ensureFFmpegLoaded();
   const OUT = 'pcm_out.raw';
@@ -510,7 +738,7 @@ async function extractPcm(
     try { await ff.createDir(dir); } catch { /* exists */ }
     await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: file }] }, dir);
     try {
-      await ff.exec(args(`${dir}/src`));
+      await run(ff, args(`${dir}/src`), { onStat: statToFrac(durationSec, onFrac) });
       const result = await ff.readFile(OUT) as Uint8Array;
       await ff.deleteFile(OUT).catch(() => {});
       return result;
@@ -518,13 +746,14 @@ async function extractPcm(
       await ff.unmount(dir).catch(() => {});
     }
   } catch (err) {
+    if (isFatal(err) || lastRunHadNoAudio()) throw err;
     console.warn('WORKERFS PCM extract failed; using in-memory fallback:', err);
   }
 
-  const bytes = await opfsReadBytes(fileId);
+  const bytes = await readForFallback(fileId);
   await ff.writeFile('pcm_input', bytes);
   try {
-    await ff.exec(args('pcm_input'));
+    await run(ff, args('pcm_input'));
     return await ff.readFile(OUT) as Uint8Array;
   } finally {
     await ff.deleteFile('pcm_input').catch(() => {});
@@ -536,7 +765,14 @@ async function extractPcm(
  * Compressed mono 16 kHz AAC/m4a for a time range — small uploads for
  * cloud transcription APIs (Whisper downsamples to 16 kHz anyway).
  */
-export async function extractAudioForUpload(
+export function extractAudioForUpload(
+  fileId: string,
+  durationSec: number,
+): Promise<Blob> {
+  return withFF(() => extractAudioForUploadImpl(fileId, durationSec));
+}
+
+async function extractAudioForUploadImpl(
   fileId: string,
   durationSec: number,
 ): Promise<Blob> {
@@ -544,20 +780,21 @@ export async function extractAudioForUpload(
   const COPY = 'aud_copy.m4a';
   const ENC = 'aud_enc.m4a';
 
-  const run = async (input: string): Promise<Blob> => {
+  const runUpload = async (input: string): Promise<Blob> => {
     // Fast path: copy the first audio stream as-is — no decode/re-encode, so
     // it's near-instant and lossless. Works whenever the source audio codec is
     // MP4-compatible (AAC etc. — the common case).
     try {
-      await ff.exec(['-y', '-i', input, '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', COPY]);
+      await run(ff, ['-y', '-i', input, '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', COPY]);
       const data = await ff.readFile(COPY) as Uint8Array;
       await ff.deleteFile(COPY).catch(() => {});
       if (data.length > 0) return new Blob([data.slice()], { type: 'audio/mp4' });
-    } catch {
+    } catch (err) {
+      if (isFatal(err)) throw err;
       // Codec can't be copied into MP4 — fall through to a compact re-encode.
     }
     // Fallback: small speech-grade 16 kHz mono AAC.
-    await ff.exec([
+    await run(ff, [
       '-y', '-i', input, '-t', String(durationSec),
       '-map', '0:a:0', '-ac', '1', '-ar', '16000',
       '-c:a', 'aac', '-b:a', '40k', '-movflags', '+faststart', ENC,
@@ -575,17 +812,18 @@ export async function extractAudioForUpload(
     try { await ff.createDir(dir); } catch { /* exists */ }
     await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: file }] }, dir);
     try {
-      return await run(`${dir}/src`);
+      return await runUpload(`${dir}/src`);
     } finally {
       await ff.unmount(dir).catch(() => {});
     }
   } catch (err) {
+    if (isFatal(err)) throw err;
     console.warn('WORKERFS audio extract failed; in-memory fallback:', err);
   }
-  const bytes = await opfsReadBytes(fileId);
+  const bytes = await readForFallback(fileId);
   await ff.writeFile('up_input', bytes);
   try {
-    return await run('up_input');
+    return await runUpload('up_input');
   } finally {
     await ff.deleteFile('up_input').catch(() => {});
   }
@@ -594,7 +832,16 @@ export async function extractAudioForUpload(
 /**
  * Mono float32 PCM at the given sample rate — the input Whisper expects.
  */
-export async function extractPcmF32Mono(
+export function extractPcmF32Mono(
+  fileId: string,
+  startSec: number,
+  durationSec: number,
+  sampleRate = 16000,
+): Promise<Float32Array> {
+  return withFF(() => extractPcmF32MonoImpl(fileId, startSec, durationSec, sampleRate));
+}
+
+async function extractPcmF32MonoImpl(
   fileId: string,
   startSec: number,
   durationSec: number,
@@ -630,32 +877,53 @@ function applyEdgeFades(bytes: Uint8Array, sampleRate: number, channels: number,
  * has no audio stream (screen recordings, muted B-roll edits…) so the export
  * still produces a normal MP4 instead of failing.
  */
-export async function makeSilentAac(durationSec: number): Promise<Uint8Array> {
+export function makeSilentAac(durationSec: number): Promise<Uint8Array> {
+  return withFF(() => makeSilentAacImpl(durationSec));
+}
+
+async function makeSilentAacImpl(durationSec: number): Promise<Uint8Array> {
   const ff = await ensureFFmpegLoaded();
   const SR = 44100;
   const frames = Math.max(1, Math.ceil(durationSec * SR));
   await ff.writeFile('silence.pcm', new Uint8Array(frames * 2 * 4));
-  await ff.exec(['-y', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'silence.pcm', '-c:a', 'aac', '-b:a', '64k', 'silence.aac']);
+  await run(ff, ['-y', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'silence.pcm', '-c:a', 'aac', '-b:a', '64k', 'silence.aac']);
   const out = await ff.readFile('silence.aac') as Uint8Array;
   await ff.deleteFile('silence.pcm').catch(() => {});
   await ff.deleteFile('silence.aac').catch(() => {});
   return out;
 }
 
-export async function extractConcatAudioAac(
+export function extractConcatAudioAac(
   fileId: string,
   segments: Array<{ start: number; end: number }>,
   music?: MusicMix | null,
   sfx?: SfxTrack | null,
   normalize = false,
   cleanAudio = false,
+  onFrac?: (f: number) => void,
+): Promise<Uint8Array> {
+  return withFF(() => extractConcatAudioAacImpl(fileId, segments, music, sfx, normalize, cleanAudio, onFrac));
+}
+
+async function extractConcatAudioAacImpl(
+  fileId: string,
+  segments: Array<{ start: number; end: number }>,
+  music?: MusicMix | null,
+  sfx?: SfxTrack | null,
+  normalize = false,
+  cleanAudio = false,
+  onFrac?: (f: number) => void,
 ): Promise<Uint8Array> {
   const SR = 44100;
   const parts: Uint8Array[] = [];
   let total = 0;
+  const totalDur = segments.reduce((a, g) => a + Math.max(g.end - g.start, 0.01), 0);
+  let doneDur = 0;
   for (const seg of segments) {
     const dur = Math.max(seg.end - seg.start, 0.01);
-    const pcm = await extractPcm(fileId, seg.start, dur, SR, 2);
+    const base = doneDur;
+    const pcm = await extractPcm(fileId, seg.start, dur, SR, 2, (f) => onFrac?.(0.75 * (base + f * dur) / totalDur));
+    doneDur += dur;
     // A hard butt-splice of two waveforms clicks audibly. A ~8 ms fade at
     // each join is inaudible as a dip but removes the click entirely.
     if (segments.length > 1) applyEdgeFades(pcm, SR, 2, 0.008);
@@ -696,7 +964,7 @@ export async function extractConcatAudioAac(
         nextIdx++;
       }
       if (sfx) {
-        await ff.writeFile(SFX_FILE, sfx.pcm);
+        await ff.writeFile(SFX_FILE, sfx.pcm.slice()); // a copy: a retry needs the original
         inputs.push('-f', 'f32le', '-ar', String(sfx.sampleRate), '-ac', '2', '-i', SFX_FILE);
         mixLabels.push(`[${nextIdx}:a]`);
         nextIdx++;
@@ -706,14 +974,14 @@ export async function extractConcatAudioAac(
        );
 
       try {
-        await ff.exec([
+        await run(ff, [
           '-y',
           ...inputs,
           '-filter_complex', filterParts.join(';'),
           '-map', '[a]',
           '-acodec', 'aac', '-b:a', '128k',
           'concat_out.aac',
-        ]);
+        ], { onStat: statToFrac(totalDur, (f) => onFrac?.(0.75 + 0.25 * f)) });
         const result = await ff.readFile('concat_out.aac') as Uint8Array;
         await ff.deleteFile('concat.pcm').catch(() => {});
         await ff.deleteFile('concat_out.aac').catch(() => {});
@@ -723,20 +991,21 @@ export async function extractConcatAudioAac(
         if (mounted) await ff.unmount(musDir).catch(() => {});
       }
     } catch (err) {
+      if (isFatal(err)) throw err;
       console.warn('Mix (music/sfx) on concat failed; using source-only audio:', err);
       if (mounted) await ff.unmount(musDir).catch(() => {});
       // fall through to source-only encode below
     }
   }
 
-  await ff.exec([
+  await run(ff, [
     '-y',
     '-f', 'f32le', '-ar', String(SR), '-ac', '2',
      '-i', 'concat.pcm',
      ...((normalize || cleanAudio || sourceVolume < 1) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
     '-acodec', 'aac', '-b:a', '128k',
     'concat_out.aac',
-  ]);
+  ], { onStat: statToFrac(totalDur, (f) => onFrac?.(0.75 + 0.25 * f)) });
   const result = await ff.readFile('concat_out.aac') as Uint8Array;
   await ff.deleteFile('concat.pcm').catch(() => {});
   await ff.deleteFile('concat_out.aac').catch(() => {});
@@ -747,16 +1016,21 @@ export async function extractConcatAudioAac(
  * Mux an H.264 bitstream + AAC audio into a final MP4 container.
  * Returns a Blob ready for download.
  */
-export async function muxVideoAudio(
+export function muxVideoAudio(
   videoH264: Uint8Array,
   audioAac: Uint8Array,
   fps = 30,
+  onFrac?: (f: number) => void,
 ): Promise<Blob> {
-  const ff = await ensureFFmpegLoaded();
+  return withFF(() => muxVideoAudioImpl(videoH264, audioAac, fps, onFrac));
+}
 
-  await ff.writeFile('mux_video.h264', videoH264);
-  await ff.writeFile('mux_audio.aac', audioAac);
-
+async function muxVideoAudioImpl(
+  videoH264: Uint8Array,
+  audioAac: Uint8Array,
+  fps = 30,
+  onFrac?: (f: number) => void,
+): Promise<Blob> {
   // ── Why we re-encode the video instead of `-c copy` ─────────────────
   // WebCodecs' VideoEncoder emits H.264 SPS NAL units WITHOUT VUI timing
   // (timing_info_present_flag = 0 — the elementary stream carries no
@@ -783,49 +1057,77 @@ export async function muxVideoAudio(
   // ultrafast + crf 18 keeps it fast and visually near-transparent;
   // -g sets a 2-second GOP for stable seeking; -pix_fmt yuv420p +
   // -profile:v high is the universally compatible H.264 flavor.
+  // Each attempt starts from a fresh ffmpeg (a stall kills the old one and
+  // its in-memory files), so the inputs are written again every time.
+  const frameCount = Math.max(1, countAnnexBFrames(videoH264));
+  const attempt = async (reencode: boolean): Promise<Uint8Array> => {
+    const ff = await ensureFFmpegLoaded();
+    await ff.writeFile('mux_video.h264', videoH264.slice());
+    await ff.writeFile('mux_audio.aac', audioAac.slice());
+    try {
+      await run(ff, reencode ? [
+        '-y',
+        '-r', String(fps),
+        '-i', 'mux_video.h264',
+        '-i', 'mux_audio.aac',
+        '-c:v', 'libx264',
+        ...x264Threads(),
+        '-preset', 'ultrafast',
+        '-crf', '18',
+        '-pix_fmt', 'yuv420p',
+        '-profile:v', 'high',
+        '-g', String(Math.max(2, Math.round(fps * 2))),
+        '-c:a', 'copy',
+        '-movflags', '+faststart',
+        '-shortest',
+        'mux_output.mp4',
+      ] : [
+        '-y',
+        '-r', String(fps),
+        '-i', 'mux_video.h264',
+        '-i', 'mux_audio.aac',
+        '-c', 'copy',
+        '-movflags', '+faststart',
+        '-shortest',
+        'mux_output.mp4',
+      ], { onStat: (st) => { if (onFrac && st.frame != null) onFrac(Math.min(1, st.frame / frameCount)); } });
+      return await ff.readFile('mux_output.mp4') as Uint8Array;
+    } finally {
+      for (const f of ['mux_video.h264', 'mux_audio.aac', 'mux_output.mp4']) await ff.deleteFile(f).catch(() => {});
+    }
+  };
+
+  let result: Uint8Array | null = null;
   try {
-    await ff.exec([
-      '-y',
-      '-r', String(fps),
-      '-i', 'mux_video.h264',
-      '-i', 'mux_audio.aac',
-      '-c:v', 'libx264',
-      ...x264Threads(),
-      '-preset', 'ultrafast',
-      '-crf', '18',
-      '-pix_fmt', 'yuv420p',
-      '-profile:v', 'high',
-      '-g', String(Math.max(2, Math.round(fps * 2))),
-      '-c:a', 'copy',
-      '-movflags', '+faststart',
-      '-shortest',
-      'mux_output.mp4',
-    ]);
+    result = await attempt(true);
   } catch (err) {
-    // Defensive fallback: if libx264 fails for any reason (codec missing,
-    // OOM, weird input), produce the SOMETHING-decodable file via `-c copy`
-    // so the render doesn't outright fail. The fallback inherits the
-    // "no SPS VUI" problem, but at least the user gets a playable file.
-    console.warn('libx264 re-encode failed in mux; falling back to copy:', err);
-    await ff.exec([
-      '-y',
-      '-r', String(fps),
-      '-i', 'mux_video.h264',
-      '-i', 'mux_audio.aac',
-      '-c', 'copy',
-      '-movflags', '+faststart',
-      '-shortest',
-      'mux_output.mp4',
-    ]);
+    if (err instanceof FFmpegPreemptedError) throw err;
+    console.warn('libx264 re-encode failed in mux:', err);
+    // A stall is the multi-thread core deadlocking: redo it on the
+    // single-thread core, which doesn't.
+    if (err instanceof FFmpegStallError && !forceSingleThread) {
+      useSingleThreadCore();
+      try { result = await attempt(true); } catch (err2) { console.warn('libx264 re-encode failed again:', err2); }
+    }
   }
+  // Last resort: still deliver a playable file by copying the stream as-is
+  // (it lacks the SPS frame-rate info, see above).
+  if (!result) result = await attempt(false);
+  return new Blob([result as BlobPart], { type: 'video/mp4' });
+}
 
-  const result = await ff.readFile('mux_output.mp4') as Uint8Array;
-
-  await ff.deleteFile('mux_video.h264').catch(() => {});
-  await ff.deleteFile('mux_audio.aac').catch(() => {});
-  await ff.deleteFile('mux_output.mp4').catch(() => {});
-
-  return new Blob([result], { type: 'video/mp4' });
+/** Number of coded pictures in an Annex B H.264 stream (slices with first_mb_in_slice = 0). */
+function countAnnexBFrames(b: Uint8Array): number {
+  let n = 0;
+  for (let i = 0; i + 4 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) {
+      const type = b[i + 3] & 0x1f;
+      // first_mb_in_slice == 0 is coded as a leading 1 bit (ue(v) of 0).
+      if ((type === 1 || type === 5) && (b[i + 4] & 0x80)) n++;
+      i += 3;
+    }
+  }
+  return n;
 }
 
 /**
@@ -847,7 +1149,16 @@ export async function muxVideoAudio(
  * @param width   Frame width (even)
  * @param height  Frame height (even)
  */
-export async function encodeRgbaFramesToH264(
+export function encodeRgbaFramesToH264(
+  frames: Uint8Array[],
+  fps: number,
+  width: number,
+  height: number,
+): Promise<Uint8Array> {
+  return withFF(() => encodeRgbaFramesToH264Impl(frames, fps, width, height));
+}
+
+async function encodeRgbaFramesToH264Impl(
   frames: Uint8Array[],
   fps: number,
   width: number,
@@ -865,7 +1176,7 @@ export async function encodeRgbaFramesToH264(
 
   await ff.writeFile('seg_frames.rgba', rawBuffer);
 
-  await ff.exec([
+  await run(ff, [
     '-y',
     '-f', 'rawvideo',
     '-pix_fmt', 'rgba',
@@ -921,7 +1232,11 @@ export function resetFFmpeg(): void {
  * Works on the finished AAC track, so it is correct with or without silence
  * removal (ranges are already on the output timeline).
  */
-export async function bleepAac(aac: Uint8Array, ranges: Array<{ start: number; end: number }>, durationSec: number): Promise<Uint8Array> {
+export function bleepAac(aac: Uint8Array, ranges: Array<{ start: number; end: number }>, durationSec: number): Promise<Uint8Array> {
+  return withFF(() => bleepAacImpl(aac, ranges, durationSec));
+}
+
+async function bleepAacImpl(aac: Uint8Array, ranges: Array<{ start: number; end: number }>, durationSec: number): Promise<Uint8Array> {
   if (!ranges.length) return aac;
   const ff = await ensureFFmpegLoaded();
   const SR = 44100;
@@ -937,9 +1252,9 @@ export async function bleepAac(aac: Uint8Array, ranges: Array<{ start: number; e
     }
   }
   const expr = ranges.map((r) => `between(t,${r.start.toFixed(3)},${r.end.toFixed(3)})`).join('+');
-  await ff.writeFile('bleep_in.aac', aac);
+  await ff.writeFile('bleep_in.aac', aac.slice()); // a copy: if bleeping fails, the export keeps the original
   await ff.writeFile('bleep_tone.pcm', new Uint8Array(tone.buffer));
-  await ff.exec([
+  await run(ff, [
     '-y', '-i', 'bleep_in.aac', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'bleep_tone.pcm',
     '-filter_complex', `[0:a]volume='if(${expr},0,1)':eval=frame[m];[m][1:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
     '-map', '[a]', '-c:a', 'aac', '-b:a', '128k', 'bleep_out.aac',

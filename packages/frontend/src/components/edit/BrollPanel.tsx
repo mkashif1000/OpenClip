@@ -12,20 +12,30 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  Wand2, Search, Loader2, Trash2, KeyRound, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
+  Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
 } from 'lucide-react';
 import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
 import type { ClipBroll, ClipData, Project } from '@/types';
-import { isPortraitFormat } from '@/types';
+import { isPortraitFormat, formatAspect } from '@/types';
 import type { BrollCandidate } from '@/services/brollService';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { cn } from '@/lib/cn';
+import { LibraryManager, LibraryPicker, useLibrary } from '@/components/broll/BrollLibrary';
+import type { LibraryItem } from '@/services/brollLibrary';
+import { SlotSearch, type BrollSlot } from '@/components/broll/SlotSearch';
+import { BrollCropModal } from '@/components/broll/BrollCropModal';
+import { assignTracks, placeBroll, rowBounds, fitsInTrack, MAX_BROLL_TRACKS } from '@/lib/brollTimeline';
+import { Crop as CropIcon, RefreshCw } from 'lucide-react';
 
 interface Props {
   project: Project;
   clip: ClipData;
-  playheadSec: number;
+  /** Read the playhead when needed (the panel doesn't re-render on every tick). */
+  getPlayhead: () => number;
+  /** Open the picture picker for this moment (from the transcript's "B-roll here"). */
+  openSlot?: BrollSlot | null;
+  onSlotOpened?: () => void;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onSeek: (sec: number) => void;
@@ -34,10 +44,9 @@ interface Props {
 
 const DEFAULT_LEN = 3;
 
-export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, onSeek, onChange }: Props) {
+export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened, selectedId, onSelect, onSeek, onChange }: Props) {
   const pexelsKey = useSettingsStore((s) => s.pexelsKey);
   const pixabayKey = useSettingsStore((s) => s.pixabayKey);
-  const openSettings = useSettingsStore((s) => s.openSettings);
   const format = useStyleStore((s) => s.styles.export.format);
   const vertical = isPortraitFormat(format);
   const hasKey = !!(pexelsKey || pixabayKey);
@@ -53,6 +62,9 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const [libOpen, setLibOpen] = useState(false);
+  const libItems = useLibrary();
+  const canAuto = true; // library, stock (with a key) or free photos (no key)
 
   // New clip → fresh panel state.
   useEffect(() => {
@@ -66,6 +78,14 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
   }, [clip.clip_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Older edits could leave pieces on top of each other: tidy them once (later pieces win).
+  useEffect(() => {
+    const list = clip.edits?.brolls ?? [];
+    const overlap = [...list].sort((a, b) => a.startSec - b.startSec).some((b, i, arr) => i > 0 && b.startSec < arr[i - 1].endSec - 0.01);
+    const sameRowOverlap = [...list].sort((a, b) => a.startSec - b.startSec).some((b, i, arr) => arr.slice(0, i).some((p) => (p.track ?? 0) === (b.track ?? 0) && b.startSec < p.endSec - 0.01));
+    if (overlap && sameRowOverlap) onChange(assignTracks(list));
+  }, [clip.clip_id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const latestBrolls = async (): Promise<ClipBroll[]> => {
     const { useClipStore } = await import('@/stores/clipStore');
@@ -125,9 +145,34 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
     }
   };
 
-  const placeAtPlayhead = (len: number): { startSec: number; endSec: number } => {
+  // Replace mode: the next picture/video you pick takes this piece's place,
+  // keeping its timing, row, transition and position.
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const replacingRef = useRef(replacing);
+  replacingRef.current = replacing;
+  useEffect(() => { setReplacing(null); }, [clip.clip_id]);
+
+  /** Put a new piece on the timeline (or swap it in when replacing). */
+  const commit = async (item: ClipBroll, opts: { atMoment?: boolean } = {}) => {
+    const list = await latestBrolls();
+    const swapId = replacingRef.current
+      // Filling a suggested moment that already has a piece starting there: swap that one.
+      ?? (opts.atMoment ? list.find((b) => Math.abs(b.startSec - item.startSec) < 0.3)?.id ?? null : null);
+    const old = swapId ? list.find((b) => b.id === swapId) : undefined;
+    if (old) {
+      onChange(list.map((b) => (b.id === old.id ? { ...old, fileId: item.fileId, kind: item.kind, label: item.label, crop: null } : b)));
+      onSelect(old.id);
+      setReplacing(null);
+      setStatus(`Replaced “${old.label || 'B-roll'}”. Timing, transition and position kept.`);
+      return;
+    }
+    onChange(placeBroll(list, item));
+    onSelect(item.id);
+  };
+
+  const placeAtPlayhead = (len: number, at = getPlayhead()): { startSec: number; endSec: number } => {
     const length = Math.min(len, Math.max(0.5, clip.duration));
-    const start = Math.max(clip.start_time, Math.min(clip.end_time - length, playheadSec));
+    const start = Math.max(clip.start_time, Math.min(clip.end_time - length, at));
     return { startSec: start, endSec: start + length };
   };
 
@@ -146,9 +191,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         fileId,
         label: query.trim() || `${c.provider} ${c.id}`,
       };
-      const next = [...(await latestBrolls()), item].sort((a, b) => a.startSec - b.startSec);
-      onChange(next);
-      onSelect(item.id);
+      await commit(item);
     } catch (err) {
       setError((err as Error)?.message || 'Could not download that clip.');
     } finally {
@@ -156,7 +199,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
     }
   };
 
-  const uploadOwn = async (picked?: File | null) => {
+  const uploadOwn = async (picked?: File | null, at?: number, len = DEFAULT_LEN, atMoment = false) => {
     const file = picked ?? await pickMediaFile();
     if (!file) return;
     const isImage = file.type.startsWith('image/');
@@ -168,20 +211,47 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
       const fileId = await saveBrollFile(project.project_id, clip.clip_id, file);
       const item: ClipBroll = {
         id: `broll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        ...placeAtPlayhead(DEFAULT_LEN),
+        ...placeAtPlayhead(len, at),
         fileId,
         label: file.name.replace(/\.[^.]+$/, ''),
         kind: isImage ? 'image' : 'video',
         transition: 'fade',
       };
-      onChange([...(await latestBrolls()), item].sort((a, b) => a.startSec - b.startSec));
-      onSelect(item.id);
+      await commit(item, { atMoment });
     } catch {
       setError('Could not save that file. Browser storage may be full.');
     } finally {
       setAdding(null);
     }
   };
+
+  const addFromLibrary = async (it: LibraryItem, at?: number, want = DEFAULT_LEN, atMoment = false) => {
+    const len = it.kind === 'video' && it.duration ? Math.min(want, it.duration) : want;
+    const item: ClipBroll = {
+      id: `broll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      ...placeAtPlayhead(len, at),
+      fileId: it.fileId,
+      label: it.name.replace(/\.[^.]+$/, ''),
+      kind: it.kind,
+      transition: 'fade',
+    };
+    await commit(item, { atMoment });
+  };
+
+  const addPhoto = async (file: File, meta: { origin?: string; keep: boolean }, at?: number, len = DEFAULT_LEN, atMoment = false) => {
+    if (meta.keep) {
+      const { addToLibrary } = await import('@/services/brollLibrary');
+      const [it] = await addToLibrary([file], { source: 'search', origin: meta.origin });
+      if (it) await addFromLibrary(it, at, len, atMoment);
+      return;
+    }
+    await uploadOwn(file, at, len, atMoment);
+  };
+  const [slot, setSlot] = useState<BrollSlot | null>(null);
+  const [cursorAt, setCursorAt] = useState(0);
+  useEffect(() => { if (openSlot) { setCursorAt(openSlot.at); setSlot(openSlot); onSlotOpened?.(); } }, [openSlot]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A moment already has B-roll when an item covers its start. */
+  const filled = (at: number) => brolls.some((b) => b.startSec <= at + 0.3 && b.endSec > at);
 
   const patchItem = (id: string, patch: Partial<ClipBroll>) => {
     onChange(brolls.map((b) => (b.id === id ? { ...b, ...patch } : b)));
@@ -195,8 +265,38 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
     if (selectedId === id) onSelect(null);
   };
 
+  const replacingItem = replacing ? brolls.find((b) => b.id === replacing) ?? null : null;
+
   return (
     <div className="space-y-4">
+      {replacingItem ? (
+        <div className="space-y-2 rounded-xl border border-accent/60 bg-accent/10 p-3.5">
+          <p className="text-sm font-semibold text-text">Replacing “{replacingItem.label || 'B-roll'}”</p>
+          <p className="text-xs leading-5 text-text-muted">Pick a new picture or video: it takes this one’s place, timing, transition and position.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => { setCursorAt(replacingItem.startSec); setSlot({ at: replacingItem.startSec, query: replacingItem.label ?? '', length: replacingItem.endSec - replacingItem.startSec }); }}
+              className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black"><Search className="h-3.5 w-3.5" /> Search Google</button>
+            <button type="button" onClick={() => void uploadOwn()} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><ImagePlus className="h-3.5 w-3.5" /> Upload a file</button>
+            <button type="button" onClick={() => setReplacing(null)} className="ml-auto px-2 text-xs text-text-muted hover:text-text">Cancel</button>
+          </div>
+          <p className="text-[11px] text-text-dim">Or tap something in your library or the stock search below.</p>
+        </div>
+      ) : selected && (
+        <BrollItemEditor
+          item={selected}
+          list={brolls}
+          clipStart={clip.start_time}
+          clipEnd={clip.end_time}
+          onPatch={(patch) => patchItem(selected.id, patch)}
+          onRemove={() => remove(selected.id)}
+          onReplace={() => setReplacing(selected.id)}
+          onDone={() => onSelect(null)}
+          onSeek={onSeek}
+          outAspect={formatAspect(format)}
+        />
+      )}
+      {(selected || replacingItem) && <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-text-dim">Add more B-roll</p>}
+
       {/* Your own footage first: works with no keys at all. */}
       <div
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -221,33 +321,27 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         </div>
       </div>
 
-      {selected && (
-        <BrollItemEditor
-          item={selected}
-          clipStart={clip.start_time}
-          clipEnd={clip.end_time}
-          onPatch={(patch) => patchItem(selected.id, patch)}
-          onRemove={() => remove(selected.id)}
-        />
+      <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} />
+      <LibraryManager open={libOpen} onClose={() => setLibOpen(false)} />
+      <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-text">Pictures</p>
+          <p className="mt-0.5 text-[13px] leading-4 text-text-muted">Search Google Images and add pictures to any moment.</p>
+        </div>
+        <button type="button" onClick={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }}
+          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium text-text hover:bg-white/15"><Search className="h-3.5 w-3.5" /> Search</button>
+      </div>
+      {slot && (
+        <SlotSearch slot={slot} clipStart={clip.start_time} cursorAt={cursorAt} filledAt={filled}
+          cues={cues.map((c) => ({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }))}
+          onClose={() => setSlot(null)}
+          onAdd={async (file, meta, t) => {
+            const wasReplacing = !!replacingRef.current;
+            await addPhoto(file, meta, t.at, t.length ?? DEFAULT_LEN, cues.some((c) => Math.abs(c.at - t.at) < 0.05));
+            if (wasReplacing) setSlot(null);
+          }} />
       )}
 
-      {!hasKey && (
-        <div className="rounded-xl border border-white/10 bg-white/[.04] p-3.5">
-          <div className="flex items-start gap-2.5">
-            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-text-muted" />
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-text">Connect free stock footage</p>
-              <p className="mt-1 text-xs leading-5 text-text-muted">
-                Auto B-roll and search use Pexels or Pixabay. Both keys are free and take a minute to create.
-                You can still upload your own clips below.
-              </p>
-              <button type="button" onClick={openSettings} className="mt-2.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black hover:bg-accent-hover">
-                Add a free key
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Auto */}
       <div className="rounded-xl border border-white/10 bg-white/[.03] p-3.5">
@@ -258,12 +352,13 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
               {cues.length
                 ? `${cues.length} AI-suggested ${cues.length === 1 ? 'moment' : 'moments'} for this clip`
                 : 'Finds visual moments from the transcript'}
+              {libItems?.length ? ', your library first' : ''}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void runAuto()}
-            disabled={!hasKey || autoBusy}
+            disabled={!canAuto || autoBusy}
             className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-40"
           >
             {autoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
@@ -271,21 +366,25 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
           </button>
         </div>
         {cues.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {cues.map((c, i) => (
-              <button
-                key={`${c.at}-${i}`}
-                type="button"
-                onClick={() => { onSeek(c.at); if (hasKey) void runSearch(c.query); else setQuery(c.query); }}
-                className="flex items-center gap-1 rounded-full border border-white/10 bg-black/30 px-2.5 py-1 text-[13px] text-text-muted hover:bg-white/10 hover:text-text"
-                title={`Jump to ${fmt(c.at - clip.start_time)} and search “${c.query}”`}
-              >
-                <Lightbulb className="h-3 w-3" />
-                <span className="font-mono text-text-dim">{fmt(c.at - clip.start_time)}</span>
-                {c.query}
-              </button>
-            ))}
-          </div>
+          <ul className="mt-3 space-y-1.5" aria-label="B-roll moments">
+            {cues.map((c, i) => {
+              const done = filled(c.at);
+              return (
+                <li key={`${c.at}-${i}`} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
+                  <button type="button" onClick={() => onSeek(c.at)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to this moment">
+                    {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <Lightbulb className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
+                    <span className="font-mono text-xs text-text-dim">{fmt(c.at - clip.start_time)}</span>
+                    <span className="truncate text-[13px] text-text">{c.query}</span>
+                  </button>
+                  <button type="button" onClick={() => { setCursorAt(getPlayhead()); onSeek(c.at); setSlot({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }); }}
+                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Picture</button>
+                  <button type="button" disabled={!hasKey} title={hasKey ? 'Search stock videos' : 'Needs a free Pexels or Pixabay key'}
+                    onClick={() => { onSeek(c.at); void runSearch(c.query); }}
+                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-40">Video</button>
+                </li>
+              );
+            })}
+          </ul>
         )}
         {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
       </div>
@@ -314,7 +413,7 @@ export function BrollPanel({ project, clip, playheadSec, selectedId, onSelect, o
         </form>
         {results && results.length > 0 && (
           <>
-            <p className="mb-1.5 mt-2.5 text-[13px] text-text-dim">Tap a clip to add it at the playhead ({fmt(playheadSec - clip.start_time)}).</p>
+            <p className="mb-1.5 mt-2.5 text-[13px] text-text-dim">Tap a clip to add it at the playhead.</p>
             <div className="grid grid-cols-3 gap-1.5">
               {results.map((c) => {
                 const tag = `${c.provider}:${c.id}`;
@@ -394,12 +493,25 @@ function pickMediaFile(): Promise<File | null> {
 
 const pct = (v: number) => Math.round(v * 100);
 
-/** Look of one B-roll item: transition, position, size, length. */
-function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
-  item: ClipBroll; clipStart: number; clipEnd: number;
-  onPatch: (patch: Partial<ClipBroll>) => void; onRemove: () => void;
+/**
+ * Settings of the selected B-roll piece, shown at the top of the panel:
+ * what it is (with Replace / Crop / Remove), when it plays, how it comes in,
+ * and where it sits on screen.
+ */
+function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, onReplace, onDone, onSeek, outAspect = 9 / 16 }: {
+  item: ClipBroll; list: ClipBroll[]; clipStart: number; clipEnd: number; outAspect?: number;
+  onPatch: (patch: Partial<ClipBroll>) => void; onRemove: () => void; onReplace: () => void; onDone: () => void; onSeek: (sec: number) => void;
 }) {
   const place = item.placement ?? null;
+  const [cropOpen, setCropOpen] = useState(false);
+  const [thumb, setThumb] = useState<string | null>(null);
+  useEffect(() => {
+    let url: string | null = null, live = true;
+    void import('@/services/opfs').then(async ({ opfsGetBlobUrl }) => {
+      try { url = await opfsGetBlobUrl(item.fileId); if (live) setThumb(url); } catch { /* missing file */ }
+    });
+    return () => { live = false; if (url) URL.revokeObjectURL(url); setThumb(null); };
+  }, [item.fileId]);
   const presetId = BROLL_PLACEMENTS.find((p) => JSON.stringify(p.place) === JSON.stringify(place))?.id ?? 'custom';
   const setPlace = (p: BrollPlacement | null) => onPatch({ placement: p });
   const clampBox = (p: BrollPlacement): BrollPlacement => {
@@ -408,17 +520,69 @@ function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
   };
   const size = place ? place.w : 1;
   const len = item.endSec - item.startSec;
+  // Timing never runs into the next piece in the same row.
+  const [lo, hi] = rowBounds(list, item, clipStart, clipEnd);
+  const setStart = (rel: number) => {
+    const start = Math.max(lo, Math.min(hi - len, clipStart + rel));
+    onPatch({ startSec: start, endSec: start + len });
+  };
+  const setLen = (v: number) => onPatch({ endSec: Math.max(item.startSec + 0.5, Math.min(hi, item.startSec + v)) });
+  const row = item.track ?? 0;
+  const section = 'space-y-1.5 border-t border-white/[0.07] pt-3';
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Picked on the timeline: bring the card into view.
+  useEffect(() => { cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [item.id]);
+
   return (
-    <div className="space-y-3 rounded-xl border border-white/15 bg-white/[.04] p-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 truncate text-sm font-medium text-text">{item.label || 'B-roll'}</p>
-        <button type="button" onClick={onRemove} className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-text-dim hover:bg-error/15 hover:text-error">
-          <Trash2 className="h-3.5 w-3.5" /> Remove
-        </button>
+    <div ref={cardRef} className="scroll-mt-2 space-y-3 rounded-xl border border-white/20 bg-white/[.05] p-3.5" aria-label="Selected B-roll">
+      <div className="flex items-start gap-3">
+        <span className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-black/40 ring-1 ring-white/10">
+          {thumb && (item.kind === 'image'
+            ? <img src={thumb} alt="" className="h-full w-full object-cover" />
+            : <video src={thumb} muted preload="metadata" className="h-full w-full object-cover" onLoadedMetadata={(e) => { e.currentTarget.currentTime = 0.1; }} />)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-text">{item.label || 'B-roll'}</p>
+          <p className="text-xs text-text-dim">{item.kind === 'image' ? 'Photo' : 'Video'} · row {row + 1} · {fmt(item.startSec - clipStart)}–{fmt(item.endSec - clipStart)}</p>
+        </div>
+        <button type="button" onClick={onDone} className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-text-muted ring-1 ring-white/15 hover:text-text">Done</button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" onClick={onReplace} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black"><RefreshCw className="h-3.5 w-3.5" /> Replace</button>
+        <button type="button" onClick={() => setCropOpen(true)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><CropIcon className="h-3.5 w-3.5" /> {item.crop ? 'Change crop' : 'Crop'}</button>
+        <button type="button" onClick={() => onSeek(item.startSec)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><Play className="h-3.5 w-3.5" /> Go to it</button>
+        <button type="button" onClick={onRemove} className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /> Remove</button>
+        {cropOpen && (
+          <BrollCropModal fileId={item.fileId} kind={item.kind ?? 'video'} crop={item.crop}
+            frameAspect={item.placement ? (item.placement.w / item.placement.h) * outAspect : outAspect}
+            onApply={(c) => onPatch({ crop: c })} onClose={() => setCropOpen(false)} />
+        )}
       </div>
 
-      <div>
-        <p className="mb-1.5 text-xs font-medium text-text-muted">Transition</p>
+      <div className={section}>
+        <p className="text-xs font-semibold text-text-muted">When</p>
+        <div className="grid grid-cols-2 gap-2">
+          <Stepper label="Starts at" value={item.startSec - clipStart} step={0.5} min={lo - clipStart} max={hi - len - clipStart} onChange={setStart} />
+          <Stepper label="Length" value={len} step={0.5} min={0.5} max={Math.max(0.5, hi - item.startSec)} onChange={setLen} />
+        </div>
+        <div className="flex items-center gap-2 text-xs text-text-muted">
+          <span>Row</span>
+          <div role="radiogroup" aria-label="Timeline row" className="flex gap-1">
+            {Array.from({ length: MAX_BROLL_TRACKS }, (_, t) => {
+              const ok = t === row || fitsInTrack(list, item, t);
+              return (
+                <button key={t} type="button" role="radio" aria-checked={t === row} disabled={!ok} onClick={() => onPatch({ track: t })}
+                  title={ok ? (t > row ? 'Higher rows show on top' : '') : 'Another piece is there at this time'}
+                  className={cn('h-7 w-8 rounded-md text-xs', t === row ? 'bg-white font-semibold text-black' : 'bg-white/5 text-text-muted hover:bg-white/10 hover:text-text disabled:opacity-30')}>{t + 1}</button>
+              );
+            })}
+          </div>
+          <span className="text-text-dim">Higher rows show on top.</span>
+        </div>
+      </div>
+
+      <div className={section}>
+        <p className="text-xs font-semibold text-text-muted">How it comes in</p>
         <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Transition">
           {BROLL_TRANSITIONS.map((t) => (
             <button key={t.id} type="button" role="radio" aria-checked={(item.transition ?? 'fade') === t.id}
@@ -430,8 +594,8 @@ function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
         </div>
       </div>
 
-      <div>
-        <p className="mb-1.5 text-xs font-medium text-text-muted">Position</p>
+      <div className={section}>
+        <p className="text-xs font-semibold text-text-muted">Where on screen</p>
         <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Position">
           {BROLL_PLACEMENTS.map((p) => (
             <button key={p.id} type="button" role="radio" aria-checked={presetId === p.id}
@@ -441,11 +605,8 @@ function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
             </button>
           ))}
         </div>
-        {place && <p className="mt-1.5 text-xs text-text-dim">Drag the box on the preview to move it; drag its corner to resize.</p>}
-      </div>
-
-      {place && (
-        <div className="space-y-2">
+        {place && <>
+          <p className="text-xs text-text-dim">Drag the box on the preview to move it; drag its corner to resize. Or:</p>
           <SliderRow label="Size" value={pct(size)} min={15} max={100} onChange={(v) => {
             const k = v / 100 / place.w;
             const cx = place.x + place.w / 2, cy = place.y + place.h / 2;
@@ -454,13 +615,25 @@ function BrollItemEditor({ item, clipStart, clipEnd, onPatch, onRemove }: {
           }} />
           <SliderRow label="Left / right" value={pct(place.x + place.w / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, x: v / 100 - place.w / 2 }))} />
           <SliderRow label="Up / down" value={pct(place.y + place.h / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, y: v / 100 - place.h / 2 }))} />
-        </div>
-      )}
-
-      <SliderRow label="Length" suffix="s" value={Math.round(len * 10) / 10} min={0.5} max={Math.max(0.5, Math.min(15, clipEnd - item.startSec))} step={0.1}
-        onChange={(v) => onPatch({ endSec: Math.min(clipEnd, item.startSec + v) })} />
-      <p className="text-xs text-text-dim">Starts at {fmt(item.startSec - clipStart)}.</p>
+        </>}
+      </div>
     </div>
+  );
+}
+
+/** A number with − / + buttons (seconds). */
+function Stepper({ label, value, step, min, max, onChange }: { label: string; value: number; step: number; min: number; max: number; onChange: (v: number) => void }) {
+  const set = (v: number) => onChange(Math.round(Math.min(max, Math.max(min, v)) * 10) / 10);
+  return (
+    <label className="block text-[11px] text-text-dim">{label}
+      <span className="mt-1 flex items-center overflow-hidden rounded-lg bg-black/25 ring-1 ring-white/10">
+        <button type="button" onClick={() => set(value - step)} aria-label={`${label} less`} className="px-2 py-1.5 text-text-muted hover:bg-white/10 hover:text-text">−</button>
+        <input type="number" step={step} value={Math.round(value * 10) / 10} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) set(v); }}
+          aria-label={label} className="min-w-0 flex-1 bg-transparent text-center text-xs tabular-nums text-text outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none" />
+        <span className="pr-1 text-[11px] text-text-dim">s</span>
+        <button type="button" onClick={() => set(value + step)} aria-label={`${label} more`} className="px-2 py-1.5 text-text-muted hover:bg-white/10 hover:text-text">+</button>
+      </span>
+    </label>
   );
 }
 

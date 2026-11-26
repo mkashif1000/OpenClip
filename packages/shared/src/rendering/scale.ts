@@ -47,7 +47,7 @@ function withDefaults<T extends object>(style: T, defaults: Record<string, numbe
 
 export function scaleSubtitleConfig<T extends object>(style: T, width: number, height: number): T {
   const vertical = height >= width;
-  const filled = withDefaults(style, { font_size: vertical ? 62 : 36, margin_v: vertical ? 120 : 60 });
+  const filled = withDefaults(style, { font_size: vertical ? 46 : 34, margin_v: vertical ? 380 : 60 });
   return scaleKeys(filled, SUB_PX_KEYS, styleScale(width, height));
 }
 

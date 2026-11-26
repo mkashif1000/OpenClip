@@ -81,7 +81,7 @@ test('layout geometry and zero-valued style settings stay stable', async ({ page
     { x: 0, y: 0, w: 121, h: 640 }, { x: 121, y: 0, w: 120, h: 640 }, { x: 241, y: 0, w: 121, h: 640 },
   ]);
   expect(result.title.fontSize).toBe(32);
-  expect(result.subtitle.fontSize).toBe(62);
+  expect(result.subtitle.fontSize).toBe(46);
   expect(result.subtitle.marginV).toBe(0);
   expect(result.subtitle.outlineWidth).toBe(0);
 });

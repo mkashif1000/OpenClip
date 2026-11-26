@@ -54,7 +54,8 @@ export async function generateAutoBroll(opts: {
 }): Promise<AutoBrollResult> {
   const { project, clip, vertical, signal, onStatus } = opts;
   const { pexelsKey, pixabayKey } = useSettingsStore.getState();
-  if (!pexelsKey && !pixabayKey) throw new Error('Add a free Pexels or Pixabay key in Settings to search stock B-roll.');
+  const { loadLibrary, matchLibrary } = await import('./brollLibrary');
+  const libraryCount = (await loadLibrary()).length;
 
   const { planBroll, planBrollFromCues } = await import('./brollPlanner');
   let spans: Array<{ start: number; end: number; query: string }> = [];
@@ -75,6 +76,8 @@ export async function generateAutoBroll(opts: {
   if (!spans.length) return { items: [], missed: [], source: 'none' };
 
   const { fetchBrollClip } = await import('./brollService');
+  const hasStock = !!(pexelsKey || pixabayKey);
+  const usedLib = new Set<string>();
   const keys = { pexels: pexelsKey || undefined, pixabay: pixabayKey || undefined };
   const exclude = new Set<string>();
   const items: ClipBroll[] = [];
@@ -83,12 +86,46 @@ export async function generateAutoBroll(opts: {
     signal?.throwIfAborted();
     const span = spans[i];
     onStatus?.(`Finding “${span.query}” (${i + 1}/${spans.length})`);
+    // Your own library first: a tagged photo of the exact person or place beats stock.
+    const lib = libraryCount ? await matchLibrary(span.query, { exclude: usedLib }) : null;
+    if (lib) {
+      usedLib.add(lib.id);
+      const len = lib.kind === 'video' && lib.duration ? Math.min(span.end - span.start, lib.duration) : span.end - span.start;
+      items.push({
+        id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        startSec: span.start, endSec: span.start + len, fileId: lib.fileId,
+        label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind, transition: 'fade',
+      });
+      continue;
+    }
+    // No stock key: free photos (no key needed) for this moment.
+    const photo = async () => {
+      const { searchImages, downloadImage } = await import('./imageSearch');
+      const found = await searchImages(span.query, signal).catch(() => []);
+      for (const cand of found.slice(0, 4)) {
+        try { return { file: await downloadImage(cand), title: cand.title }; } catch { /* try the next */ }
+      }
+      return null;
+    };
+    if (!hasStock) {
+      const pic = await photo();
+      if (!pic) { missed.push(span.query); continue; }
+      const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
+      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition: 'fade' });
+      continue;
+    }
     let r = await fetchBrollClip(span.query, vertical ? 'portrait' : 'landscape', span.end - span.start, keys, exclude, signal);
     // Two-word queries are sometimes too specific — retry with the first word.
     if (!r && span.query.includes(' ')) {
       r = await fetchBrollClip(span.query.split(' ')[0], vertical ? 'portrait' : 'landscape', span.end - span.start, keys, exclude, signal);
     }
-    if (!r) { missed.push(span.query); continue; }
+    if (!r) {
+      const pic = await photo();
+      if (!pic) { missed.push(span.query); continue; }
+      const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
+      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition: 'fade' });
+      continue;
+    }
     const fileId = await saveBrollFile(project.project_id, clip.clip_id, r.file);
     items.push({
       id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,

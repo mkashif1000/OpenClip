@@ -18,15 +18,18 @@
  * (edge drag).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Playhead } from '@/lib/playhead';
 import { Plus, Trash2, Music as MusicIcon, Image as ImageIcon, Type, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 import type { ClipData, ClipBroll } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
 import { cn } from '@/lib/cn';
+import { MAX_BROLL_TRACKS, nearestGap, rowBounds } from '@/lib/brollTimeline';
 
 interface Props {
   clip: ClipData;
-  playheadSec: number;                                 // absolute source seconds
+  /** Live playhead (absolute source seconds). Only the needle follows it, so playback never re-renders the tracks. */
+  playhead: Playhead;
   cutRanges?: Array<{ start: number; end: number }>;
   selectedBrollId: string | null;
   onSelectBroll: (id: string | null) => void;
@@ -58,8 +61,8 @@ type DragKind =
 const MIN_BROLL_LEN = 0.5;
 const MIN_CLIP_LEN = 1.0;
 
-export function ClipTimeline({
-  clip, playheadSec, cutRanges, selectedBrollId, onSelectBroll,
+export const ClipTimeline = memo(function ClipTimeline({
+  clip, playhead, cutRanges, selectedBrollId, onSelectBroll,
   onSeek, onTrim, onBrollChange, onBrollAdd, videoDurationSec,
   musicLabel, logoLabel, titleLabel, transcriptWords,
 }: Props) {
@@ -262,6 +265,10 @@ export function ClipTimeline({
   // events → the erratic edge behavior). The opposite trim edge / b-roll clamps
   // use the COMMITTED clip bounds, which are stable across a single drag.
   const brollsRef = useRef(brolls); brollsRef.current = brolls;
+  // Rows in use, plus one empty row to drag into (up to MAX_BROLL_TRACKS).
+  const laneCount = Math.min(MAX_BROLL_TRACKS, Math.max(1, Math.max(-1, ...brolls.map((b) => b.track ?? 0)) + 2));
+  const laneCountRef = useRef(laneCount); laneCountRef.current = laneCount;
+  const lanesRef = useRef<HTMLDivElement>(null);
   const committedRef = useRef({ s: clip.start_time, e: clip.end_time });
   committedRef.current = { s: clip.start_time, e: clip.end_time };
   const videoDurRef = useRef(videoDurationSec); videoDurRef.current = videoDurationSec;
@@ -312,18 +319,31 @@ export function ClipTimeline({
       const b = list.find((x) => x.id === drag.id);
       if (!b) return;
       const len = b.endSec - b.startSec;
+      // Rows: a piece never overlaps another in its own row. Moving can drop
+      // it into another row (pointer height) and past other pieces there.
+      let track = b.track ?? 0;
       let nextStart = b.startSec;
       let nextEnd = b.endSec;
       if (drag.type === 'broll-move') {
-        nextStart = Math.max(cm.s, Math.min(cm.e - len, tNow - drag.grabOffset));
+        const lanes = lanesRef.current;
+        const n = laneCountRef.current;
+        if (lanes && n > 1) {
+          const r = lanes.getBoundingClientRect();
+          const idx = Math.max(0, Math.min(n - 1, Math.floor(((e.clientY - r.top) / Math.max(1, r.height)) * n)));
+          track = n - 1 - idx;
+        }
+        const want = tNow - drag.grabOffset;
+        let at = nearestGap(list, b.id, track, want, len, cm.s, cm.e);
+        if (at == null) { track = b.track ?? 0; at = nearestGap(list, b.id, track, want, len, cm.s, cm.e) ?? b.startSec; }
+        nextStart = at;
         nextEnd = nextStart + len;
-      } else if (drag.type === 'broll-resize-l') {
-        nextStart = Math.max(cm.s, Math.min(b.endSec - MIN_BROLL_LEN, tNow));
-      } else if (drag.type === 'broll-resize-r') {
-        nextEnd = Math.max(b.startSec + MIN_BROLL_LEN, Math.min(cm.e, tNow));
+      } else {
+        const [lo, hi] = rowBounds(list, b, cm.s, cm.e);
+        if (drag.type === 'broll-resize-l') nextStart = Math.max(lo, Math.min(b.endSec - MIN_BROLL_LEN, tNow));
+        else nextEnd = Math.max(b.startSec + MIN_BROLL_LEN, Math.min(hi, tNow));
       }
       cbRef.current.onBrollChange(
-        list.map((x) => (x.id === b.id ? { ...x, startSec: nextStart, endSec: nextEnd } : x)),
+        list.map((x) => (x.id === b.id ? { ...x, startSec: nextStart, endSec: nextEnd, track } : x)),
       );
     };
     const onUp = () => {
@@ -354,19 +374,34 @@ export function ClipTimeline({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag]);
 
-  const playheadPct = secToPct(playheadSec);
-  const playheadInRail = playheadPct >= -0.5 && playheadPct <= 100.5;
-
-  // Auto-follow: while playing (or seeking) with the playhead outside the
-  // zoomed view, pan the window so the playhead re-enters at 25% from the
-  // edge — like every desktop editor. Never fights an active drag.
+  // The needle and the time readout are moved directly (no React render):
+  // during playback this runs ~12 times a second, and re-rendering every
+  // track each time is what made the editor stutter on slow laptops.
+  const needleRef = useRef<HTMLDivElement>(null);
+  const readoutRef = useRef<HTMLSpanElement>(null);
+  const dragRef = useRef(drag);
+  dragRef.current = drag;
   useEffect(() => {
-    if (drag) return;
-    const pct = ((playheadSec - railStart) / railSpan) * 100;
-    if (pct > 100.5) setFocalSec(clampCenter(playheadSec + railSpan * 0.25, railSpan));
-    else if (pct < -0.5) setFocalSec(clampCenter(playheadSec - railSpan * 0.25, railSpan));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playheadSec]);
+    const paint = () => {
+      const t = playhead.get();
+      const pct = ((t - railStartRef.current) / railSpanRef.current) * 100;
+      const el = needleRef.current;
+      if (el) {
+        el.style.display = pct >= -0.5 && pct <= 100.5 ? '' : 'none';
+        el.style.left = `${Math.max(0, Math.min(100, pct))}%`;
+      }
+      if (readoutRef.current) readoutRef.current.textContent = `▶ ${t.toFixed(2)}s`;
+      // Auto-follow: when the playhead leaves the zoomed view, pan so it
+      // re-enters at 25% from the edge, like every desktop editor.
+      if (!dragRef.current) {
+        const span = railSpanRef.current;
+        if (pct > 100.5) setFocalSec(clampCenterRef.current(t + span * 0.25, span));
+        else if (pct < -0.5) setFocalSec(clampCenterRef.current(t - span * 0.25, span));
+      }
+    };
+    paint();
+    return playhead.subscribe(paint);
+  }, [playhead, railStart, railSpan]);
 
   // Click on rail to seek (when not dragging).
   const onSourceClick = (e: React.MouseEvent) => {
@@ -466,9 +501,12 @@ export function ClipTimeline({
           })}
         </div>
 
-        {/* ─── B-roll lane ─────────────────────────────────────────── */}
-        <div className="relative h-9 mb-1.5 rounded-lg bg-white/4 border border-white/8 overflow-hidden">
-          {brolls.map((b) => {
+        {/* ─── B-roll rows (top row shows on top) ───────────────────── */}
+        <div ref={lanesRef} className="mb-1.5 space-y-1">
+          {Array.from({ length: laneCount }, (_, i) => laneCount - 1 - i).map((track) => (
+        <div key={track} className="relative h-9 rounded-lg bg-white/4 border border-white/8 overflow-hidden">
+          {laneCount > 1 && <span className="pointer-events-none absolute left-1 top-0.5 z-0 font-mono text-[9px] text-text-dim/70">{track + 1}</span>}
+          {brolls.filter((b) => (b.track ?? 0) === track).map((b) => {
             const rawLeft = secToPct(b.startSec);
             const rawRight = secToPct(b.endSec);
             const c = clampRange(rawLeft, rawRight);
@@ -518,6 +556,11 @@ export function ClipTimeline({
               No B-roll yet · tap "+ B-roll"
             </div>
           )}
+          {!!brolls.length && !brolls.some((b) => (b.track ?? 0) === track) && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] text-text-dim">Drag a piece here to stack it on top</div>
+          )}
+        </div>
+          ))}
         </div>
 
         {/* ─── Read-only display lanes (Title / Music / Logo) ─────── */}
@@ -568,7 +611,7 @@ export function ClipTimeline({
           {stripClamped && (
             <div
               className={cn(
-                'absolute top-0 bottom-0 bg-white/12 border-y-2 border-white/40 cursor-text overflow-hidden',
+                'absolute top-0 bottom-0 z-10 bg-white/12 border-y-2 border-white/40 cursor-pointer overflow-hidden',
                 !startHandleOff && 'border-l-2 rounded-l-md',
                 !endHandleOff && 'border-r-2 rounded-r-md',
               )}
@@ -584,15 +627,16 @@ export function ClipTimeline({
             </div>
           )}
 
-          {/* Cut overlays (user-disabled words) — rail coordinates, clamped */}
-          {(cutRanges ?? []).map((r, i) => {
-            const c = clampRange(secToPct(r.start), secToPct(r.end));
-            if (!c) return null;
+          {/* Cut overlays (user-disabled words) — clamped inside the active clip strip so cursor never flips to grab */}
+          {stripClamped && (cutRanges ?? []).map((r, i) => {
+            const left = Math.max(stripClamped.left, secToPct(r.start));
+            const right = Math.min(stripClamped.left + stripClamped.width, secToPct(r.end));
+            if (right - left <= 0) return null;
             return (
               <div
                 key={i}
-                className="absolute top-0 bottom-0 bg-error/25 border-l border-r border-error/40 pointer-events-none"
-                style={{ left: `${c.left}%`, width: `${c.width}%` }}
+                className="absolute top-0 bottom-0 z-[15] bg-error/25 border-l border-r border-error/40 pointer-events-none cursor-pointer"
+                style={{ left: `${left}%`, width: `${right - left}%` }}
               />
             );
           })}
@@ -638,10 +682,11 @@ export function ClipTimeline({
         </div>
 
         {/* ─── Playhead (draggable for scrubbing) ─────────────────── */}
-        {playheadInRail && (
+        {(
           <div
+            ref={needleRef}
             className="absolute top-0 bottom-0 w-px bg-white pointer-events-none z-30"
-            style={{ left: `${Math.max(0, Math.min(100, playheadPct))}%`, boxShadow: '0 0 10px rgba(255,255,255,0.55)' }}
+            style={{ boxShadow: '0 0 10px rgba(255,255,255,0.55)' }}
           >
             <div
               onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); setDrag({ type: 'scrub' }); }}
@@ -655,7 +700,7 @@ export function ClipTimeline({
       {/* Footer: clip times + zoom readout + interaction hints */}
       <div className="flex items-center justify-between mt-2 text-xs text-text-dim font-mono">
         <span>{clipStart.toFixed(2)}s – {clipEnd.toFixed(2)}s</span>
-        <span className="text-text-muted">▶ {playheadSec.toFixed(2)}s</span>
+        <span ref={readoutRef} className="text-text-muted" />
         <span className="hidden sm:inline font-sans text-xs text-text-dim">
           scroll = zoom · shift+scroll / drag background = pan
         </span>
@@ -663,7 +708,7 @@ export function ClipTimeline({
       </div>
     </div>
   );
-}
+});
 
 /** Compact display lane — a single chip spanning the clip range. */
 function DisplayLane({

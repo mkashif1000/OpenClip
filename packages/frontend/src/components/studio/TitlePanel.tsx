@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Bold, Italic, Trash2 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
-import { TITLE_LOOKS, SAVED_TITLE_KEY, readTitleLooks, type TitleLook } from '@/data/titleLooks';
+import { TITLE_LOOKS, TITLE_CATEGORIES, SAVED_TITLE_KEY, readTitleLooks, type TitleLook, type TitleCategory } from '@/data/titleLooks';
 import { NumberControl, FontControl, Toggle } from '@/components/styles/EditorControls';
 import { TitleSwatch } from '@/components/styles/TitleSwatch';
 import { autoTitleColors } from '@/lib/titleColors';
@@ -14,8 +14,12 @@ import type { StudioHistory } from './useStudioHistory';
 export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
   const t = useStyleStore((s) => s.styles.title);
   const setTitleStyle = useStyleStore((s) => s.setTitleStyle);
+  const exp = useStyleStore((s) => s.styles.export);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
+  const postCard = (exp.frame === 'post-light' || exp.frame === 'post-dark') && clip?.edits?.layout === 'boxed';
   const updateClipEdits = useClipStore((s) => s.updateClipEdits);
   const [saved, setSaved] = useState(readTitleLooks);
+  const [cat, setCat] = useState<TitleCategory | 'All'>('All');
   const set = (patch: Partial<TitleStyle>, key = Object.keys(patch).join()) => { history.record(`title:${key}`); setTitleStyle(patch); };
   const choose = (look: TitleLook) => {
     history.record(`title-look:${look.id}`);
@@ -50,8 +54,52 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
     void updateClipEdits(clip.clip_id, { titleColors: next });
   };
 
+  const overlays = clip?.edits?.textOverlays ?? [];
+  const removeOverlay = (id: string) => {
+    if (!clip) return;
+    history.record(`overlay-remove:${id}`);
+    const next = overlays.filter((o) => o.id !== id);
+    void updateClipEdits(clip.clip_id, { textOverlays: next.length ? next : undefined });
+  };
+  const overlayList = overlays.length > 0 && clip && (
+    <div className="mb-4 space-y-2 rounded-lg bg-white/[0.04] p-3">
+      <p className="text-xs text-text-muted">Other text on this clip (not the title)</p>
+      {overlays.map((o) => (
+        <div key={o.id} className="flex items-center gap-2 text-xs">
+          <span className="min-w-0 flex-1 truncate text-text" title={o.text}>{o.id === 'hook' ? 'Text hook: ' : ''}“{o.text}”</span>
+          <span className="shrink-0 tabular-nums text-text-dim">{Math.max(0, o.start - clip.start_time).toFixed(1)}–{Math.max(0, o.end - clip.start_time).toFixed(1)} s</span>
+          <button type="button" onClick={() => removeOverlay(o.id)} className="shrink-0 rounded-md px-2 py-1 text-text-muted ring-1 ring-white/10 hover:text-error">Remove</button>
+        </div>
+      ))}
+      <p className="text-xs text-text-dim">Add or change these in Edit → Title → Text on screen.</p>
+    </div>
+  );
+
   return (
     <div className="space-y-1">
+      {overlayList}
+      {postCard ? (
+        <div className="space-y-3">
+          <p className="rounded-lg bg-white/[0.04] p-3 text-xs leading-5 text-text-muted">This clip is a social post: its title is the post text, shown on the card above the video.</p>
+          {clip && (
+            <div className="space-y-1.5">
+              <label htmlFor="post-text" className="text-xs text-text-muted">Post text for this clip</label>
+              <textarea id="post-text" value={text} rows={3} onChange={(e) => setText(e.target.value)}
+                className="w-full resize-y rounded-lg bg-black/25 px-3 py-2 text-sm text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs text-text-muted">Name
+              <input value={exp.frame_name ?? ''} onChange={(e) => { history.record('post-name'); setExportSettings({ frame_name: e.target.value }); }}
+                className="mt-1 w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" /></label>
+            <label className="text-xs text-text-muted">Handle
+              <input value={exp.frame_handle ?? ''} onChange={(e) => { history.record('post-handle'); setExportSettings({ frame_handle: e.target.value.replace(/^@/, '') }); }}
+                className="mt-1 w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" /></label>
+          </div>
+          <Toggle label="Verified badge" checked={!!exp.frame_verified} onChange={(v) => { history.record('post-verified'); setExportSettings({ frame_verified: v }); }} />
+          <p className="text-xs text-text-dim">The avatar is your logo from the Brand tab. Switch the card between light and dark in Layout.</p>
+        </div>
+      ) : <>
       <Toggle label="Show a title" checked={t.enabled !== false} onChange={(v) => set({ enabled: v })} />
       {t.enabled !== false && <>
         {clip && (
@@ -74,8 +122,16 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             <p className="text-xs text-text-muted">Styles</p>
             <button type="button" onClick={saveCurrent} className="text-xs text-text-muted underline-offset-2 hover:text-text hover:underline">Save current</button>
           </div>
+          <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Title style categories">
+            {(['All', ...TITLE_CATEGORIES, ...(saved.length ? ['Saved' as const] : [])] as const).map((c) => (
+              <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
+                className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium', cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>
+                {c === 'Saved' ? 'Yours' : c}
+              </button>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
-            {[...TITLE_LOOKS, ...saved].map((l) => (
+            {[...TITLE_LOOKS, ...saved].filter((l) => cat === 'All' || l.category === cat).map((l) => (
               <div key={l.id} className="group relative min-w-0">
                 <button type="button" onClick={() => choose(l)} aria-label={`Use title style ${l.name}`}
                   className="block w-full overflow-hidden rounded-xl text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
@@ -89,6 +145,14 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="space-y-1.5 pt-4">
+          <Segmented label="On screen" size="sm"
+            value={!t.show_seconds ? '0' : [3, 5, 8].includes(t.show_seconds) ? String(t.show_seconds) : 'custom'}
+            onChange={(v) => set({ show_seconds: v === 'custom' ? (t.show_seconds && ![3, 5, 8].includes(t.show_seconds) ? t.show_seconds : 12) : Number(v) || undefined })}
+            options={[{ value: '0', label: 'Whole clip' }, { value: '3', label: '3 s' }, { value: '5', label: '5 s' }, { value: '8', label: '8 s' }, { value: 'custom', label: 'Custom' }]} />
+          {t.show_seconds ? <NumberControl label="Seconds on screen" value={t.show_seconds} min={0.5} max={600} step={0.5} onChange={(v) => set({ show_seconds: v })} unit="s" /> : null}
         </div>
 
         <div className="pt-4">
@@ -114,7 +178,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             <NumberControl label="Outline thickness" value={t.outline_width ?? 0} min={0} max={16} step={0.5} unit="px" onChange={(v) => set({ outline_width: v })} />
           </Section>
           <Section title="Position">
-            <NumberControl label="From the top" value={t.position_y ?? 8} min={0} max={90} unit="%" onChange={(v) => set({ position_y: v })} />
+            <NumberControl label="From the top" value={t.position_y ?? 20} min={0} max={90} unit="%" onChange={(v) => set({ position_y: v })} />
             <NumberControl label="Width" value={t.max_width ?? 86} min={30} max={100} unit="%" onChange={(v) => set({ max_width: v })} />
             <Segmented label="Align" value={t.text_align ?? 'center'} onChange={(v) => set({ text_align: v })} size="sm"
               options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]} />
@@ -134,6 +198,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             <NumberControl label="Line spacing" value={t.line_height ?? 1.25} min={0.8} max={2} step={0.05} unit="×" onChange={(v) => set({ line_height: v })} />
           </Section>
         </div>
+      </>}
       </>}
     </div>
   );

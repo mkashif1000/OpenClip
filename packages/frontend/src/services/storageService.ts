@@ -10,7 +10,7 @@
 
 import type { Project } from '@/types';
 
-export type StorageKind = 'video' | 'transcript' | 'broll' | 'export' | 'voice' | 'music' | 'logo' | 'font' | 'other';
+export type StorageKind = 'video' | 'transcript' | 'broll' | 'export' | 'voice' | 'music' | 'logo' | 'font' | 'library' | 'other';
 
 export const KIND_LABEL: Record<StorageKind, string> = {
   video: 'Source videos',
@@ -21,6 +21,7 @@ export const KIND_LABEL: Record<StorageKind, string> = {
   music: 'Music',
   logo: 'Logos',
   font: 'Your fonts',
+  library: 'B-roll library',
   other: 'Other files',
 };
 
@@ -44,6 +45,7 @@ export interface StorageReport {
 }
 
 function kindOf(id: string): StorageKind {
+  if (id.startsWith('lib_') || id === 'broll_library_index.json') return 'library';
   const k = id.split('_')[1] ?? '';
   if (k === 'video') return 'video';
   if (k === 'srt' || k === 'words' || k === 'json') return 'transcript';

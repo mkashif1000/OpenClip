@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>OpenClip helper</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #16181d; color: #eceef2; margin: 0; padding: 24px; min-width: 320px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  p { color: #a3a8b3; margin: 0 0 14px; }
+  button { font: 600 14px system-ui; background: #ffd43b; color: #16181d; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; }
+  .ok { color: #4ade80; font-weight: 600; }
+  .bad { color: #ffd43b; font-weight: 600; }
+</style>
+<h1>OpenClip helper</h1>
+<p>Shows Google Images inside OpenClip's B-roll picker and fetches free photos the browser would otherwise block. It only works inside OpenClip tabs.</p>
+<p id="status">Checking…</p>
+<button id="grant" hidden>Allow OpenClip helper</button>
+<p id="after" hidden>Done. Reload your OpenClip tab and open a B-roll picture picker.</p>
+<script src="welcome.js"></script>

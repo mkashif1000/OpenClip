@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { Select } from '@/components/ui/Select';
 import { Languages, Loader2 } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
 import { useStyleStore } from '@/stores/styleStore';
@@ -80,16 +81,9 @@ export function TranslatePanel({ disabled }: { disabled?: boolean }) {
           <label htmlFor="caption-language" className="text-sm font-medium leading-tight text-text">Caption language</label>
           <p className="mt-1 text-[13px] leading-snug text-text-dim">Translated on this computer with a small free model.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <select
-              id="caption-language"
-              value={language}
-              disabled={disabled}
-              onChange={(e) => setExportSettings({ caption_language: e.target.value })}
-              className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text focus:border-accent focus:outline-none disabled:opacity-50"
-            >
-              <option value="original">Original</option>
-              {doneList.map((code) => <option key={code} value={code}>{languageName(code)}</option>)}
-            </select>
+            <Select id="caption-language" ariaLabel="Caption language" className="min-w-0 flex-1" value={language} disabled={disabled}
+              onChange={(v) => setExportSettings({ caption_language: v })}
+              options={[{ value: 'original', label: 'Original' }, ...doneList.map((code) => ({ value: code, label: languageName(code) }))]} />
             <button
               type="button"
               onClick={openPanel}
@@ -114,20 +108,13 @@ export function TranslatePanel({ disabled }: { disabled?: boolean }) {
           <div className="grid grid-cols-2 gap-2">
             <label className="text-xs text-text-muted">
               Spoken language
-              <select value={from} onChange={(e) => setFrom(e.target.value)} disabled={!!busy}
-                className="mt-1 w-full rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text">
-                <option value={SPOKEN_EN}>English</option>
-                {TRANSLATE_SOURCES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-              </select>
+              <Select ariaLabel="Spoken language" className="mt-1 w-full" value={from} onChange={setFrom} disabled={!!busy}
+                options={[{ value: SPOKEN_EN, label: 'English' }, ...TRANSLATE_SOURCES.map((l) => ({ value: l.code, label: l.name }))]} />
             </label>
             <label className="text-xs text-text-muted">
               Translate to
-              <select value={target} onChange={(e) => setTo(e.target.value)} disabled={!!busy || from !== SPOKEN_EN}
-                className="mt-1 w-full rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text disabled:opacity-60">
-                {from === SPOKEN_EN
-                  ? TRANSLATE_TARGETS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)
-                  : <option value="en">English</option>}
-              </select>
+              <Select ariaLabel="Translate to" className="mt-1 w-full" value={target} onChange={setTo} disabled={!!busy || from !== SPOKEN_EN}
+                options={from === SPOKEN_EN ? TRANSLATE_TARGETS.map((l) => ({ value: l.code, label: l.name })) : [{ value: 'en', label: 'English' }]} />
             </label>
           </div>
           {pairReady === false && <ModelPrompt model={pairModel} compact />}
