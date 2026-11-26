@@ -79,6 +79,5 @@ start-openclip.bat
 # Built-in sound effects (SFX Kit by Wyzowl, CC0) ship with the app
 !packages/frontend/public/sfx/**/*.mp3
 
-# Demo media cut from third-party footage: keep local only
-packages/frontend/public/samples/demos/
-packages/frontend/public/samples/twoshot.jpg
+# Landing page demo media ships with the site
+!packages/frontend/public/samples/**/*.mp4
