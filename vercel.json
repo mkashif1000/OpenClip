@@ -1,4 +1,5 @@
 {
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL=skip ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install",
   "buildCommand": "npm run build --workspace=@viral-clipper/frontend",
   "outputDirectory": "packages/frontend/dist",
   "framework": null,

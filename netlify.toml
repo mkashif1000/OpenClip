@@ -2,6 +2,12 @@
   command = "npm run build --workspace=@viral-clipper/frontend"
   publish = "packages/frontend/dist"
 
+# The app runs in the browser; skip onnxruntime-node's optional GPU (CUDA)
+# download for Linux servers, which 404s and fails the install.
+[build.environment]
+  ONNXRUNTIME_NODE_INSTALL = "skip"
+  ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
+
 [[headers]]
   for = "/*"
   [headers.values]
