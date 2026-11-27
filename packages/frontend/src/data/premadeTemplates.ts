@@ -105,6 +105,23 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
       video_filter: 'punchy', video_filter_strength: 60,
     },
   }),
+  template({
+    id: 'pod_split_broll', name: 'Split B-roll', category: 'podcast', layout: 'standard',
+    blurb: 'Speaker full screen with bold condensed captions in the middle. B-roll either splits the screen (speaker on top, face in view, red seam) or takes the whole frame, cut fast.',
+    subtitle: {
+      ...DEFAULT_SUBTITLE_STYLE, preset: 'look', font_name: 'Oswald', font_size: 40, bold: true,
+      primary_color: '#FFFFFF', highlight_color: '#FFD400', outline_color: '#000000', outline_width: 0,
+      shadow_color: '#000000', shadow_blur: 8, shadow_x: 0, shadow_y: 2,
+      text_case: 'upper', words_per_page: 3, reveal: 'page', entrance: 'none', active_style: 'color',
+      margin_v: 560, max_width: 80, position_x: 50, letter_spacing: 0, line_height: 1.05,
+    },
+    title: null,
+    exportPatch: {
+      broll_layout: 'mix', split_line_color: '#E0201B',
+      broll_transition: 'cut', broll_transition_out: 'cut', broll_density: 'dense',
+      loudness: 'shorts',
+    },
+  }),
   // ── Creators and talking heads ──
   template({
     id: 'creator_talking_head', name: 'Talking Head', category: 'creator', layout: 'standard',

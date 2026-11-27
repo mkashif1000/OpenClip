@@ -163,6 +163,9 @@ export function RemotionPreview({
 
   const baseProps: Record<string, any> = {
     ...(videoOffsetSec ? { videoOffsetSec } : {}),
+    // Split-screen B-roll re-frames the speaker on the face; the seam line comes from the template.
+    ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { faceFocus: frameFocus, sourceAspect } : {}),
+    ...(exp.split_line_color ? { splitLineColor: exp.split_line_color } : {}),
     ...(hasVideoGrade(exp) ? { videoGrade: { filter: videoGradeFilter(exp), vignette: videoVignette(exp) } } : {}),
     videoSrc: videoSegmentUrl,
     title: (exp.censor_captions ? censorText : (t: string) => t)(clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines'),

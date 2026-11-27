@@ -47,6 +47,10 @@ function sourceSize(src: VideoSourceLike): { w: number; h: number } {
 }
 
 export interface FrameRenderJob {
+  /** Split screen: the band (fractions of the frame) the speaker is re-framed into, face in view. */
+  videoBand?: { y: number; h: number } | null;
+  /** Colour of the line at the split's seam. */
+  splitLineColor?: string;
   video: VideoSourceLike;
   canvas: OffscreenCanvas | HTMLCanvasElement;
   currentTimeSec: number;    // absolute time in source video
@@ -186,11 +190,23 @@ export function renderFrame(job: FrameRenderJob): void {
     // their own bgZoom (Ken Burns) and are left alone.
     const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
       ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
-    drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom, punch, job.videoLook);
+    if (job.videoBand) {
+      // Split screen: the speaker fills its band, cropped around the face (no punch-in).
+      const by = Math.round(job.videoBand.y * height), bh = Math.round(job.videoBand.h * height);
+      ctx.beginPath(); ctx.rect(0, by, width, bh); ctx.clip();
+      ctx.translate(0, by);
+      drawVideoFrame(ctx, video, width, bh, faceCenter, bgZoom, 1, job.videoLook);
+    } else drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom, punch, job.videoLook);
     ctx.restore();
   }
 
   job.afterVideo?.(ctx);
+  if (job.videoBand && job.splitLineColor) {
+    const seam = (job.videoBand.y > 0.01 ? job.videoBand.y : job.videoBand.y + job.videoBand.h) * height;
+    const lw = Math.max(2, Math.round(height * 0.004));
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, seam - lw / 2 - 1, width, lw + 2);
+    ctx.fillStyle = job.splitLineColor; ctx.fillRect(0, seam - lw / 2, width, lw);
+  }
 
   // ─── Colour: the template's filter and your adjustments ─────────────────
   // Only over the video (and B-roll) area, like the preview: the opening

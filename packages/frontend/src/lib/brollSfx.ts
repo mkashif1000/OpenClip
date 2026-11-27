@@ -1,8 +1,8 @@
 import type { ClipEdits } from '@/types';
-import type { BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
+import { SPLIT_BOTTOM, type BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
 
 type Sfx = NonNullable<ClipEdits['sfx']>[number];
-type Look = { sfx_broll?: string; broll_transition_out?: BrollTransition };
+type Look = { sfx_broll?: string; broll_transition_out?: BrollTransition; broll_layout?: 'full' | 'split' | 'mix' };
 
 /**
  * Keeps B-roll and its template sounds together:
@@ -14,7 +14,17 @@ type Look = { sfx_broll?: string; broll_transition_out?: BrollTransition };
  */
 export function withLinkedSfx(before: ClipEdits | undefined, after: ClipEdits, look: Look): ClipEdits {
   const old = new Set((before?.brolls ?? []).map((b) => b.id));
-  const brolls = (after.brolls ?? []).map((b) => (!old.has(b.id) && !b.transitionOut && look.broll_transition_out ? { ...b, transitionOut: look.broll_transition_out } : b));
+  // New pieces also follow the template's layout: split screen (B-roll in the bottom half,
+  // the speaker re-framed on top) or, for "mix", every other piece split.
+  let k = 0;
+  const brolls = (after.brolls ?? []).map((b) => {
+    if (old.has(b.id)) return b;
+    let n = b;
+    if (!n.transitionOut && look.broll_transition_out) n = { ...n, transitionOut: look.broll_transition_out };
+    const splitIt = look.broll_layout === 'split' || (look.broll_layout === 'mix' && k++ % 2 === 1);
+    if (splitIt && !n.placement && n.kind !== 'scene') n = { ...n, placement: { ...SPLIT_BOTTOM } };
+    return n;
+  });
   const byId = new Map(brolls.map((b) => [b.id, b]));
   let sfx: Sfx[] = (after.sfx ?? []).filter((s) => !s.brollId || byId.has(s.brollId)).map((s) => {
     if (!s.brollId) return s;

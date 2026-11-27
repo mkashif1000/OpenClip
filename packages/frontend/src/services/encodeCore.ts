@@ -400,6 +400,11 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   const all = brolls.map(clampSeg).filter((s) => s.endFrame > s.startFrame).sort((x, y) => x.startFrame - y.startFrame);
   const fullItems = all.filter((s) => !s.placement);
   const boxItems = all.filter((s) => !!s.placement);
+  /** Split screen at output frame gi: the band left for the speaker, when a full-width piece covers half the frame. */
+  const bandAt = (gi: number) => {
+    for (const s of boxItems) if (gi >= s.startFrame && gi < s.endFrame) { const b = fxLib.speakerBand(s.placement); if (b) return b; }
+    return null;
+  };
 
   // A held split tail must never leak into an unverified or B-roll frame.
   const splitOn = opts.styleConfig.export?.auto_split_faces === true || opts.styleConfig.export?.auto_split_screen_share === true;
@@ -581,6 +586,8 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
           autoSplitFrame: opts.autoSplitFrames?.[gi] ?? null,
           regionCrops: opts.regionCrops ?? undefined,
           layoutRange: opts.layoutRange ?? undefined,
+          videoBand: bandAt(gi),
+          splitLineColor: opts.styleConfig.export?.split_line_color,
           afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
         });
         encodeCanvas(gi);

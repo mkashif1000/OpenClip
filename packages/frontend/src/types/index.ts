@@ -379,6 +379,10 @@ export interface ExportSettings {
   /** Template defaults for new B-roll pieces: transition, colour, and how much AI B-roll to add. */
   broll_transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   broll_transition_out?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  /** Where new B-roll goes: full screen, split screen (bottom half, speaker on top), or a mix of both. */
+  broll_layout?: 'full' | 'split' | 'mix';
+  /** A line at the seam of a split screen (colour), e.g. '#E0201B'. */
+  split_line_color?: string;
   broll_grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
   broll_density?: 'light' | 'normal' | 'dense';
   /** Colour of the whole video: a premade filter (shared/rendering/videoGrade), its strength 0..100, and your own adjustments. */
@@ -631,7 +635,7 @@ export const DEFAULT_EXPORT: ExportSettings = {
  *  opposed to the user's encode/quality choices. Templates carry only these. */
 export const LOOK_EXPORT_KEYS = [
   'box_width', 'box_height', 'box_y', 'box_radius',
-  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
+  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
   'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg',
   'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
 ] as const;

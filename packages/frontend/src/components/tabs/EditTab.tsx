@@ -612,11 +612,15 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   onPlayer={setPlayer}
                   wordTimes={previewWordTimes}
                 />
-                {tool === 'broll' && selectedBroll?.placement && (
-                  <BrollBoxHandle
-                    place={selectedBroll.placement}
-                    onChange={(p) => void updateEdits({ brolls: (clip.edits?.brolls ?? []).map((b) => (b.id === selectedBroll.id ? { ...b, placement: p } : b)) })}
-                  />
+                {tool === 'broll' && selectedBroll?.placement && !isPlaying && (
+                  <LivePlayhead playhead={playhead}>
+                    {(sec) => sec >= selectedBroll.startSec - 0.02 && sec < selectedBroll.endSec + 0.02 ? (
+                      <BrollBoxHandle
+                        place={selectedBroll.placement!}
+                        onChange={(p) => void updateEdits({ brolls: (clip.edits?.brolls ?? []).map((b) => (b.id === selectedBroll.id ? { ...b, placement: p } : b)) })}
+                      />
+                    ) : null}
+                  </LivePlayhead>
                 )}
                 {formatAspect(exportStyles.format) < 0.7 && <PlatformOverlay platform={safePlatformOf(exportStyles)} />}
                 {!isPlaying && <TextHandles context="edit" hasTitle={!!(clip.edits?.customTitle ?? clip.title)} aspect={formatAspect(exportStyles.format)} clip={clip} relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS} />}

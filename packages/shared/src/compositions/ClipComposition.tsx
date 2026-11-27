@@ -1,6 +1,7 @@
 import type React from 'react';
 import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleStyle } from '../rendering/overlays';
 import { VideoGradeContext, VignetteOverlay } from './gradeContext';
+import { coverFocusPosition, speakerBand } from '../rendering/brollFx';
 import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
@@ -104,6 +105,11 @@ export interface ClipCompositionProps {
   keeps?: Array<{ start: number; end: number }> | null;
   /** Point the zoom scales about (fractions of the frame): the framed face. */
   zoomOrigin?: { x: number; y: number };
+  /** The speaker's face (source fractions) and the source shape: a split screen re-frames on the face. */
+  faceFocus?: { x: number; y: number } | null;
+  sourceAspect?: number;
+  /** Colour of the line at a split screen's seam. */
+  splitLineColor?: string;
   /** Hook card: open in a card under the title, then grow to full frame. */
   hook?: HookOptions | null;
   /** When the card starts growing (seconds from clip start). */
@@ -126,6 +132,10 @@ export function ClipComposition(props: ClipCompositionProps) {
   // Zoom about the framed subject (like the export zooms about the face), not the frame centre.
   const zoomOrigin = props.zoomOrigin ? `${props.zoomOrigin.x * 100}% ${props.zoomOrigin.y * 100}%` : 'center';
   const hk = props.hook && !props.boxed ? hookRectAt(frameNo / fps, props.hookEndSec ?? 4, width, height, props.hook) : null;
+  // Split screen: a full-width B-roll piece on one half; the speaker moves into the other half, face in view.
+  const split = !props.boxed && !hk
+    ? (brolls ?? []).map((b) => (frameNo >= b.startFrame && frameNo < b.startFrame + b.durationInFrames ? speakerBand(b.placement) : null)).find(Boolean) ?? null
+    : null;
   // The opening card and the normal layout share ONE tree, so the video
   // element is never re-created when the card grows (that reload froze the preview).
   const r = hk?.rect;
@@ -135,7 +145,12 @@ export function ClipComposition(props: ClipCompositionProps) {
   const hookTitle = hk ? { ...props.titleStyle, offsetY: -p * height * 0.3, alpha: 1 - p } as RenderTitleStyle : props.titleStyle;
   const videoBox: React.CSSProperties = r
     ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden', backgroundColor: '#000' }
+    : split ? { position: 'absolute', left: 0, top: split.y * height, width, height: split.h * height, overflow: 'hidden', backgroundColor: '#000' }
     : { position: 'absolute', left: 0, top: 0, width, height, overflow: 'hidden' };
+  const splitPosition = split && props.faceFocus && props.sourceAspect
+    ? coverFocusPosition(props.faceFocus, props.sourceAspect, width / Math.max(1, split.h * height)) : null;
+  const seamY = split ? (split.y > 0.01 ? split.y : split.y + split.h) * height : 0;
+  const seamW = Math.max(2, Math.round(height * 0.004));
   return <AbsoluteFill style={{ backgroundColor: hk ? props.hook?.bg ?? '#000' : frameBackground(frame) }}>
     {props.boxed && frame?.style === 'blur' && <AbsoluteFill style={{ overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',
@@ -148,8 +163,8 @@ export function ClipComposition(props: ClipCompositionProps) {
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
       <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} />
     </div> : <div style={videoBox}>
-      <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
-        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={props.videoPosition} keeps={props.keeps} />
+      <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 && !split ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
+        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? props.videoPosition} keeps={props.keeps} />
       </div>
     </div>}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
@@ -166,6 +181,7 @@ export function ClipComposition(props: ClipCompositionProps) {
       </div>
       <VignetteOverlay />
     </div>
+    {split && props.splitLineColor && <div style={{ position: 'absolute', left: 0, width, top: seamY - seamW / 2, height: seamW, background: props.splitLineColor, boxShadow: '0 0 0 1px rgba(0,0,0,0.35)' }} />}
     {/* On a post card the title is the post text, so the title overlay stays off. */}
     <CompositionOverlays {...props} subtitleStyle={hookSubtitle} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
       titleShowSeconds={hk ? undefined : props.titleShowSeconds}

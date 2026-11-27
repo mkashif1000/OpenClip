@@ -177,6 +177,13 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
       )}
 
       <Section title="B-roll style" hint="For B-roll you add from now on" closed advanced={!exp.broll_transition && !exp.broll_grade && !exp.broll_density}>
+        <Segmented label="Where new B-roll goes" value={exp.broll_layout ?? 'full'} onChange={(v) => setExp({ broll_layout: v === 'full' ? undefined : v })}
+          options={[{ value: 'full', label: 'Full screen' }, { value: 'split', label: 'Split screen' }, { value: 'mix', label: 'Mix' }]} />
+        {(exp.broll_layout === 'split' || exp.broll_layout === 'mix') && <>
+          <p className="text-[11px] leading-5 text-text-dim">Split screen puts the B-roll in the bottom half and moves the speaker to the top half, framed on their face.</p>
+          <Toggle label="Line between the halves" checked={!!exp.split_line_color} onChange={(v) => setExp({ split_line_color: v ? '#E0201B' : undefined })} />
+          {exp.split_line_color && <ColorField label="Line colour" value={exp.split_line_color} onChange={(v) => setExp({ split_line_color: v })} />}
+        </>}
         <p className="text-xs text-text-muted">In animation</p>
         <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} />
         <p className="pt-1 text-xs text-text-muted">Out animation</p>

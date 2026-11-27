@@ -53,6 +53,29 @@ export function hasOutTail(kind?: BrollTransition, out?: BrollTransition | null)
 }
 export interface BrollPlacement { x: number; y: number; w: number; h: number }
 
+/** B-roll in the bottom half, the speaker in the top half (split screen). */
+export const SPLIT_BOTTOM: BrollPlacement = { x: 0, y: 0.5, w: 1, h: 0.5 };
+
+/**
+ * When a full-width piece covers the top or the bottom of the frame, the band
+ * left for the speaker (fractions of the frame), so the speaker can be
+ * re-framed into it with the face in view. Null for any other placement.
+ */
+export function speakerBand(p?: BrollPlacement | null): { y: number; h: number } | null {
+  if (!p || p.x > 0.02 || p.w < 0.98) return null;
+  if (p.y <= 0.02 && p.h < 0.9) return { y: p.y + p.h, h: 1 - (p.y + p.h) };
+  if (p.y + p.h >= 0.98 && p.y > 0.1) return { y: 0, h: p.y };
+  return null;
+}
+
+/** object-position (0–1) that keeps `focus` (source fractions) centred in a cover-fit box. */
+export function coverFocusPosition(focus: { x: number; y: number }, sourceAspect: number, boxAspect: number): { x: number; y: number } {
+  const c = (v: number) => Math.min(1, Math.max(0, v));
+  if (sourceAspect > boxAspect) { const sw = sourceAspect / boxAspect; return { x: c((0.5 - focus.x * sw) / (1 - sw)), y: 0.5 }; }
+  if (sourceAspect < boxAspect) { const sh = boxAspect / sourceAspect; return { x: 0.5, y: c((0.5 - focus.y * sh) / (1 - sh)) }; }
+  return { x: 0.5, y: 0.5 };
+}
+
 export const BROLL_TRANSITION_SEC = 0.35;
 
 export const BROLL_TRANSITIONS: Array<{ id: BrollTransition; label: string }> = [
