@@ -420,7 +420,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             loudness: styleConfig.export.loudness ?? 'standard',
             // The template's music bed plays when the project has no music of its own.
             musicUrl: !musicOpfsId && clipMusic !== 'none' ? musicBedUrl(styleConfig.export.music_bed) : null,
-            musicDuck: !!styleConfig.export.music_duck,
+            musicDuck: styleConfig.export.music_duck,
             cleanAudio: !!styleConfig.export.clean_audio,
             outputWidth,
             outputHeight,

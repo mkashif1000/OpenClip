@@ -409,7 +409,8 @@ export interface ExportSettings {
   music_bed?: string;
   music_bed_volume?: number;
   /** Lower the music while someone speaks. */
-  music_duck?: boolean;
+  /** Lower the music while someone talks: true = medium. */
+  music_duck?: boolean | 'light' | 'medium' | 'strong';
   /** Template sound effects: the sound on every B-roll cut (SFX library id), and pops/whooshes on emoji and zooms. */
   sfx_broll?: string;
   sfx_auto?: boolean;

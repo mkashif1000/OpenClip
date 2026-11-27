@@ -25,6 +25,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { Select } from '@/components/ui/Select';
 import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
 import { cn } from '@/lib/cn';
+import { templateDuck } from '@/lib/musicPlan';
 
 export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const {
@@ -61,6 +62,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const extrasSummary = listOrNone([exp.intro_card && 'Intro card', exp.outro_card && 'End card', exp.fade_transitions && 'Fades']);
   const audioSummary = listOrNone([
     exp.remove_silences && 'Silence removal', exp.clean_audio && 'Enhanced speech', exp.normalize_audio && 'Even loudness',
+    exp.music_duck && 'Music lowered under speech',
     exp.broll && brollReady && 'B-roll', exp.sound_effects && 'Sound effects',
   ]);
 
@@ -592,6 +594,15 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 disabled={isProcessing}
               />
               <OptionToggle
+                icon={<Music2 className="w-3.5 h-3.5" />}
+                title="Lower the music while someone talks"
+                subtitle="Auto duck: background music drops under speech and comes back in the pauses."
+                checked={!!styles.export.music_duck}
+                onChange={(v) => setExportSettings({ music_duck: v ? 'medium' : undefined })}
+                disabled={isProcessing}
+                extra={<DuckExtra />}
+              />
+              <OptionToggle
                 icon={<Film className="w-3.5 h-3.5" />}
                 title="Add B-roll footage"
                 subtitle={
@@ -855,6 +866,43 @@ function CardCustomizer() {
         {exp.outro_card && <label className="flex items-center gap-1.5">Handle <input type="color" value={exp.card_accent ?? '#FFD43B'} onChange={(e) => set({ card_accent: e.target.value })} aria-label="Handle colour" className="h-6 w-7 bg-transparent" /></label>}
         <label className="flex items-center gap-1.5">Background darkness <input type="range" min={0} max={0.95} step={0.05} value={exp.card_dim ?? 0.64} onChange={(e) => set({ card_dim: Number(e.target.value) })} aria-label="Background darkness" className="w-24 accent-[var(--color-accent)]" /></label>
       </div>
+    </div>
+  );
+}
+
+/** How far the music drops, and clips that set their own level in Edit. */
+function DuckExtra() {
+  const exp = useStyleStore((s) => s.styles.export);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
+  const clips = useClipStore((s) => s.clips);
+  const level = templateDuck(exp);
+  const own = clips.filter((c) => c.edits?.music?.duck);
+  const stop = (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); };
+  const clearOwn = () => {
+    for (const c of own) {
+      const { duck: _d, ...rest } = c.edits!.music!;
+      void useClipStore.getState().updateClipEdits(c.clip_id, { music: Object.keys(rest).length ? rest : undefined });
+    }
+  };
+  return (
+    <div className="space-y-1.5">
+      {level !== 'off' && (
+        <div role="radiogroup" aria-label="How much to lower the music" className="flex gap-1">
+          {(['light', 'medium', 'strong'] as const).map((l) => (
+            <button key={l} type="button" role="radio" aria-checked={level === l}
+              onClick={(e) => { stop(e); setExportSettings({ music_duck: l }); }}
+              className={cn('rounded-full px-2.5 py-1 text-xs font-medium ring-1', level === l ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
+              {l[0].toUpperCase() + l.slice(1)}
+            </button>
+          ))}
+        </div>
+      )}
+      {own.length > 0 && (
+        <p className="text-xs text-text-dim">
+          {own.length === 1 ? '1 clip has its own setting' : `${own.length} clips have their own setting`} from Edit.{' '}
+          <button type="button" onClick={(e) => { stop(e); clearOwn(); }} className="text-text-muted underline underline-offset-2 hover:text-text">Use this for all clips</button>
+        </p>
+      )}
     </div>
   );
 }

@@ -4,7 +4,13 @@ import type { ClipData, ExportSettings } from '@/types';
 
 /** The clip's music duck level: its own setting, else the template's on/off. */
 export function musicDuckOf(clip: ClipData | null | undefined, exp: Partial<ExportSettings> | undefined): MusicDuckLevel {
-  return clip?.edits?.music?.duck ?? (exp?.music_duck ? 'medium' : 'off');
+  return clip?.edits?.music?.duck ?? templateDuck(exp);
+}
+
+/** The template / export setting as a level. */
+export function templateDuck(exp: Partial<ExportSettings> | undefined): MusicDuckLevel {
+  const d = exp?.music_duck;
+  return d === true ? 'medium' : d === 'light' || d === 'medium' || d === 'strong' ? d : 'off';
 }
 
 /** Where the music sits in the clip (absolute source seconds), clamped to the clip. */

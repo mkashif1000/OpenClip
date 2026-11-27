@@ -60,7 +60,7 @@ export interface RenderJob {
   /** A bundled music bed (URL) when there's no project music. */
   musicUrl?: string | null;
   /** Lower the music under speech. */
-  musicDuck?: boolean;
+  musicDuck?: boolean | 'light' | 'medium' | 'strong';
   musicVolume?: number;
   normalizeAudio?: boolean;
   /** 'shorts' = compressed, −14 LUFS. */
@@ -409,7 +409,7 @@ export async function renderClip(
     const m = clip.edits?.music;
     return {
       startSec: toOut(r.start), endSec: toOut(r.end), fadeIn: m?.fadeIn ?? 0, fadeOut: m?.fadeOut ?? 0,
-      duck: m?.duck ?? musicDuckOf(clip, job.musicDuck ? { music_duck: true } : {}),
+      duck: m?.duck ?? musicDuckOf(clip, { music_duck: job.musicDuck }),
     };
   })();
   const music = job.musicOpfsId
