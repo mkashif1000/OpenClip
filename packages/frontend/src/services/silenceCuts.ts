@@ -20,13 +20,15 @@ export interface KeepSegment {
 }
 
 /** How aggressively to tighten pauses. */
-export type SilenceLevel = 'natural' | 'tight';
+export type SilenceLevel = 'natural' | 'tight' | 'gapless';
 
 const LEVELS: Record<SilenceLevel, { maxGap: number; pad: number }> = {
   // Keeps a natural breath between sentences; only real dead air is removed.
   natural: { maxGap: 0.6, pad: 0.15 },
   // Fast-paced "jump cut" style used by most short-form creators.
   tight: { maxGap: 0.35, pad: 0.08 },
+  // No pause anywhere: words run straight into each other (podcast shorts).
+  gapless: { maxGap: 0.2, pad: 0.04 },
 };
 
 /** Single-token fillers that are (almost) never meaningful speech. */

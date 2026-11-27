@@ -19,6 +19,13 @@ export interface BrollSpan {
   query: string;
 }
 
+/** How much B-roll: 'dense' = a short cutaway (0.6–1.5 s) on most phrases, like fast podcast shorts. */
+export function densityOptions(d?: 'light' | 'normal' | 'dense'): BrollPlanOptions {
+  if (d === 'dense') return { hookSkipSec: 0.5, payoffSkipSec: 1, minGapSec: 0.5, minDurSec: 0.6, maxDurSec: 1.5, maxCoverageFrac: 0.55 };
+  if (d === 'light') return { minGapSec: 8, maxCoverageFrac: 0.15 };
+  return {};
+}
+
 export interface BrollPlanOptions {
   hookSkipSec?: number;      // keep the speaker on screen at the start
   payoffSkipSec?: number;    // ...and at the end

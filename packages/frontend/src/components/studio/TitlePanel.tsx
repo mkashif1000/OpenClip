@@ -9,6 +9,8 @@ import { autoTitleColors } from '@/lib/titleColors';
 import { cn } from '@/lib/cn';
 import type { ClipData, TitleStyle } from '@/types';
 import { ColorField, Section, Segmented } from './controls';
+import { TitleLayoutPicker } from './TitleLayoutPicker';
+import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import type { StudioHistory } from './useStudioHistory';
 
 export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
@@ -117,9 +119,16 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
           </div>
         )}
 
-        <div className="space-y-2 pt-4">
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-text-muted">Styles</p>
+        <div className="pt-3">
+          <Section title="1. Layout (the shape)" hint={TITLE_LAYOUTS.find((l) => l.id === (t.layout ?? 'block'))?.label}>
+            <TitleLayoutPicker t={t} onPick={(layout) => set({ layout }, 'layout')} />
+            <p className="text-[11px] leading-5 text-text-dim">Layouts use your colours: Background, Highlight and Accent. Put “ | ” in the title to choose where a new line starts.</p>
+          </Section>
+        </div>
+        <div className="pt-1">
+        <Section title="2. Style (font and colours)" hint="Ready-made looks; fine-tune in Text below" closed>
+        <div className="space-y-2">
+          <div className="flex items-center justify-end">
             <button type="button" onClick={saveCurrent} className="text-xs text-text-muted underline-offset-2 hover:text-text hover:underline">Save current</button>
           </div>
           <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Title style categories">
@@ -146,6 +155,8 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             ))}
           </div>
         </div>
+        </Section>
+        </div>
 
         <div className="space-y-1.5 pt-4">
           <Segmented label="On screen" size="sm"
@@ -156,7 +167,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
         </div>
 
         <div className="pt-4">
-          <Section title="Text">
+          <Section title="3. Fine-tune: text" closed>
             <FontControl label="Font" value={t.font_name ?? 'Inter'} onChange={(v) => set({ font_name: v })} />
             <NumberControl label="Size" value={t.font_size ?? 32} min={14} max={140} unit="px" onChange={(v) => set({ font_size: v })} />
             <div className="flex items-end gap-2">
@@ -177,6 +188,18 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             </div>
             <NumberControl label="Outline thickness" value={t.outline_width ?? 0} min={0} max={16} step={0.5} unit="px" onChange={(v) => set({ outline_width: v })} />
           </Section>
+          <Section title="Two-line headline" hint={t.line2_color ? 'On' : 'Off'} closed={!t.line2_color} advanced={!t.line2_color}>
+            <Toggle label="Second line in its own colour and size" checked={!!t.line2_color}
+              onChange={(v) => set(v ? { line2_color: '#FF1A1A', line2_scale: 1.4 } : { line2_color: undefined, line2_scale: undefined }, 'line2')} />
+            {t.line2_color && <>
+              <div className="grid grid-cols-2 gap-3">
+                <ColorField label="Second line" value={t.line2_color} onChange={(v) => set({ line2_color: v })} />
+              </div>
+              <NumberControl label="Second line size" value={Math.round((t.line2_scale ?? 1) * 100)} min={60} max={220} unit="%" onChange={(v) => set({ line2_scale: v / 100 })} />
+              <p className="text-xs text-text-dim">The title splits into a setup and a payoff by itself. To choose the split, put " | " in the title: "No MASTER Plan. | Just INCENTIVES."</p>
+            </>}
+            <Toggle label="ALL-CAPS words heavier" checked={!!t.caps_bold} onChange={(v) => set({ caps_bold: v || undefined }, 'caps_bold')} />
+          </Section>
           <Section title="Position">
             <NumberControl label="From the top" value={t.position_y ?? 20} min={0} max={90} unit="%" onChange={(v) => set({ position_y: v })} />
             <NumberControl label="Width" value={t.max_width ?? 86} min={30} max={100} unit="%" onChange={(v) => set({ max_width: v })} />
@@ -184,13 +207,13 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
               options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Center' }, { value: 'right', label: 'Right' }]} />
             <NumberControl label="Rotation" value={t.rotation ?? 0} min={-20} max={20} unit="°" onChange={(v) => set({ rotation: v })} />
           </Section>
-          <Section title="Background" closed>
+          <Section title="Background" closed advanced>
             <ColorField label="Background colour" value={t.bg_color} onChange={(v) => set({ bg_color: v })} />
             <NumberControl label="Opacity" value={Math.round(t.bg_opacity * 100)} min={0} max={100} unit="%" onChange={(v) => set({ bg_opacity: v / 100 })} />
             <NumberControl label="Padding" value={t.padding} min={0} max={80} unit="px" onChange={(v) => set({ padding: v })} />
             <NumberControl label="Corners" value={t.border_radius ?? 6} min={0} max={80} unit="px" onChange={(v) => set({ border_radius: v })} />
           </Section>
-          <Section title="Shadow" closed>
+          <Section title="Shadow" closed advanced>
             <ColorField label="Shadow colour" value={t.shadow_color ?? '#000000'} onChange={(v) => set({ shadow_color: v })} />
             <NumberControl label="Blur" value={t.shadow_blur ?? 0} min={0} max={40} unit="px" onChange={(v) => set({ shadow_blur: v })} />
             <NumberControl label="Drop" value={t.shadow_y ?? 0} min={-20} max={20} unit="px" onChange={(v) => set({ shadow_y: v })} />

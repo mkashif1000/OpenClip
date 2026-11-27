@@ -24,6 +24,9 @@ export interface ThumbnailStyle {
   position: 'top' | 'middle' | 'bottom';
   overlay: 'none' | 'shade' | 'dark' | 'vignette';
   zoom: number;
+  /** Framing of the picture: the point kept in view (0–1). Unset = the face (or the centre). */
+  focus_x?: number;
+  focus_y?: number;
   /** A small badge in a corner, e.g. "PART 2" or an emoji. */
   badge: string;
 }
@@ -92,11 +95,14 @@ export async function drawThumbnail(canvas: HTMLCanvasElement, frame: CanvasImag
   await ensureFontsLoaded([style.font_name]).catch(() => {});
 
   // Frame: cover-crop, centred, with a little zoom.
+  // Frame: cover-crop around the chosen point (the face by default), zoomed.
   const k = Math.max(w / frame.width, h / frame.height) * Math.max(1, style.zoom);
   const dw = frame.width * k, dh = frame.height * k;
+  const fx = style.focus_x ?? clip.edits?.autoFocus?.x ?? 0.5, fy = style.focus_y ?? clip.edits?.autoFocus?.y ?? 0.5;
+  const dx = Math.min(0, Math.max(w - dw, w / 2 - fx * dw)), dy = Math.min(0, Math.max(h - dh, h / 2 - fy * dh));
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(frame, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  ctx.drawImage(frame, dx, dy, dw, dh);
 
   if (style.overlay === 'dark') { ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fillRect(0, 0, w, h); }
   if (style.overlay === 'shade' || style.overlay === 'vignette') {

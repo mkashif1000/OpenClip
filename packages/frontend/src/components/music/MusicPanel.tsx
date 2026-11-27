@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Play, Pause, Volume2, X, Upload, ChevronUp, ChevronDown } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
-import { opfsWriteFile, opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
-import { dbRegisterFile, dbDeleteFileEntry } from '@/services/db';
+import { opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
+import { dbDeleteFileEntry } from '@/services/db';
 import type { MusicTrack } from '@/types';
 
 interface MusicPanelProps {
@@ -17,6 +17,16 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
   const [playingPath, setPlayingPath] = useState<string | null>(null);
   const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState(false);
+  const [libMusic, setLibMusic] = useState<import('@/services/brollLibrary').LibraryItem[]>([]);
+  useEffect(() => {
+    let off = () => {};
+    void import('@/services/brollLibrary').then((lib) => {
+      const load = () => { void lib.libraryAudio('music').then(setLibMusic); };
+      load();
+      off = lib.onLibraryChange(load);
+    });
+    return () => off();
+  }, []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const blobUrlsRef = useRef<Record<string, string>>({});
@@ -135,21 +145,15 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
     setImporting(true);
     const newTracks: MusicTrack[] = [...tracks];
 
+    // Music goes into your library (one copy for every project) and the
+    // project just points at it.
+    const { addToLibrary, loadLibrary } = await import('@/services/brollLibrary');
     for (const file of files) {
-      // Avoid duplicates before writing to OPFS
       if (newTracks.some((t) => t.filename === file.name)) continue;
-
-      const opfsId = `${project.project_id}_music_${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
-      await opfsWriteFile(opfsId, file);
-      await dbRegisterFile({
-        file_id: opfsId,
-        opfs_id: opfsId,
-        project_id: project.project_id,
-        filename: file.name,
-        file_type: 'music',
-        size_bytes: file.size,
-      });
-      newTracks.push({ path: opfsId, filename: file.name, volume: 0.1, selected: false });
+      let item = (await loadLibrary()).find((x) => x.kind === 'audio' && x.name === file.name && x.size === file.size);
+      if (!item) [item] = await addToLibrary([file], { role: 'music' });
+      if (!item) continue;
+      newTracks.push({ path: item.fileId, filename: file.name, volume: 0.1, selected: false });
     }
 
     await saveAndNotify(newTracks);
@@ -172,7 +176,8 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
     if (removed && playingPath === removed.path) stopAudio();
     const updated = tracks.filter((_, i) => i !== idx);
     await saveAndNotify(updated);
-    if (removed?.path) {
+    // Library music stays in the library; only older per-project copies are deleted.
+    if (removed?.path && !removed.path.startsWith('lib_')) {
       await opfsDeleteFile(removed.path).catch(() => {});
       await dbDeleteFileEntry(removed.path).catch(() => {});
     }
@@ -225,8 +230,19 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
       </button>
 
       <p className="text-xs text-text-dim">
-        Music files are stored locally in your browser. Supports .mp3, .aac, .wav, .ogg
+        Added music is kept in your library for every project. Supports .mp3, .aac, .wav, .ogg
       </p>
+      {libMusic.filter((m) => !tracks.some((t) => t.path === m.fileId)).length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs text-text-muted">From your library</p>
+          {libMusic.filter((m) => !tracks.some((t) => t.path === m.fileId)).map((m) => (
+            <button key={m.id} type="button" onClick={() => void saveAndNotify([...tracks, { path: m.fileId, filename: m.name, volume: 0.1, selected: true }])}
+              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-text ring-1 ring-white/10 hover:bg-white/5">
+              <span className="min-w-0 flex-1 truncate">{m.name}</span><span className="text-text-dim">Use</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {tracks.length > 0 && (
         <div className="space-y-1 max-h-64 overflow-y-auto">

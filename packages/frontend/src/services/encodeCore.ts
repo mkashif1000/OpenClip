@@ -35,11 +35,19 @@ export function pickBitrate(width: number, height: number, fps: number): number 
  * encoder whose config was rejected asynchronously ("Encoder must be configured
  * first"). Returns false if nothing is supported (caller falls back to ffmpeg).
  */
+/** Bitrate for the chosen quality (smaller files ↔ higher quality). */
+export function bitrateFor(spec: { outputWidth: number; outputHeight: number; fps: number; styleConfig?: { export?: { video_quality?: string } } }): number {
+  const k = spec.styleConfig?.export?.video_quality === 'small' ? 0.55 : spec.styleConfig?.export?.video_quality === 'high' ? 1.7 : 1;
+  return Math.round(pickBitrate(spec.outputWidth, spec.outputHeight, spec.fps) * k);
+}
+
 export async function configureVideoEncoder(
   encoder: VideoEncoder,
   width: number,
   height: number,
   fps: number,
+  preferSoftware = false,
+  bitrate?: number,
 ): Promise<boolean> {
   // High@4.0, Main@4.0, Baseline@4.0, Baseline@3.1 — 4.0 comfortably covers
   // 720x1280 and 1080x1920, unlike 3.1 which is exactly at its limit here.
@@ -48,7 +56,10 @@ export async function configureVideoEncoder(
   const codecs = big
     ? ['avc1.640033', 'avc1.4D0033', 'avc1.640034', 'avc1.4D0034']
     : ['avc1.640028', 'avc1.4D0028', 'avc1.42E028', 'avc1.42E01F'];
-  const accels: HardwareAcceleration[] = ['no-preference', 'prefer-hardware', 'prefer-software'];
+  // After a GPU encoder dropped frames, use the software encoder (slower, always complete).
+  const accels: HardwareAcceleration[] = preferSoftware
+    ? ['prefer-software', 'no-preference']
+    : ['no-preference', 'prefer-hardware', 'prefer-software'];
 
   for (const codec of codecs) {
     for (const hardwareAcceleration of accels) {
@@ -57,7 +68,7 @@ export async function configureVideoEncoder(
         width,
         height,
         framerate: fps,
-        bitrate: pickBitrate(width, height, fps),
+        bitrate: bitrate ?? pickBitrate(width, height, fps),
         hardwareAcceleration,
         avc: { format: 'annexb' },
       };
@@ -75,6 +86,30 @@ export async function configureVideoEncoder(
   return false;
 }
 
+/** Number of coded pictures in an Annex B H.264 stream (slices starting a new picture). */
+export function countAnnexBFrames(b: Uint8Array): number {
+  let n = 0;
+  for (let i = 0; i + 4 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) {
+      const type = b[i + 3] & 0x1f;
+      // first_mb_in_slice == 0 is coded as a leading 1 bit.
+      if ((type === 1 || type === 5) && (b[i + 4] & 0x80)) n++;
+      i += 3;
+    }
+  }
+  return n;
+}
+
+/**
+ * Some GPU encoders (seen on Intel laptops) silently drop frames: the file
+ * then holds only its keyframes. Check the stream really has every frame.
+ */
+export class IncompleteEncodeError extends Error { override name = 'IncompleteEncodeError'; }
+function checkComplete(h264: Uint8Array, expected: number, path: string): void {
+  const got = countAnnexBFrames(h264);
+  if (got < expected * 0.9) throw new IncompleteEncodeError(`${path}: the video encoder returned ${got} of ${expected} frames`);
+}
+
 /**
  * Convert WebCodecs encoded chunks to an H.264 Annex B byte stream.
  */
@@ -83,10 +118,14 @@ export function chunksToAnnexB(chunks: EncodedVideoChunk[]): Uint8Array {
   let totalSize = 0;
 
   for (const chunk of chunks) {
+    if (!chunk.byteLength) continue; // a skipped frame: nothing to write
     const buf = new Uint8Array(chunk.byteLength);
     chunk.copyTo(buf);
-    // Add Annex B start code if not present
-    if (buf[0] !== 0 || buf[1] !== 0 || buf[2] !== 0 || buf[3] !== 1) {
+    // Add an Annex B start code if the chunk has none (3-byte "00 00 01" counts too:
+    // some hardware encoders emit those).
+    const has4 = buf[0] === 0 && buf[1] === 0 && buf[2] === 0 && buf[3] === 1;
+    const has3 = buf[0] === 0 && buf[1] === 0 && buf[2] === 1;
+    if (!has4 && !has3) {
       const withStartCode = new Uint8Array(4 + buf.length);
       withStartCode[0] = 0; withStartCode[1] = 0; withStartCode[2] = 0; withStartCode[3] = 1;
       withStartCode.set(buf, 4);
@@ -109,6 +148,8 @@ export function chunksToAnnexB(chunks: EncodedVideoChunk[]): Uint8Array {
 
 /** Plain, structured-cloneable description of a render job for the encode core. */
 export interface ClipEncodeSpec {
+  /** Use the software video encoder (after a GPU encoder lost frames). */
+  preferSoftware?: boolean;
   clip: ClipData;
   styleConfig: StyleConfig;
   logoConfig?: { x: number; y: number; size: number; opacity: number } | null;
@@ -215,7 +256,7 @@ export async function encodeMp4ClipToH264(opts: Mp4EncodeOpts): Promise<Uint8Arr
     error: (e) => { encoderError = e as Error; },
   });
 
-  const configured = await configureVideoEncoder(encoder, opts.outputWidth, opts.outputHeight, fps);
+  const configured = await configureVideoEncoder(encoder, opts.outputWidth, opts.outputHeight, fps, !!opts.preferSoftware, bitrateFor(opts));
   if (!configured) {
     try { encoder.close(); } catch { /* ignore */ }
     throw new Error('VideoEncoder: no supported H.264 configuration for this output');
@@ -240,7 +281,16 @@ export async function encodeMp4ClipToH264(opts: Mp4EncodeOpts): Promise<Uint8Arr
     if (encoderError) throw encoderError;
     await encoder.flush();
     if (encoderError) throw encoderError;
-    return chunksToAnnexB(encodedChunks);
+    const h264 = chunksToAnnexB(encodedChunks);
+    try {
+      checkComplete(h264, totalFrames, 'encode');
+    } catch (err) {
+      if (opts.preferSoftware) throw err;
+      console.warn(`${(err as Error).message}; rendering again with the software encoder.`);
+      try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
+      return encodeMp4ClipToH264({ ...opts, preferSoftware: true });
+    }
+    return h264;
   } finally {
     try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
   }
@@ -254,14 +304,25 @@ export interface BrollSegment {
   startFrame: number;  // inclusive output frame index
   endFrame: number;    // exclusive
   clipDurationSec: number;
-  kind?: 'video' | 'image';
+  kind?: 'video' | 'image' | 'scene';
+  /** Generated scene (kind 'scene'): drawn every frame, no file. */
+  scene?: import('@viral-clipper/shared/rendering/scenes').Scene;
+  /** Photo: a big word behind the subject; mask = the subject cut-out (PNG), when available. */
+  bigWord?: string;
+  mask?: Blob | null;
   transition?: BrollTransition;
+  transitionOut?: BrollTransition;
   /** Box on the frame; full screen when absent. */
   placement?: BrollPlacement | null;
   /** Part of the source to show (fractions); the whole source when absent. */
   crop?: { x: number; y: number; w: number; h: number } | null;
   /** Start this far into the B-roll video (seconds). */
   mediaOffsetSec?: number;
+  grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
+  fit?: import('@viral-clipper/shared/rendering/brollFx').BrollFit;
+  hud?: boolean;
+  /** Varies the ink splash per piece. */
+  seed?: number;
 }
 
 /** Copy the cropped part of a video frame into a reusable canvas (no crop: the frame itself). */
@@ -325,7 +386,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
     output: (chunk) => encodedChunks.push(chunk),
     error: (e) => { encoderError = e as Error; },
   });
-  const configured = await configureVideoEncoder(encoder, W, H, fps);
+  const configured = await configureVideoEncoder(encoder, W, H, fps, !!opts.preferSoftware, bitrateFor(opts));
   if (!configured) {
     try { encoder.close(); } catch { /* ignore */ }
     throw new Error('VideoEncoder: no supported H.264 configuration for this output');
@@ -346,7 +407,12 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
 
   // ── Photos: decode once.
   const images = new Map<BrollSegment, ImageBitmap>();
+  const masks = new Map<BrollSegment, ImageBitmap>();
+  const scenes = await import('@viral-clipper/shared/rendering/scenes');
   for (const s of all) {
+    if (s.kind === 'image' && s.bigWord && s.mask) {
+      try { masks.set(s, await createImageBitmap(s.mask)); } catch { /* no cut-out: the word sits over the photo */ }
+    }
     if (s.kind !== 'image') continue;
     try {
       const full = await createImageBitmap(s.file);
@@ -364,7 +430,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   {
     let used = 0;
     for (const s of boxItems) {
-      if (s.kind === 'image') continue;
+      if (s.kind === 'image' || s.kind === 'scene') continue;
       const r = fxLib.placementRect(s.placement, W, H);
       const spanSec = (s.endFrame - s.startFrame) / fps;
       const left = Math.max(BOX_FRAME_BUDGET_BYTES - used, 16 * 1024 * 1024);
@@ -405,15 +471,24 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       if (gi < s.startFrame || gi >= s.endFrame) continue;
       const t = (gi - s.startFrame) / fps;
       const span = (s.endFrame - s.startFrame) / fps;
-      const fx = fxLib.brollFxAt(s.transition, t, span - t);
+      const fx = fxLib.brollFxAt(s.transition, t, span - t, undefined, s.transitionOut);
       const rect = fxLib.placementRect(s.placement, W, H);
       const kb = 1 + 0.06 * Math.min(1, t / Math.max(span, 0.01));
       const img = images.get(s);
-      if (img) { fxLib.drawBroll(c, img, rect, fx, W, kb); continue; }
+      const look = { grade: s.grade, fit: s.fit, hud: s.hud, seed: s.seed, t };
+      if (s.kind === 'scene' && s.scene) {
+        c.save(); c.globalAlpha *= fx.alpha; scenes.drawScene(c, s.scene, t, span, rect); c.restore();
+        continue;
+      }
+      if (img && s.bigWord) {
+        c.save(); c.globalAlpha *= fx.alpha; scenes.drawBigWord(c, img, masks.get(s) ?? null, rect, s.bigWord, t, kb); c.restore();
+        continue;
+      }
+      if (img) { fxLib.drawBroll(c, img, rect, fx, W, kb, look); continue; }
       const bf = boxFrames.get(s);
       if (!bf) continue;
       const f = bf.frames[Math.min(bf.frames.length - 1, Math.floor(t * bf.fpsB))];
-      fxLib.drawBroll(c, f, rect, fx, W, kb);
+      fxLib.drawBroll(c, f, rect, fx, W, kb, look);
     }
   };
 
@@ -444,17 +519,19 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   const videoHook = (seg: Seg, prev: Seg | undefined, j: number, gi: number, keepTail: boolean) =>
     (c: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D) => {
       const t = j / fps;
-      if (!splitOn && prev && prev.kind !== seg.kind && j < T_FRAMES) {
+      const inFrames = seg.kind === 'broll' ? Math.max(1, Math.round(fps * fxLib.transitionSec(seg.broll!.transition))) : T_FRAMES;
+      if (!splitOn && prev && prev.kind !== seg.kind && j < inFrames) {
         if (seg.kind === 'broll' && seg.broll!.transition !== 'cut') {
           // B-roll coming in over the held speaker frame.
           inCtx.clearRect(0, 0, W, H);
           inCtx.drawImage(canvas, 0, 0);
           c.clearRect(0, 0, W, H);
           c.drawImage(held, 0, 0);
-          fxLib.drawBroll(c, incoming, full, fxLib.brollFxAt(seg.broll!.transition, t, 999), W);
-        } else if (seg.kind === 'source' && prev.broll!.transition !== 'cut') {
+          // (The incoming frame is already graded/fitted; only the transition is added here.)
+          fxLib.drawBroll(c, incoming, full, fxLib.brollFxAt(seg.broll!.transition, t, 999), W, 1, { seed: seg.broll!.seed });
+        } else if (seg.kind === 'source' && fxLib.hasOutTail(prev.broll!.transition, prev.broll!.transitionOut)) {
           // B-roll (held last frame) going out over the speaker.
-          fxLib.drawBroll(c, held, full, fxLib.brollFxAt(prev.broll!.transition, 999, T - t), W);
+          fxLib.drawBroll(c, held, full, fxLib.brollFxAt(prev.broll!.transition, 999, T - t, undefined, prev.broll!.transitionOut), W);
         }
       }
       if (seg.kind === 'source') drawBoxes(c, gi);
@@ -512,10 +589,10 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   };
 
   const cropFrame = cropper();
-  const renderBrollFrame = (seg: Seg, prev: Seg | undefined, src: VideoFrame | ImageBitmap, j: number, wantTail: boolean) => {
+  const renderBrollFrame = (seg: Seg, prev: Seg | undefined, src: VideoFrame | ImageBitmap | OffscreenCanvas, j: number, wantTail: boolean, noKenBurns = false) => {
     const count = seg.b - seg.a;
     const gi = seg.a + j;
-    const z = 1 + (1.1 - 1) * (count > 1 ? j / (count - 1) : 0);
+    const z = noKenBurns ? 1 : 1 + (1.1 - 1) * (count > 1 ? j / (count - 1) : 0);
     renderFrame({
       video: src, canvas,
       currentTimeSec: opts.frameSrcTimes[gi],
@@ -525,6 +602,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       pipConfig: null, layoutType: 'standard',
       width: W, height: H,
       faceCenter: null, bgZoom: z,
+      videoLook: { grade: seg.broll!.grade, fit: seg.broll!.fit, hud: seg.broll!.hud, t: j / fps },
       autoSplitFrame: null, // B-roll is not the verified source frame.
       afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
     });
@@ -550,6 +628,21 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       const broll = seg.broll!;
       const count = seg.b - seg.a;
       const img = images.get(broll);
+      // Scenes and big-word photos are painted per frame, then go through the normal frame path.
+      if ((broll.kind === 'scene' && broll.scene) || (img && broll.bigWord)) {
+        const paint = new OffscreenCanvas(W, H);
+        const pc = paint.getContext('2d')!;
+        const full = { x: 0, y: 0, w: W, h: H };
+        for (let j = 0; j < count; j++) {
+          signal.throwIfAborted();
+          while (encoder.encodeQueueSize > 24) await new Promise((r) => setTimeout(r, 2));
+          pc.clearRect(0, 0, W, H);
+          if (broll.scene) scenes.drawScene(pc, broll.scene, j / fps, count / fps, full);
+          else scenes.drawBigWord(pc, img!, masks.get(broll) ?? null, full, broll.bigWord!, j / fps, 1 + 0.1 * (count > 1 ? j / (count - 1) : 0));
+          renderBrollFrame(seg, prev, paint, j, wantTail, true);
+        }
+        continue;
+      }
       if (broll.kind === 'image') {
         if (!img) { await emitSourceRange(seg, prev, wantTail); continue; }
         for (let j = 0; j < count; j++) {
@@ -594,5 +687,13 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   await encoder.flush();
   if (encoderError) throw encoderError;
   try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
-  return chunksToAnnexB(encodedChunks);
+  const h264 = chunksToAnnexB(encodedChunks);
+  try {
+    checkComplete(h264, opts.totalFrames, 'B-roll encode');
+  } catch (err) {
+    if (opts.preferSoftware) throw err;
+    console.warn(`${(err as Error).message}; rendering again with the software encoder.`);
+    return encodeWithBrollToH264({ ...opts, preferSoftware: true });
+  }
+  return h264;
 }

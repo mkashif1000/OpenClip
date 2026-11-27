@@ -37,16 +37,28 @@ export interface ClipBroll {
   fileId: string;
   /** Display label (filename, query, etc.). */
   label?: string;
-  /** A still photo instead of a video (gets a slow zoom). */
-  kind?: 'video' | 'image';
+  /** A still photo instead of a video (gets a slow zoom), or a generated scene (no file). */
+  kind?: 'video' | 'image' | 'scene';
+  /** Generated scene (X post, map) for kind 'scene'. */
+  scene?: import('@viral-clipper/shared/rendering/scenes').Scene;
+  /** Photos: a huge word set behind the person in it. */
+  bigWord?: string;
   /** How it comes in and goes out (default fade). */
   transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  /** How it leaves (none set = the old behaviour: symmetric transitions leave the way they came). */
+  transitionOut?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   /** Box on the frame (fractions, top-left origin); full screen when absent. */
   placement?: { x: number; y: number; w: number; h: number } | null;
   /** Part of the picture or video to show (fractions of its size); the whole thing when absent. */
   crop?: { x: number; y: number; w: number; h: number } | null;
   /** Timeline row (0 = bottom). Rows above show on top. */
   track?: number;
+  /** Colour treatment (black & white, gold, night vision…). */
+  grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
+  /** 'glow': the whole picture on a soft glow instead of cropped to fill. */
+  fit?: import('@viral-clipper/shared/rendering/brollFx').BrollFit;
+  /** Tracking box + arrow over it. */
+  hud?: boolean;
 }
 
 /** A B-roll suggestion from the AI clip finder: what to show, and when. */
@@ -118,7 +130,8 @@ export interface ClipEdits {
   /** Source second to take this clip's thumbnail from (set in Edit). */
   thumbAt?: number;
   /** Sound effects placed on the timeline: a built-in sound id or "file:<fileId>", at absolute source seconds. */
-  sfx?: Array<{ id: string; sound: string; at: number; volume?: number }>;
+  /** Sound effects: `at` is the hit moment (source s); fades in seconds; brollId/edge link a template sound to a B-roll piece. */
+  sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out' }>;
   /** Speaker changes, by source time: from `t` on, `speaker` (0 or 1) is talking. */
   speakerTurns?: Array<{ t: number; speaker: number }>;
 }
@@ -209,7 +222,7 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   // Animated "look" captions (preset 'look'): see shared rendering/captionLook.ts.
   words_per_page?: number;
   reveal?: 'page' | 'word';
-  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur';
+  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur' | 'blurpop';
   active_style?: 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
   active_scale?: number;
   glow_color?: string;
@@ -221,6 +234,13 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   word_bg?: boolean;
   spoken_color?: string;
   tilt?: number;
+  /** Fixed name under the captions ("JULIAN DOREY"), the whole clip. */
+  tag_text?: string;
+  tag_color?: string;
+  tag_opacity?: number;
+  /** Tag size × caption size (0.55 default). */
+  tag_scale?: number;
+  tag_font?: string;
   /** Library id of the look this style came from (for the picker). */
   look_id?: string;
 }
@@ -260,6 +280,13 @@ export interface TitleStyle {
   accent_color?: string;
   /** Max title width as a % of frame width (width-based wrapping). */
   max_width?: number;
+  /** Second line (after a new line or " | " in the title): its colour and size × font size. */
+  line2_color?: string;
+  line2_scale?: number;
+  /** ALL-CAPS words in the font's heaviest weight. */
+  caps_bold?: boolean;
+  /** How the title is laid out (see TITLE_LAYOUTS): one box, a box per line, stickers, marker… */
+  layout?: import('@viral-clipper/shared/rendering/overlays').TitleLayout;
 }
 
 export interface ExportSettings {
@@ -281,7 +308,7 @@ export interface ExportSettings {
   /** Cut silences and filler words at render time. */
   remove_silences?: boolean;
   /** Pause tightening strength for the silence remover. */
-  silence_level?: 'natural' | 'tight';
+  silence_level?: 'natural' | 'tight' | 'gapless';
   /** Also remove verbal tics like "you know" / "I mean". */
   remove_filler_phrases?: boolean;
   /** Add a soft whoosh at B-roll cuts. */
@@ -322,11 +349,66 @@ export interface ExportSettings {
   /** Also bleep swear words in the audio. */
   censor_bleep?: boolean;
   /** Hook card over the first 1.6 s (the clip title, big). */
+  /**
+   * Hook card: open with the video in a rounded card under the title, then
+   * grow it into the full frame (see shared rendering/hook.ts).
+   */
+  hook_card?: boolean;
+  /** Seconds before it grows; 0 = when the first sentence ends. */
+  hook_seconds?: number;
+  /** Card width/height/top as % of the frame, corner radius as % of its width. */
+  hook_width?: number;
+  hook_height?: number;
+  hook_y?: number;
+  hook_radius?: number;
+  hook_bg?: string;
+  /** Auto zoom style: 'subtle' alternation or 'punch' hard cuts to a close-up (with auto_zoom on). */
+  camera_style?: 'subtle' | 'punch';
+  /** Close-up size for 'punch' (1.3–2.2). */
+  punch_amount?: number;
+  /** Slow push-in inside every shot. */
+  push_in?: boolean;
+  /** Reaction cutaways: briefly reframe on the listener every few seconds (needs face tracking and two people in shot). */
+  reaction_shots?: boolean;
+  /** Export frame rate: the source's, or a fixed 24 (filmic) / 30. */
+  frame_rate?: 24 | 30 | 60;
+  /** Template defaults for new B-roll pieces: transition, colour, and how much AI B-roll to add. */
+  broll_transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  broll_transition_out?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  broll_grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
+  broll_density?: 'light' | 'normal' | 'dense';
+  /** Colour of the whole video: a premade filter (shared/rendering/videoGrade), its strength 0..100, and your own adjustments. */
+  video_filter?: string;
+  video_filter_strength?: number;
+  video_adjust?: import('@viral-clipper/shared/rendering/videoGrade').VideoAdjust;
+  /** Built-in music bed under every clip (data/musicBeds.ts), when the project has no music of its own. */
+  music_bed?: string;
+  music_bed_volume?: number;
+  /** Lower the music while someone speaks. */
+  music_duck?: boolean;
+  /** Template sound effects: the sound on every B-roll cut (SFX library id), and pops/whooshes on emoji and zooms. */
+  sfx_broll?: string;
+  sfx_auto?: boolean;
+  /** Template pacing: 'gapless' removes every pause (forces silence removal while the template is on). */
+  pacing?: 'gapless';
+  /** 'shorts': compressed and loud (−14 LUFS) like social shorts; otherwise −16 LUFS when normalising. */
+  loudness?: 'standard' | 'shorts';
+  /** Brand: a text watermark under the captions (channel name), on every clip. Not part of templates. */
+  caption_watermark?: { text: string; color?: string; opacity?: number; scale?: number; font?: string };
+  /** Brand: text placed anywhere on every clip ("Episode #498", a handle), optionally for part of it. */
+  text_labels?: import('@viral-clipper/shared/rendering/cards').TextLabel[];
   intro_card?: boolean;
   /** End card over the last 2 s. */
   outro_card?: boolean;
   outro_text?: string;
   outro_handle?: string;
+  /** Card customisation: intro text (empty = the clip's title), lengths, colours, background darkness 0–1. */
+  intro_text?: string;
+  intro_seconds?: number;
+  outro_seconds?: number;
+  card_text_color?: string;
+  card_accent?: string;
+  card_dim?: number;
   /** Fade in/out and a short dip to black around B-roll. */
   fade_transitions?: boolean;
   /** Synthesised pops on emoji and whooshes on zoom punches. */
@@ -335,6 +417,10 @@ export interface ExportSettings {
   subject_tracking?: boolean;
   /** Export at 4K (2160p) instead of 1080p. */
   export_4k?: boolean;
+  /** Output resolution by the short side; unset = like the video (max 1080p). */
+  export_res?: '720' | '1080' | '2160';
+  /** Bitrate: smaller files, standard, or higher quality. */
+  video_quality?: 'small' | 'standard' | 'high';
   /** The template last applied in the studio (only to mark it as selected). */
   applied_template?: string;
   /** Dub: speak the translated captions with this voice over a quiet original. */
@@ -541,6 +627,8 @@ export const DEFAULT_EXPORT: ExportSettings = {
  *  opposed to the user's encode/quality choices. Templates carry only these. */
 export const LOOK_EXPORT_KEYS = [
   'box_width', 'box_height', 'box_y', 'box_radius',
+  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
+  'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg',
   'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
 ] as const;
 

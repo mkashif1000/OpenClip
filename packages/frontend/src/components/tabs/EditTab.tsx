@@ -1,3 +1,7 @@
+import { TextHandles } from '@/components/studio/TextHandles';
+import { useAutoFocus } from '@/lib/useAutoFocus';
+import { musicBedUrl } from '@/data/musicBeds';
+import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 /**
  * Per-clip editor.
  *
@@ -23,6 +27,7 @@ import {
   LayoutGrid, Clapperboard, Eraser, Pencil, EyeOff, Eye,
   AudioWaveform,
   LayoutTemplate,
+  SunMedium, Copy, CopyPlus, ChevronDown, Plus, Check,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -46,6 +51,7 @@ import { TranscriptEditor } from '@/components/edit/TranscriptEditor';
 import { ClipTimeline } from '@/components/edit/ClipTimeline';
 import { BrollPanel } from '@/components/edit/BrollPanel';
 import { VoiceOverTool } from '@/components/edit/VoiceOverTool';
+import { SoundDrop } from '@/components/edit/SfxPanel';
 import { SfxPanel, SfxPreviewPlayer } from '@/components/edit/SfxPanel';
 import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
 import { BrollBoxHandle } from '@/components/edit/BrollBoxHandle';
@@ -54,22 +60,45 @@ import { PlatformOverlay } from '@/components/player/PlatformOverlay';
 import { SafeAreaPicker, safePlatformOf } from '@/components/player/SafeAreaPicker';
 import { LayoutEditorModal, type EditableLayout, type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { RemotionPreview, type PlayerRef } from '@/components/player/RemotionPreview';
+import { PreviewQualityToggle } from '@/components/player/PreviewQualityToggle';
+import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
+import { onNav, takeNav } from '@/lib/navigate';
+import { setLibraryAdder } from '@/lib/libraryAdd';
+import { ClipReadiness } from '@/components/edit/ClipReadiness';
+import { Tip } from '@/components/ui/Tip';
+import { useEditLayout } from '@/stores/editLayoutStore';
+import { EditLayoutMenu } from '@/components/edit/EditLayoutMenu';
+import { MUSIC_BEDS } from '@/data/musicBeds';
+import { ColorPanel } from '@/components/studio/ColorPanel';
+import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
+import { useStudioHistory } from '@/components/studio/useStudioHistory';
 import { useClipLook } from '@/lib/useClipLook';
 import { TemplateGalleryModal, useClipTemplateName } from '@/components/templates/TemplateGallery';
 
 const PREVIEW_FPS = 30; // Must match RemotionPreview's internal fps.
 const PLAYHEAD_UPDATE_MS = 80;
 
-type ToolTab = 'transcript' | 'text' | 'layout' | 'broll' | 'sounds' | 'cleanup';
+type ToolTab = 'transcript' | 'text' | 'layout' | 'color' | 'broll' | 'sounds' | 'cleanup';
 
-const TOOL_TABS: Array<{ id: ToolTab; label: string; icon: React.ElementType }> = [
-  { id: 'transcript', label: 'Transcript', icon: FileText },
-  { id: 'text', label: 'Title', icon: Type },
-  { id: 'layout', label: 'Layout', icon: LayoutGrid },
-  { id: 'broll', label: 'B-roll', icon: Clapperboard },
-  { id: 'sounds', label: 'Sounds', icon: AudioWaveform },
-  { id: 'cleanup', label: 'Cleanup', icon: Eraser },
+// Grouped: what's said (cut and add), then how it looks.
+const TOOL_TABS: Array<{ id: ToolTab; label: string; icon: React.ElementType; group: 'cut' | 'look' }> = [
+  { id: 'transcript', label: 'Transcript', icon: FileText, group: 'cut' },
+  { id: 'cleanup', label: 'Cleanup', icon: Eraser, group: 'cut' },
+  { id: 'broll', label: 'B-roll', icon: Clapperboard, group: 'cut' },
+  { id: 'sounds', label: 'Sounds', icon: AudioWaveform, group: 'cut' },
+  { id: 'text', label: 'Text', icon: Type, group: 'look' },
+  { id: 'layout', label: 'Layout', icon: LayoutGrid, group: 'look' },
+  { id: 'color', label: 'Colour', icon: SunMedium, group: 'look' },
 ];
+
+const EDIT_TIPS: Partial<Record<ToolTab, string>> = {
+  cleanup: 'One click removes long pauses and filler words (um, uh). Every cut shows struck through in the transcript, so you can bring any back.',
+  broll: 'Add a cutaway at the playhead, or let it pick B-roll from what’s said. Your own photos and videos come from Your library first.',
+  sounds: 'Drop a whoosh or a hit on a moment. Your own sounds live in Your library and show up here.',
+  text: 'Tap the title in the preview to move or resize it; “Edit style” opens its look.',
+  layout: 'Split screens, picture-in-picture and gameplay layouts for this clip. The look for every clip is in Templates → Layout.',
+  color: 'Filters and brightness, contrast, warmth for the whole video and its B-roll. The export matches the preview.',
+};
 
 export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const project = useProjectStore((s) => s.currentProject);
@@ -91,13 +120,45 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 
   const clip = clips.find((c) => c.clip_id === selectedClipId) ?? null;
   const videoOpfsId = project?.video_file?.path;
-  // Note: the low-res proxy has no audio track, so the editor previews the
-  // original (browsers decode it natively; the preview composition itself is
-  // already rendered at a device-appropriate size).
-  const previewOpfsId = videoOpfsId;
+  // A light copy of this clip (with sound) plays in the preview when ready, so
+  // jumps over cuts don't stall on a big original; exports use the original.
+  const previewSrc = usePreviewSource(clip);
+  const colorHistory = useStudioHistory();
+  const screen = useEditLayout();
+  // Library → "Add at playhead": B-roll for pictures, a sound effect for short sounds.
+  const clipRef = useRef(clip);
+  const playheadRef = useRef<() => number>(() => clip?.start_time ?? 0);
+  clipRef.current = clip;
+  useEffect(() => {
+    setLibraryAdder(async (it, atSec) => {
+      const c = clipRef.current;
+      if (!c) throw new Error('Open a clip in Edit first.');
+      const at = atSec ?? playheadRef.current();
+      const fresh = useClipStore.getState().clips.find((x) => x.clip_id === c.clip_id) ?? c;
+      if (it.kind === 'audio') {
+        const sfx = [...(fresh.edits?.sfx ?? []), { id: `sfx_${Date.now().toString(36)}`, sound: `file:${it.fileId}`, at }];
+        await useClipStore.getState().updateClip(c.clip_id, { edits: { ...(fresh.edits ?? {}), sfx } });
+        setTool('sounds');
+        return `Added “${it.name}” as a sound at ${fmt(at - c.start_time)}.`;
+      }
+      const len = Math.min(3, it.kind === 'video' && it.duration ? it.duration : 3, Math.max(0.5, c.duration));
+      const start = Math.max(c.start_time, Math.min(c.end_time - len, at));
+      const look = useStyleStore.getState().styles.export;
+      const item = { id: `broll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, startSec: start, endSec: start + len,
+        fileId: it.fileId, label: it.name.replace(/\.[^.]+$/, ''), kind: it.kind === 'image' ? 'image' as const : 'video' as const,
+        transition: look.broll_transition ?? 'fade', ...(look.broll_grade ? { grade: look.broll_grade } : {}) };
+      const { placeBroll } = await import('@/lib/brollTimeline');
+      await useClipStore.getState().updateClipEdits(c.clip_id, { brolls: placeBroll(fresh.edits?.brolls ?? [], item) });
+      setSelectedBrollId(item.id);
+      setTool('broll');
+      return `Added “${it.name}” to the timeline at ${fmt(start - c.start_time)}.`;
+    });
+    return () => setLibraryAdder(null);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const videoDuration = project?.video_file?.duration;
 
-  const videoUrl = useOpfsUrl(previewOpfsId);
+  const previewMedia = usePreviewMedia(previewSrc);
+  const videoUrl = previewMedia.url;
   const clipMusic = clip?.edits?.musicTrack;
   const selectedTrack = clipMusic === 'none' ? null
     : ((clipMusic ? (project?.music_tracks ?? []).find((t) => t.path === clipMusic) : undefined)
@@ -106,7 +167,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const logoBlobUrl = useOpfsUrl(project?.logo_config?.file_id ?? null);
 
   // ─── B-roll blob URLs (keyed by file id so retiming never reloads) ──
-  const brollFileKey = (clip?.edits?.brolls ?? []).map((b) => `${b.id}:${b.fileId}`).join('|');
+  const brollFileKey = (clip?.edits?.brolls ?? []).map((b) => `${b.id}:${b.fileId}:${b.bigWord ? 1 : 0}`).join('|');
   const [brollUrls, setBrollUrls] = useState<Record<string, string>>({});
   useEffect(() => {
     const items = clip?.edits?.brolls ?? [];
@@ -117,10 +178,16 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       const { opfsGetBlobUrl } = await import('@/services/opfs');
       const out: Record<string, string> = {};
       for (const b of items) {
+        if (b.kind === 'scene') { out[b.id] = 'scene:'; continue; } // drawn, no file
         try {
           const u = await opfsGetBlobUrl(b.fileId);
           out[b.id] = u;
           created.push(u);
+          // Big word: the subject cut-out for the photo (optional).
+          if (b.kind === 'image' && b.bigWord) {
+            const m = await (await import('@/services/segmenter')).subjectMaskUrl(b.fileId).catch(() => null);
+            if (m) out[`${b.id}#mask`] = m;
+          }
         } catch { /* skip unreadable items */ }
       }
       if (!cancelled) setBrollUrls(out);
@@ -187,11 +254,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const [player, setPlayer] = useState<PlayerRef | null>(null);
   // Not React state: see lib/playhead (keeps playback from re-rendering the editor).
   const [playhead] = useState(() => createPlayhead(clip?.start_time ?? 0));
+  playheadRef.current = playhead.get;
   const setPlayheadSec = playhead.set;
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedBrollId, setSelectedBrollId] = useState<string | null>(null);
+  const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
   const [thumbOpen, setThumbOpen] = useState(false);
-  const [findingFocus, setFindingFocus] = useState(false);
   // Side panel width: drag its left edge. Remembered on this computer.
   const [sideW, setSideW] = useState(() => { const v = Number(localStorage.getItem('openclip_edit_side_w')); return v >= 320 ? v : 400; });
   const setSideWidth = (w: number) => {
@@ -212,7 +280,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   };
   const [pendingSlot, setPendingSlot] = useState<{ at: number; query: string; length?: number } | null>(null);
   const [thumbAt, setThumbAt] = useState<number | undefined>();
-  const [tool, setTool] = useState<ToolTab>('transcript');
+  const [tool, setTool] = useState<ToolTab>(() => (takeNav('tool') as ToolTab | null) ?? 'transcript');
+  useEffect(() => onNav((w) => { if (w.tool) setTool(w.tool as ToolTab); }), []);
   const [editingLayout, setEditingLayout] = useState<EditableLayout | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const lastTickRef = useRef(0);
@@ -228,6 +297,17 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   // Remotion frame updates → throttled source-seconds playhead + live
   // skipping over every range the export will cut.
   const stopAtRef = useRef<number | null>(null);
+  // The kept parts for the preview (each gets its own pre-loaded video, so cuts play through smoothly).
+  const activeCuts = previewCutsOn ? cutInfo.ranges : (clip?.edits?.cutRanges ?? []);
+  const previewKeeps = useMemo(() => {
+    if (!clip || !activeCuts.length) return null;
+    const sorted = [...activeCuts].sort((a, b) => a.start - b.start);
+    const out: Array<{ start: number; end: number }> = [];
+    let cur = clip.start_time;
+    for (const c of sorted) { if (c.start > cur + 0.02) out.push({ start: cur, end: Math.min(c.start, clip.end_time) }); cur = Math.max(cur, c.end); }
+    if (cur < clip.end_time - 0.02) out.push({ start: cur, end: clip.end_time });
+    return out;
+  }, [clip?.start_time, clip?.end_time, JSON.stringify(activeCuts)]); // eslint-disable-line react-hooks/exhaustive-deps
   const cutsRef = useRef(cutInfo.ranges);
   cutsRef.current = previewCutsOn ? cutInfo.ranges : (clip?.edits?.cutRanges ?? []);
   useEffect(() => {
@@ -279,24 +359,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
     return updateClipEdits(clip.clip_id, patch).catch(console.error);
   }, [clip, updateClipEdits]);
 
-  // Full frame: find the speaker's face once per clip (a few frames, in the
-  // background) so the preview frames them; saved on the clip.
-  useEffect(() => {
-    if (!clip || !videoOpfsId || (clip.edits?.layout ?? 'standard') !== 'standard' || clip.edits?.autoFocus !== undefined) return;
-    let live = true;
-    const t = window.setTimeout(async () => {
-      setFindingFocus(true);
-      try {
-        const mm = await import('@/services/modelManager');
-        if (!(await mm.isDownloaded(mm.FACE_MODEL))) return; // try again once face detection is downloaded
-        const { estimateFocus } = await import('@/services/frameFocus');
-        const f = await estimateFocus(videoOpfsId, clip.start_time, clip.end_time);
-        if (live) await updateClipEdits(clip.clip_id, { autoFocus: f ?? null });
-      } catch { /* no face model: stays centred */ }
-      finally { if (live) setFindingFocus(false); }
-    }, 1500);
-    return () => { live = false; clearTimeout(t); };
-  }, [clip?.clip_id, clip?.edits?.layout, videoOpfsId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Full frame: find the speaker's face (shared with the Templates preview).
+  const findingFocus = useAutoFocus(clip, videoOpfsId);
 
   const togglePlay = () => {
     if (!player) return;
@@ -352,6 +416,59 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
     return <EmptyEdit icon={Scissors} title="No clips yet" body="Find clips first — then every clip can be trimmed, re-titled and polished here." cta={onExport ? undefined : { label: 'Find clips', onClick: () => goImport() }} />;
   }
   if (!clip) return null;
+  // The timeline, with a drag handle on top to make it taller or shorter.
+  const timelineEl = (
+    <div className="relative flex shrink-0 flex-col"
+      style={screen.timelineH ? { height: screen.timelineH, maxHeight: screen.timelineFull ? '70vh' : 'calc(100% - 180px)' } : { maxHeight: screen.timelineFull ? '42vh' : '46vh' }}>
+      {/* Grip: drag up for a taller timeline, down for a bigger preview. */}
+      <div role="separator" aria-orientation="horizontal" aria-label="Drag to resize the timeline" title="Drag to resize the timeline · double-click to reset"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          const wrap = e.currentTarget.parentElement as HTMLElement;
+          const y0 = e.clientY, h0 = wrap.offsetHeight;
+          // Never taller than the room left in its column, keeping at least 180 px of preview.
+          const col = wrap.parentElement as HTMLElement;
+          let max = window.innerHeight * 0.6;
+          if (!screen.timelineFull && col) {
+            const kids = [...col.children] as HTMLElement[];
+            const gap = parseFloat(getComputedStyle(col).rowGap || '0') || 0;
+            const others = kids.filter((k) => k !== wrap && k !== kids[0]).reduce((sum, k) => sum + k.offsetHeight + gap, 0);
+            max = col.clientHeight - others - gap - 180;
+          }
+          max = Math.max(140, max);
+          const move = (ev: PointerEvent) => screen.set({ timelineH: Math.round(Math.max(140, Math.min(max, h0 - (ev.clientY - y0)))) });
+          const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+          window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+        }}
+        onDoubleClick={() => screen.set({ timelineH: 0 })}
+        className="group flex h-3.5 shrink-0 cursor-row-resize touch-none items-center justify-center">
+        <span className="h-1 w-12 rounded-full bg-white/20 transition-colors group-hover:bg-accent group-active:bg-accent" />
+      </div>
+      {/* Lanes scroll inside when the timeline is shorter than its content. */}
+      <div data-tl-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-2xl">
+      <ClipTimeline
+        clip={clip}
+        playhead={playhead}
+        cutRanges={cutInfo.ranges}
+        selectedBrollId={selectedBrollId}
+        onSelectBroll={(id) => { setSelectedBrollId(id); if (id) setTool('broll'); }}
+        onSeek={seekToSrcSec}
+        onTrim={(s, e) => { void updateClip(clip.clip_id, { start_time: s, end_time: e }); }}
+        onBrollChange={(brolls) => void updateEdits({ brolls: brolls.length ? brolls : undefined })}
+        onBrollAdd={() => setTool('broll')}
+        selectedSfxId={selectedSfxId}
+        onSelectSfx={(id) => { setSelectedSfxId(id); if (id) setTool('sounds'); }}
+        onSfxChange={(sfx) => void updateEdits({ sfx: sfx?.length ? sfx : undefined })}
+        videoDurationSec={videoDuration}
+        titleLabel={clip.edits?.customTitle ?? clip.title}
+        musicLabel={selectedTrack?.filename ?? (exportStyles.music_bed && clip.edits?.musicTrack !== 'none' ? `${MUSIC_BEDS.find((b) => b.id === exportStyles.music_bed)?.name ?? 'Music'} (template music)` : null)}
+        logoLabel={project.logo_config?.filename ?? null}
+        transcriptWords={words}
+      />
+      </div>
+    </div>
+  );
+
 
   const layout = clip.edits?.layout ?? 'standard';
   const selectedBroll = clip.edits?.brolls?.find((b) => b.id === selectedBrollId) ?? null;
@@ -374,6 +491,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <ClipSelector clips={clips} selectedId={clip.clip_id} videoOpfsId={videoOpfsId} onSelect={selectClip} />
         <div className="flex shrink-0 items-center gap-2">
+          <EditLayoutMenu />
           <EditTemplateButton clipId={clip.clip_id} clipName={clip.edits?.customTitle ?? clip.title} templateId={clip.edits?.templateId} />
           <button
             onClick={() => { setThumbAt(playhead.get()); setThumbOpen(true); }}
@@ -404,7 +522,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       </div>
 
       {/* ─── Main ──────────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_var(--side-w)] lg:gap-4"
+      <div className={cn('flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:gap-4', screen.toolsLeft ? 'lg:grid-cols-[var(--side-w)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_var(--side-w)]')}
         style={{ '--side-w': `${sideW}px` } as React.CSSProperties}>
         {/* Preview column */}
         <div className="flex min-w-0 flex-col gap-2.5 lg:min-h-0">
@@ -415,12 +533,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   formatAspect(exportStyles.format) <= 1.01 ? 'h-[min(62vh,640px)] lg:h-full lg:max-h-full' : 'w-full max-h-[62vh] lg:max-h-full')}
                 style={{ aspectRatio: String(formatAspect(exportStyles.format)) }}>
                 <EditPreview
+                  keeps={previewKeeps}
+                  videoOffsetSec={previewMedia.offsetSec}
                   clip={clip}
                   videoUrl={videoUrl}
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
-                  musicSrc={musicBlobUrl}
-                  musicVolume={selectedTrack?.volume}
+                  musicSrc={musicBlobUrl ?? (clip.edits?.musicTrack === 'none' ? null : musicBedUrl(exportStyles.music_bed))}
+                  musicVolume={selectedTrack?.volume ?? (exportStyles.music_bed ? exportStyles.music_bed_volume ?? 0.14 : undefined)}
                   logoSrc={logoBlobUrl}
                   logo={project.logo_config}
                   brollUrls={brollUrls}
@@ -436,6 +556,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   />
                 )}
                 {formatAspect(exportStyles.format) < 0.7 && <PlatformOverlay platform={safePlatformOf(exportStyles)} />}
+                {!isPlaying && <TextHandles context="edit" hasTitle={!!(clip.edits?.customTitle ?? clip.title)} aspect={formatAspect(exportStyles.format)} clip={clip} relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS} />}
                 <button
                   type="button"
                   onClick={togglePlay}
@@ -489,10 +610,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 <span>Final {fmt(exportedLen)}</span>
               </button>
             )}
+            <PreviewQualityToggle making={previewSrc.making} smooth={previewSrc.smooth} failed={previewSrc.failed} className={cutInfo.ranges.length ? '' : 'ml-auto'} />
             {formatAspect(exportStyles.format) < 0.7 && <SafeAreaPicker className="ml-auto" />}
           </div>
 
+          {screen.showChecklist && <ClipReadiness clip={clip} wordsExact={wordSource === 'words'} cutSec={clip.duration - exportedLen}
+            hasMusic={!!musicBlobUrl || (!!exportStyles.music_bed && clip.edits?.musicTrack !== 'none')} />}
           <SfxPreviewPlayer sfx={clip.edits?.sfx} playhead={playhead} />
+          {screen.showHook && (
           <ClipCheckup
             clip={clip}
             words={words}
@@ -506,37 +631,25 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
               });
             }}
           />
-          <ClipTimeline
-            clip={clip}
-            playhead={playhead}
-            cutRanges={cutInfo.ranges}
-            selectedBrollId={selectedBrollId}
-            onSelectBroll={(id) => { setSelectedBrollId(id); if (id) setTool('broll'); }}
-            onSeek={seekToSrcSec}
-            onTrim={(s, e) => { void updateClip(clip.clip_id, { start_time: s, end_time: e }); }}
-            onBrollChange={(brolls) => void updateEdits({ brolls: brolls.length ? brolls : undefined })}
-            onBrollAdd={() => setTool('broll')}
-            videoDurationSec={videoDuration}
-            titleLabel={clip.edits?.customTitle ?? clip.title}
-            musicLabel={selectedTrack?.filename ?? null}
-            logoLabel={project.logo_config?.filename ?? null}
-            transcriptWords={words}
-          />
+          )}
+          {!screen.timelineFull && timelineEl}
         </div>
 
-        {/* Tools column (drag its left edge to make it wider) */}
-        <div className="relative flex h-[72vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass lg:h-auto lg:min-h-0">
+        {/* Tools column (drag its edge to make it wider) */}
+        <div className={cn('relative flex h-[72vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass lg:h-auto lg:min-h-0', screen.toolsLeft && 'lg:order-first')}>
           <div role="separator" aria-orientation="vertical" aria-label="Drag to resize the side panel" title="Drag to resize · double-click to reset"
             onPointerDown={startSideResize} onDoubleClick={() => setSideWidth(400)}
             className="absolute inset-y-0 left-0 z-30 hidden w-2 cursor-col-resize hover:bg-accent/40 active:bg-accent/60 lg:block" />
-          <div role="tablist" aria-label="Editing tools" className="grid shrink-0 grid-cols-6 gap-1 border-b border-white/8 p-1.5">
-            {TOOL_TABS.map(({ id, label, icon: Icon }) => (
+          <div role="tablist" aria-label="Editing tools" className="grid shrink-0 grid-cols-7 gap-1 border-b border-white/8 p-1.5">
+            {TOOL_TABS.map(({ id, label, icon: Icon, group }, k) => (
               <button
                 key={id}
                 role="tab"
                 aria-selected={tool === id}
                 onClick={() => setTool(id)}
+                title={group === 'cut' ? 'Edit what’s in the clip' : 'How it looks'}
                 className={cn(
+                  k > 0 && TOOL_TABS[k - 1].group !== group && 'ml-1.5 before:absolute before:-left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-white/15',
                   'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[11px] font-medium tracking-tight',
                   tool === id ? 'bg-white text-black' : 'text-text-muted hover:bg-white/8 hover:text-text',
                 )}
@@ -549,9 +662,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             ))}
           </div>
           <div className={cn('min-h-0 flex-1', tool === 'transcript' ? 'flex flex-col' : 'overflow-y-auto p-4')}>
+            {tool === 'transcript' && <div className="px-3 pt-3"><Tip id="edit-transcript">Edit the clip by editing its words: drag across words and press Delete to cut them. Struck-through words and ⏸ marks are cut automatically. Press Ctrl+K to find any setting.</Tip></div>}
+            {tool !== 'transcript' && EDIT_TIPS[tool] && <Tip id={`edit-${tool}`}>{EDIT_TIPS[tool]}</Tip>}
             {tool === 'transcript' && (
               <TranscriptEditor
                 clip={clip}
+                autoCuts={previewCutsOn ? cutInfo.ranges : undefined}
                 words={words}
                 approximate={wordSource === 'subtitles'}
                 loading={wordsLoading}
@@ -581,7 +697,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             )}
             {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} onOpenTemplates={onExport ? undefined : () => setActiveTab('style')} />}
             {tool === 'text' && <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
-            {tool === 'text' && <VoiceOverTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
+            {tool === 'text' && (
+              <details className="group mt-5 rounded-xl ring-1 ring-white/[.08]">
+                <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text [&::-webkit-details-marker]:hidden">
+                  Caption style (every clip)<ChevronDown className="h-3.5 w-3.5 text-text-dim transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="px-3 pb-3"><CaptionsPanel history={colorHistory} /></div>
+              </details>
+            )}
             {tool === 'layout' && (
               <LayoutTool
                 layout={layout}
@@ -617,7 +740,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 onChange={(brolls) => void updateEdits({ brolls })}
               />
             )}
-            {tool === 'sounds' && <SfxPanel clip={clip} getPlayhead={playhead.get} onSeek={seekToSrcSec} updateEdits={updateEdits} />}
+            {tool === 'color' && <ColorPanel history={colorHistory} />}
+            {tool === 'sounds' && <SfxPanel clip={clip} getPlayhead={playhead.get} onSeek={seekToSrcSec} updateEdits={updateEdits} selectedId={selectedSfxId} onSelect={setSelectedSfxId}
+              extra={<SoundDrop title="Voice-over"><VoiceOverTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} /></SoundDrop>} />}
             {tool === 'cleanup' && (
               <CleanupTool
                 enabled={!!exportStyles.remove_silences}
@@ -635,6 +760,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           </div>
         </div>
       </div>
+      {screen.timelineFull && <div className="mt-3">{timelineEl}</div>}
 
       {thumbOpen && videoOpfsId && (
         <ThumbnailStudio open onClose={() => setThumbOpen(false)} videoId={videoOpfsId} clips={clips} focusClipId={clip.clip_id} playheadSec={thumbAt} />
@@ -644,7 +770,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           open
           layout={editingLayout}
           videoUrl={videoUrl}
-          previewSec={clip.start_time}
+          previewSec={clip.start_time - previewMedia.offsetSec}
           sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : 16 / 9}
           outputAspect={formatAspect(exportStyles.format)}
           initialCrops={clip.edits?.regionCrops as Rect01[] | undefined}
@@ -668,8 +794,10 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 // ─── Memoized preview (never re-renders on playhead ticks) ───────────
 
 const EditPreview = memo(function EditPreview({
-  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, sourceAspect, onPlayer, wordTimes,
+  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, sourceAspect, onPlayer, wordTimes, keeps, videoOffsetSec,
 }: {
+  videoOffsetSec?: number;
+  keeps?: Array<{ start: number; end: number }> | null;
   wordTimes?: Array<Array<[number, number]> | null>;
   clip: ClipData;
   videoUrl: string;
@@ -698,7 +826,9 @@ const EditPreview = memo(function EditPreview({
         src,
         startFrame: Math.max(0, Math.round((b.startSec - clip.start_time) * PREVIEW_FPS)),
         durationInFrames: Math.max(1, Math.round((b.endSec - b.startSec) * PREVIEW_FPS)),
-        kind: b.kind, transition: b.transition, placement: b.placement ?? null, crop: b.crop ?? null,
+        kind: b.kind, transition: b.transition, transitionOut: b.transitionOut, placement: b.placement ?? null, crop: b.crop ?? null,
+        grade: b.grade, fit: b.fit, hud: b.hud, seed: seedFrom(b.id.split('@')[0]),
+        scene: b.scene, bigWord: b.bigWord, maskSrc: brollUrls[`${b.id}#mask`],
       };
     })
     .filter((x): x is NonNullable<typeof x> => !!x),
@@ -715,8 +845,10 @@ const EditPreview = memo(function EditPreview({
       playerRef={onPlayer}
       overrideLook={look}
       wordTimes={wordTimes}
+      keeps={keeps}
       clip={previewClip}
       videoSegmentUrl={videoUrl}
+      videoOffsetSec={videoOffsetSec}
       width={width}
       height={height}
       musicSrc={musicSrc ?? undefined}
@@ -796,7 +928,10 @@ function TitleTool({
   return (
     <div className="space-y-4">
       <div>
-        <label htmlFor="clip-title" className="mb-1.5 block text-xs font-medium text-text-muted">Title shown on the video</label>
+        <div className="mb-1.5 flex items-center justify-between">
+          <label htmlFor="clip-title" className="text-xs font-medium text-text-muted">Title shown on the video</label>
+          <CopyButton text={value} label="Copy title" />
+        </div>
         <textarea
           id="clip-title"
           rows={2}
@@ -930,9 +1065,9 @@ function FramingControl({ focus, auto, finding, onChange }: {
 function CleanupTool({
   enabled, level, phrases, hasWords, approximate, autoSec, manualCuts, onChange, onResetManual, onResetAll,
 }: {
-  enabled: boolean; level: 'natural' | 'tight'; phrases: boolean; hasWords: boolean; approximate: boolean;
+  enabled: boolean; level: 'natural' | 'tight' | 'gapless'; phrases: boolean; hasWords: boolean; approximate: boolean;
   autoSec: number; manualCuts: number;
-  onChange: (p: { remove_silences?: boolean; silence_level?: 'natural' | 'tight'; remove_filler_phrases?: boolean }) => void;
+  onChange: (p: { remove_silences?: boolean; silence_level?: 'natural' | 'tight' | 'gapless'; remove_filler_phrases?: boolean }) => void;
   onResetManual: () => void; onResetAll: () => void;
 }) {
   return (
@@ -949,10 +1084,10 @@ function CleanupTool({
         <>
           <div>
             <p className="mb-1.5 text-xs font-medium text-text-muted">Pacing</p>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-black/25 p-1">
-              {(['natural', 'tight'] as const).map((l) => (
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/25 p-1">
+              {(['natural', 'tight', 'gapless'] as const).map((l) => (
                 <button key={l} type="button" aria-pressed={level === l} onClick={() => onChange({ silence_level: l })} className={cn('rounded-md py-2 text-xs', level === l ? 'bg-white/15 text-text' : 'text-text-muted hover:bg-white/5')}>
-                  {l === 'natural' ? 'Natural' : 'Fast (jump cuts)'}
+                  {l === 'natural' ? 'Natural' : l === 'tight' ? 'Fast' : 'No gaps'}
                 </button>
               ))}
             </div>
@@ -1061,9 +1196,20 @@ export function ScoreBars({ scores }: { scores: NonNullable<ClipData['scores']> 
 }
 
 /** Description + hashtags to post with the clip (AI-written, editable). */
+/** A small copy-to-clipboard icon that confirms with a tick. */
+function CopyButton({ text, label, all }: { text: string; label: string; all?: boolean }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button type="button" title={label} aria-label={label} disabled={!text.trim()}
+      onClick={() => { void navigator.clipboard.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1400); }).catch(() => {}); }}
+      className="flex items-center gap-1 rounded-md p-1.5 text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-30">
+      {done ? <Check className="h-3.5 w-3.5 text-success" /> : all ? <CopyPlus className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
+
 function PostCaption({ clip }: { clip: ClipData }) {
   const updateClip = useClipStore((s) => s.updateClip);
-  const [copied, setCopied] = useState(false);
   const tags = (clip.hashtags ?? []).join(' ');
   const desc = useDraft(clip.description ?? '', (v) => void updateClip(clip.clip_id, { description: v }));
   const full = [clip.edits?.customTitle ?? clip.title, clip.description, clip.comment_questions?.[0], tags].filter(Boolean).join(String.fromCharCode(10, 10));
@@ -1071,11 +1217,10 @@ function PostCaption({ clip }: { clip: ClipData }) {
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <label htmlFor="clip-description" className="text-xs font-semibold text-text-dim">Post caption</label>
-        <button
-          type="button"
-          onClick={() => { void navigator.clipboard.writeText(full).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {}); }}
-          className="text-xs text-text-muted hover:text-text"
-        >{copied ? 'Copied' : 'Copy all'}</button>
+        <span className="flex items-center gap-1">
+          <CopyButton text={clip.description ?? ''} label="Copy post caption" />
+          <CopyButton text={full} label="Copy everything (title, caption, question, hashtags)" all />
+        </span>
       </div>
       <textarea
         id="clip-description"
@@ -1086,6 +1231,7 @@ function PostCaption({ clip }: { clip: ClipData }) {
         placeholder="What to write under the post. The AI prompt fills this in."
         className="w-full resize-y rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-sm text-text placeholder:text-text-dim focus:outline-none focus:border-accent"
       />
+      <div className="flex items-center gap-1">
       <input
         key={clip.clip_id}
         aria-label="Hashtags"
@@ -1094,6 +1240,8 @@ function PostCaption({ clip }: { clip: ClipData }) {
         placeholder="#hashtags"
         className="h-9 w-full rounded-lg border border-white/10 bg-white/5 px-2.5 text-sm text-text placeholder:text-text-dim focus:outline-none focus:border-accent"
       />
+      <CopyButton text={tags} label="Copy hashtags" />
+      </div>
       <CommentQuestions clip={clip} />
     </div>
   );
@@ -1166,7 +1314,7 @@ function TextOverlaysTool({ clip, getPlayhead, updateEdits }: {
     <div className="mt-5 space-y-3 border-t border-white/8 pt-5">
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-text-dim">Text on screen</p>
-        <button type="button" onClick={add} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs text-text hover:bg-white/8">Add at playhead</button>
+        <button type="button" onClick={add} className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-black hover:brightness-105"><Plus className="h-3.5 w-3.5" /> Add text</button>
       </div>
       {!items.length && <p className="text-xs text-text-dim">Add a line of text that shows for a few seconds, like a label, a stat or a joke.</p>}
       {items.map((o) => {

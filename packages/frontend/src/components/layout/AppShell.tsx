@@ -1,3 +1,4 @@
+import { CommandPalette } from './CommandPalette';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
@@ -146,6 +147,7 @@ export function AppShell() {
         </main>
       </div>
       <SettingsModal />
+      <CommandPalette />
       {updateAvailable && <UpdateAvailableBanner onDismiss={() => setUpdateAvailable(false)} />}
     </div>
   );

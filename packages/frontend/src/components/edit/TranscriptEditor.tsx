@@ -45,6 +45,8 @@ interface Props {
   onCorrect?: (fix: { from: string; to: string; t0?: number }) => Promise<void>;
   onAddBroll?: (at: number, query: string, length: number) => void;
   onSetBounds?: (b: { start?: number; end?: number }) => void;
+  /** Everything the export removes (automatic silence and filler cuts plus your own). Shown struck through. */
+  autoCuts?: Range[];
 }
 
 const SENTENCE_GAP = 0.7;
@@ -53,6 +55,8 @@ const fmt = (sec: number) => { const c = Math.max(0, sec); return `${Math.floor(
 export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
   const { clip, words, loading, approximate, playhead, onCutsChange, onSeek, onSpeakersChange, onPlayRange, onCorrect, onAddBroll, onSetBounds } = props;
   const cuts = useMemo(() => clip.edits?.cutRanges ?? [], [clip.edits?.cutRanges]);
+  const autoKey = JSON.stringify(props.autoCuts ?? []);
+  const autoCuts = useMemo(() => props.autoCuts ?? [], [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const bounds = useMemo(() => ({ start: clip.start_time, end: clip.end_time }), [clip.start_time, clip.end_time]);
 
   // Words of this clip, in order.
@@ -322,7 +326,7 @@ export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
             {removedSec > 0.05 && <span className="tabular text-text">{removedSec.toFixed(1)} s cut</span>}
             <button type="button" onClick={undoLast} disabled={!undo.current.length || busy} className="flex items-center gap-1 hover:text-text disabled:opacity-40"><Undo2 className="h-3 w-3" /> Undo</button>
             {cuts.length > 0 && <button type="button" disabled={busy} onClick={() => void save([], 'Everything restored.')} className="flex items-center gap-1 hover:text-text disabled:opacity-40"><RotateCcw className="h-3 w-3" /> Restore all</button>}
-            {cuts.length > 0 && <button type="button" onClick={() => setShowCut((v) => !v)} className="flex items-center gap-1 hover:text-text">{showCut ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />} {showCut ? 'Hide cut words' : 'Show cut words'}</button>}
+            {(cuts.length > 0 || autoCuts.length > 0) && <button type="button" onClick={() => setShowCut((v) => !v)} className="flex items-center gap-1 hover:text-text">{showCut ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />} {showCut ? 'Hide cut words' : 'Show cut words'}</button>}
           </div>
         )}
         {note && <p role="status" className={cn('text-xs', note.error ? 'text-error' : 'text-text-muted')}>{busy ? <Loader2 className="mr-1 inline h-3 w-3 animate-spin" /> : null}{note.text}</p>}
@@ -355,7 +359,7 @@ export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
         onWheel={() => { lastUserScroll.current = Date.now(); }} onTouchMove={() => { lastUserScroll.current = Date.now(); }}
         onDoubleClick={(e) => { const i = indexAt(e.target); if (i != null && onCorrect) setEditing(i); }}
         className="min-h-0 flex-1 select-none overflow-y-auto overscroll-contain px-3 py-3 text-sm leading-7 outline-none focus-visible:ring-1 focus-visible:ring-white/20">
-        <WordsView flat={flat} sentenceStarts={sentenceStarts} cuts={cuts} sel={selIdx} matches={matches} showCut={showCut} gaps={gaps}
+        <WordsView flat={flat} sentenceStarts={sentenceStarts} cuts={cuts} autoCuts={autoCuts} sel={selIdx} matches={matches} showCut={showCut} gaps={gaps}
           clipStart={clip.start_time} turns={onSpeakersChange && showSpeakers ? (clip.edits?.speakerTurns ?? []) : null} onToggleSpeaker={toggleSpeaker}
           onCutGap={(g) => void save(addCuts(cuts, [g]), 'Pause shortened. Ctrl+Z to undo.')} />
         {editing != null && (
@@ -430,8 +434,8 @@ function FixWord({ word, onDone, onCancel }: { word: WhisperWord; onDone: (to: s
 }
 
 /** The words themselves. Re-renders only when words, cuts, selection or search change. */
-const WordsView = memo(function WordsView({ flat, sentenceStarts, cuts, sel, matches, showCut, gaps, clipStart, turns, onToggleSpeaker, onCutGap }: {
-  flat: WhisperWord[]; sentenceStarts: number[]; cuts: Range[]; sel: readonly [number, number] | null; matches: Set<number> | null; showCut: boolean;
+const WordsView = memo(function WordsView({ flat, sentenceStarts, cuts, autoCuts, sel, matches, showCut, gaps, clipStart, turns, onToggleSpeaker, onCutGap }: {
+  flat: WhisperWord[]; sentenceStarts: number[]; cuts: Range[]; autoCuts: Range[]; sel: readonly [number, number] | null; matches: Set<number> | null; showCut: boolean;
   gaps: Array<{ after: number; start: number; end: number; length: number }>; clipStart: number;
   turns: Array<{ t: number; speaker: number }> | null; onToggleSpeaker: (si: number) => void; onCutGap: (g: Range) => void;
 }) {
@@ -442,14 +446,26 @@ const WordsView = memo(function WordsView({ flat, sentenceStarts, cuts, sel, mat
     const spans: React.ReactNode[] = [];
     for (let i = s; i < end; i++) {
       const w = flat[i];
-      const cut = isCut(w, cuts);
+      const mine = isCut(w, cuts);
+      const auto = !mine && isCut(w, autoCuts);
+      const cut = mine || auto;
       if (cut && !showCut) continue;
       const selected = !!sel && i >= sel[0] && i <= sel[1];
       spans.push(
-        <span key={i} data-i={i} className={cn('cursor-text rounded px-[2px] py-[1px]',
-          cut ? 'text-text-dim line-through decoration-error/70' : 'text-text',
+        <span key={i} data-i={i} title={auto ? 'Removed automatically (filler or silence). Turn off “Remove silences” to keep it.' : mine ? 'Cut. Select it and press Restore to bring it back.' : undefined}
+          className={cn('cursor-text rounded px-[2px] py-[1px]',
+          mine ? 'text-text-dim line-through decoration-error/70' : auto ? 'bg-error/10 text-text-dim line-through decoration-error/60' : 'text-text',
           selected && 'bg-sky-400/30', matches?.has(i) && 'bg-amber-400/25 text-amber-100')}>{w.text.trim()}</span>, ' ',
       );
+      // Silence the export removes between this word and the next.
+      if (i + 1 < flat.length && showCut) {
+        const a = w.t1, b = flat[i + 1].t0;
+        const removed = b - a > 0.1 ? autoCuts.reduce((sum, r) => sum + Math.max(0, Math.min(b, r.end) - Math.max(a, r.start)), 0) : 0;
+        if (removed >= 0.15) {
+          spans.push(<span key={`s${i}`} title={`${removed.toFixed(1)} s of silence removed`} className="mx-0.5 select-none rounded bg-error/15 px-1 font-mono text-[10px] text-error/80 line-through">⏸{removed.toFixed(1)}s</span>, ' ');
+          continue;
+        }
+      }
       const g = gapAfter.get(i);
       if (g && i + 1 < end) spans.push(<button key={`g${i}`} type="button" title={`${g.length.toFixed(1)} s pause: click to shorten`} onPointerDown={(e) => e.stopPropagation()} onClick={() => onCutGap(g)} className="mx-0.5 rounded bg-white/5 px-1 font-mono text-[10px] text-text-dim hover:bg-white/10 hover:text-text">⋯{g.length.toFixed(1)}s</button>, ' ');
     }

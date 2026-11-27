@@ -20,6 +20,8 @@ export interface TemplateOverride {
   frame?: Pick<ExportSettings, 'frame' | 'frame_name' | 'frame_handle' | 'frame_verified' | 'frame_bg'>;
   /** Per-region source crops for split layouts (normalized [0,1], region order). */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>;
+  /** Every look setting (camera, B-roll, sound, colour…) as last saved. */
+  export?: Partial<ExportSettings>;
 }
 
 const KEY = 'openclip:template-overrides:v1';

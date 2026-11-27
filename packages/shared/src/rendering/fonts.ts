@@ -19,6 +19,8 @@ export interface FontOption {
   google: boolean;
   /** Ships in one weight only (requesting 700 would fail). */
   single?: boolean;
+  /** Heaviest weight it ships beyond bold (e.g. 900), for "heavier caps" titles. */
+  heavy?: number;
 }
 
 export const FONT_OPTIONS: FontOption[] = [
@@ -27,6 +29,7 @@ export const FONT_OPTIONS: FontOption[] = [
   { value: 'Archivo Black', label: 'Archivo Black', google: true, single: true },
   { value: 'Bebas Neue', label: 'Bebas Neue — Tall', google: true, single: true },
   { value: 'Oswald', label: 'Oswald — Condensed', google: true },
+  { value: 'Roboto Condensed', label: 'Roboto Condensed — News', google: true, heavy: 900 },
   { value: 'Teko', label: 'Teko — Narrow', google: true },
   { value: 'Bangers', label: 'Bangers — Comic', google: true, single: true },
   { value: 'Luckiest Guy', label: 'Luckiest Guy — Cartoon', google: true, single: true },
@@ -44,10 +47,10 @@ export const FONT_OPTIONS: FontOption[] = [
   { value: 'Impact', label: 'Impact', google: false, single: true },
 
   // ── Modern sans (clean, versatile) ──
-  { value: 'Inter', label: 'Inter', google: true },
-  { value: 'Montserrat', label: 'Montserrat', google: true },
-  { value: 'Poppins', label: 'Poppins', google: true },
-  { value: 'Roboto', label: 'Roboto', google: true },
+  { value: 'Inter', label: 'Inter', google: true, heavy: 900 },
+  { value: 'Montserrat', label: 'Montserrat', google: true, heavy: 900 },
+  { value: 'Poppins', label: 'Poppins', google: true, heavy: 900 },
+  { value: 'Roboto', label: 'Roboto', google: true, heavy: 900 },
   { value: 'Rubik', label: 'Rubik', google: true },
   { value: 'Barlow', label: 'Barlow', google: true },
   { value: 'Outfit', label: 'Outfit', google: true },
@@ -74,6 +77,15 @@ export const FONT_OPTIONS: FontOption[] = [
 
 const GOOGLE = new Set(FONT_OPTIONS.filter((f) => f.google).map((f) => f.value));
 const SINGLE = new Set(FONT_OPTIONS.filter((f) => f.single).map((f) => f.value));
+const HEAVY = new Map(FONT_OPTIONS.filter((f) => f.heavy).map((f) => [f.value, f.heavy!]));
+
+/** The heaviest weight a family ships (900 for some), or null when bold is the max. */
+export function heavyWeight(family?: string | null): number | null {
+  if (!family) return null;
+  if (HEAVY.has(family)) return HEAVY.get(family)!;
+  // System fonts: Arial/Helvetica fake a black weight convincingly enough.
+  return family === 'Arial' || family === 'Helvetica' ? 900 : null;
+}
 
 /** True if the family ships in one weight only. */
 export function isSingleWeightFont(family: string): boolean {

@@ -30,6 +30,14 @@ export async function estimateFocus(videoId: string, start: number, end: number,
 }
 
 /** object-position (0–1) that puts `focus` at the frame centre for a cover-fit source. */
+/** Where the focus point lands on screen (fractions of the frame) after that crop: the zoom origin. */
+export function focusOnScreen(focus: Focus, sourceAspect: number, frameAspect: number): { x: number; y: number } {
+  const pos = objectPositionFor(focus, sourceAspect, frameAspect);
+  const sw = sourceAspect > frameAspect ? sourceAspect / frameAspect : 1;
+  const sh = sourceAspect < frameAspect ? frameAspect / sourceAspect : 1;
+  return { x: pos.x * (1 - sw) + focus.x * sw, y: pos.y * (1 - sh) + focus.y * sh };
+}
+
 export function objectPositionFor(focus: Focus, sourceAspect: number, frameAspect: number): { x: number; y: number } {
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
   let px = 0.5, py = 0.5;

@@ -11,3 +11,4 @@ export { TitleOverlay } from './TitleOverlay';
 export { SubtitleOverlay } from './SubtitleOverlay';
 export { LogoOverlay } from './LogoOverlay';
 export { RemotionRoot } from './Root';
+export { withVideoGrade, VideoGradeContext, VignetteOverlay } from './gradeContext';

@@ -1,3 +1,6 @@
+import { TextHandles } from './TextHandles';
+import { useAutoFocus } from '@/lib/useAutoFocus';
+import { musicBedUrl } from '@/data/musicBeds';
 import { pickLookExport } from '@/types';
 import { memo, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play, Redo2, Undo2, Loader2, Volume2, VolumeX } from 'lucide-react';
@@ -12,6 +15,7 @@ import { TemplateSample } from '@/components/styles/TemplateSample';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl } from '@/services/opfs';
+import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
 import { computeOutputDims } from '@/lib/outputDims';
 import { cn } from '@/lib/cn';
 import type { ClipData, Template } from '@/types';
@@ -37,7 +41,10 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
 }) {
   const project = useProjectStore((s) => s.currentProject);
   const styles = useStyleStore((s) => s.styles);
-  const videoUrl = useMediaUrl(project?.video_file?.path);
+  const previewSrc = usePreviewSource(clip);
+  const previewMedia = usePreviewMedia(previewSrc);
+  const videoUrl = previewMedia.url;
+  useAutoFocus(clip, project?.video_file?.path);
   const logoUrl = useMediaUrl(project?.logo_config?.file_id);
   const music = project?.music_tracks?.find((t) => t.selected);
   const musicUrl = useMediaUrl(music?.path);
@@ -79,8 +86,9 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
         style={{ aspectRatio: `${dims.width}/${dims.height}`, maxWidth: '100%' }}>
         {project?.video_file && clip ? (
           videoUrl ? (
-            <StudioPlayer clip={clip} videoUrl={videoUrl} width={dims.width} height={dims.height} onPlayer={setPlayer}
-              logoUrl={logoUrl} musicUrl={musicUrl} musicVolume={music?.volume}
+            <StudioPlayer clip={clip} videoUrl={videoUrl} videoOffsetSec={previewMedia.offsetSec} width={dims.width} height={dims.height} onPlayer={setPlayer}
+              logoUrl={logoUrl} musicUrl={musicUrl ?? musicBedUrl(styles.export.music_bed) ?? undefined}
+              musicVolume={music?.volume ?? (styles.export.music_bed ? styles.export.music_bed_volume ?? 0.14 : undefined)}
               sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined} />
           ) : <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-text-dim" aria-label="Loading preview" /></div>
         ) : (
@@ -89,6 +97,7 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
             layout={(clip?.edits?.layout as 'standard') ?? 'standard'} width={dims.width} height={dims.height} />
         )}
         {vertical && <PlatformOverlay platform={safePlatformOf(styles.export)} />}
+        {player && !playing && clip && <TextHandles hasTitle={!!(clip.edits?.customTitle ?? clip.title)} history={history} aspect={dims.width / dims.height} clip={clip} relTime={(player.getCurrentFrame?.() ?? 0) / 30} />}
         {player && (
           <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
             className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none">
@@ -110,8 +119,8 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
   );
 }
 
-const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height, logoUrl, musicUrl, musicVolume, sourceAspect, onPlayer }: {
-  clip: ClipData; videoUrl: string; width: number; height: number; onPlayer: (p: PlayerRef | null) => void;
+const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, videoOffsetSec, width, height, logoUrl, musicUrl, musicVolume, sourceAspect, onPlayer }: {
+  clip: ClipData; videoUrl: string; videoOffsetSec?: number; width: number; height: number; onPlayer: (p: PlayerRef | null) => void;
   logoUrl?: string; musicUrl?: string; musicVolume?: number; sourceAspect?: number;
 }) {
   const project = useProjectStore((s) => s.currentProject);
@@ -130,6 +139,7 @@ const StudioPlayer = memo(function StudioPlayer({ clip, videoUrl, width, height,
       overrideLook={look}
       clip={previewClip}
       videoSegmentUrl={videoUrl}
+      videoOffsetSec={videoOffsetSec}
       width={width}
       height={height}
       musicSrc={musicUrl}

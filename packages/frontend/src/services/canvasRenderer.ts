@@ -1,9 +1,13 @@
+import { drawVignette, videoGradeFilter, videoVignette } from '@viral-clipper/shared/rendering/videoGrade';
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 import { captionEntries, isTranslated } from '@/lib/captionEntries';
 import { autoZoomAt, censorText, keywordSet } from '@viral-clipper/shared/rendering/captionExtras';
 import { entrySpeakers } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
+import { hookOptionsFrom } from '@/lib/hookOptions';
+import { cameraFrom, zoomOn } from '@/lib/camera';
+import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared/rendering/hook';
 import { drawClipExtras, hasClipExtras } from '@viral-clipper/shared/rendering/cards';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '@viral-clipper/shared/rendering/frames';
 
@@ -22,11 +26,12 @@ import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { AutoSplitCrop, AutoSplitFrame } from './autoSplitPolicy';
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
+import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
 import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
-export type VideoSourceLike = HTMLVideoElement | VideoFrame | ImageBitmap;
+export type VideoSourceLike = HTMLVideoElement | VideoFrame | ImageBitmap | OffscreenCanvas;
 
 function sourceSize(src: VideoSourceLike): { w: number; h: number } {
   const el = src as HTMLVideoElement;
@@ -62,6 +67,8 @@ export interface FrameRenderJob {
   autoSplitFrame?: AutoSplitFrame | null;
   /** Extra zoom on the background video (Ken Burns for B-roll). 1 = none. */
   bgZoom?: number;
+  /** A full-screen B-roll piece's look: colour grade, whole-picture glow fit, tracking HUD. */
+  videoLook?: VideoLook | null;
   /** Drawn right after the video layer, under the logo, title and captions (B-roll boxes, transitions). */
   afterVideo?: (ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D) => void;
   /**
@@ -76,6 +83,8 @@ export interface FrameRenderJob {
    */
   layoutRange?: { start: number; end: number } | null;
 }
+
+export interface VideoLook { grade?: BrollGrade | null; fit?: BrollFit | null; hud?: boolean; t?: number }
 
 // ─── Main render function ─────────────────────────────────────────────────────
 
@@ -95,10 +104,29 @@ export function renderFrame(job: FrameRenderJob): void {
 
   // ─── Video layer ────────────────────────────────────────────────────────────
   const relativeTime = currentTimeSec - clipStartSec;
-  const autoSplitSeam = layoutType === 'standard' && height > width
+  // Hook card (full-frame layouts only): the video in a card that grows to full frame.
+  const hookOpts = hookOptionsFrom(styleConfig.export);
+  const hk = hookOpts && layoutType === 'standard'
+    ? hookRectAt(relativeTime, hookEndSec(clip.entries || [], clipStartSec, hookOpts), width, height, hookOpts) : null;
+  const autoSplitSeam = !hk && layoutType === 'standard' && height > width
     ? drawAutoSplitLayout(ctx, video, job.autoSplitFrame, width, height, styleConfig.export) : null;
 
-  if (autoSplitSeam !== null) {
+  if (hk) {
+    ctx.fillStyle = hookOpts!.bg ?? '#000000';
+    ctx.fillRect(0, 0, width, height);
+    const r = hk.rect;
+    const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+    ctx.save();
+    ctx.beginPath();
+    roundRect(ctx, r.x, r.y, r.w, r.h, r.radius);
+    ctx.clip();
+    ctx.translate(r.x, r.y);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, r.w, r.h);
+    drawVideoFrame(ctx, video, r.w, r.h, faceCenter, bgZoom, punch, job.videoLook);
+    ctx.restore();
+  } else if (autoSplitSeam !== null) {
     // The two verified crops have already filled the frame.
   } else if ((layoutType === 'hybrid') && relativeTime >= pipStartSec && relativeTime <= pipEndSec && pipConfig) {
     drawPIPLayout(ctx, video, pipConfig, width, height, faceCenter);
@@ -156,13 +184,37 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.fillRect(0, 0, width, height);
     // Auto zoom applies to the speaker footage only — B-roll frames pass
     // their own bgZoom (Ken Burns) and are left alone.
-    const punch = styleConfig.export?.auto_zoom && job.bgZoom === undefined
-      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec) : 1;
-    drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom, punch);
+    const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+    drawVideoFrame(ctx, video, width, height, faceCenter, bgZoom, punch, job.videoLook);
     ctx.restore();
   }
 
   job.afterVideo?.(ctx);
+
+  // ─── Colour: the template's filter and your adjustments ─────────────────
+  // Only over the video (and B-roll) area, like the preview: the opening
+  // card, the boxed video, or the whole frame. Post cards and frame
+  // backgrounds keep their own colours.
+  const grade = videoGradeFilter(styleConfig.export);
+  const vig = videoVignette(styleConfig.export);
+  if ((grade !== 'none' && 'filter' in ctx) || vig > 0.001) {
+    const boxR = layoutType === 'boxed' ? getBoxRect(width, height, { widthPct: styleConfig.export?.box_width, heightPct: styleConfig.export?.box_height,
+      yPct: styleConfig.export?.box_y, radius: styleConfig.export?.box_radius }) : null;
+    const area = hk ? { x: hk.rect.x, y: hk.rect.y, w: hk.rect.w, h: hk.rect.h, r: hk.rect.radius }
+      : boxR ? { x: boxR.x, y: boxR.y, w: boxR.w, h: boxR.h, r: boxR.radius } : { x: 0, y: 0, w: width, h: height, r: 0 };
+    const clipTo = () => { ctx.beginPath(); roundRect(ctx, area.x, area.y, area.w, area.h, area.r); ctx.clip(); };
+    if (grade !== 'none' && 'filter' in ctx) {
+      ctx.save(); clipTo();
+      ctx.filter = grade;
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(ctx.canvas as CanvasImageSource, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+      ctx.restore();
+    }
+    // The vignette sits on the card or the whole frame (the preview draws it there too).
+    const v = hk ? area : { x: 0, y: 0, w: width, h: height, r: 0 };
+    if (vig > 0.001) { ctx.save(); ctx.beginPath(); roundRect(ctx, v.x, v.y, v.w, v.h, v.r); ctx.clip(); ctx.translate(v.x, v.y); drawVignette(ctx, v.w, v.h, vig); ctx.restore(); }
+  }
 
   // ─── Logo overlay ───────────────────────────────────────────────────────────
   // On post cards the logo is the avatar, not a separate overlay.
@@ -179,9 +231,12 @@ export function renderFrame(job: FrameRenderJob): void {
   // ─── Title overlay ──────────────────────────────────────────────────────────
   const titleStyle = styleConfig.title;
   // On a post card the title is the post text (drawn with the frame).
-  const titleTimeOk = !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
+  // With a hook card the title belongs to the card: it shows with it and slides away as it grows.
+  const titleTimeOk = hookOpts && layoutType === 'standard' ? !!hk : !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
   if (clip.title && titleTimeOk && !(layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame))) {
-    drawTitleOverlay(ctx, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors), width, height);
+    const ts = titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors);
+    if (hk) { ts.offsetY = -hk.p * height * 0.3; ts.alpha = 1 - hk.p; }
+    drawTitleOverlay(ctx, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, ts, width, height);
   }
 
   // ─── Subtitle overlay ───────────────────────────────────────────────────────
@@ -192,6 +247,8 @@ export function renderFrame(job: FrameRenderJob): void {
     captionStyle.keywordHighlight = !!styleConfig.export?.keyword_highlight;
     captionStyle.autoEmoji = !!styleConfig.export?.auto_emoji;
     captionStyle.censor = !!styleConfig.export?.censor_captions;
+    const wm = styleConfig.export?.caption_watermark;
+    if (wm?.text?.trim()) Object.assign(captionStyle, { tagText: wm.text, tagColor: wm.color, tagOpacity: wm.opacity, tagScale: wm.scale, tagFont: wm.font });
     if (clip.edits?.speakerTurns?.length) captionStyle.entrySpeakers = entrySpeakers(entries, clip.edits.speakerTurns);
     if (!isTranslated(styleConfig.export?.caption_language, clip)) {
       captionStyle.keywords = clip.keywords;
@@ -205,6 +262,7 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.positionX = 50;
       captionStyle.textAlign = 'center';
     }
+    if (hk) captionStyle.visualCenterY = hookCaptionCenter(hk.rect, hk.p, height - captionStyle.marginV - captionStyle.fontSize * 0.35);
     drawSubtitleOverlay(ctx, entries, currentTimeSec, clipStartSec, captionStyle, width, height);
   }
 
@@ -330,9 +388,22 @@ function drawVideoFrame(
   faceCenter?: { x: number; y: number } | null,
   bgZoom = 1,
   punchZoom = 1,
+  look?: VideoLook | null,
 ): void {
-  // Cover-fit: maintain aspect ratio, crop to fill
   const size = sourceSize(source);
+  if (look?.fit === 'glow') {
+    // The whole picture on a soft glow (wide photos), with the slow zoom.
+    drawGlowBg(ctx, { x: 0, y: 0, w: width, h: height });
+    const k = Math.min(width / (size.w || width), height / (size.h || height)) * (bgZoom || 1);
+    const dw = (size.w || width) * k, dh = (size.h || height) * k;
+    const gf = gradeFilter(look.grade);
+    if (gf !== 'none' && 'filter' in ctx) ctx.filter = gf;
+    ctx.drawImage(source as CanvasImageSource, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    if ('filter' in ctx) ctx.filter = 'none';
+    if (look.hud) drawHud(ctx, { x: 0, y: 0, w: width, h: height }, look.t ?? 1);
+    return;
+  }
+  // Cover-fit: maintain aspect ratio, crop to fill
   const vw = size.w || width;
   const vh = size.h || height;
   const scale = Math.max(width / vw, height / vh);
@@ -367,7 +438,11 @@ function drawVideoFrame(
     sx = clamp(sx, width - sw, 0);
     sy = clamp(sy, height - sh, 0);
   }
+  const gf = gradeFilter(look?.grade);
+  if (gf !== 'none' && 'filter' in ctx) ctx.filter = gf;
   ctx.drawImage(source as CanvasImageSource, sx, sy, sw, sh);
+  if (gf !== 'none' && 'filter' in ctx) ctx.filter = 'none';
+  if (look?.hud) drawHud(ctx, { x: 0, y: 0, w: width, h: height }, look.t ?? 1);
 }
 
 function clamp(v: number, min: number, max: number): number {

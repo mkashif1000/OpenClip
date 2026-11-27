@@ -11,6 +11,8 @@ export interface TitleConfig {
   bg_color: string; bg_opacity: number; padding: number; position: string;
   position_y?: number; border_radius?: number; max_chars_per_line: number | null;
   highlight_color?: string; accent_color?: string; max_width?: number;
+  line2_color?: string; line2_scale?: number; caps_bold?: boolean;
+  layout?: import('./overlays').TitleLayout;
 }
 
 /** Keep title presets and custom typography identical in preview and export. */
@@ -26,5 +28,7 @@ export function titleStyleFromConfig(style: TitleConfig, width: number, height: 
     position: style.position as 'top' | 'center' | 'bottom', positionY: style.position_y,
     borderRadius: style.border_radius, maxCharsPerLine: style.max_chars_per_line ?? undefined,
     maxWidthPct: style.max_width, highlightColor: style.highlight_color, accentColor: style.accent_color, wordColors,
+    line2Color: style.line2_color, line2Scale: style.line2_scale, capsBold: style.caps_bold,
+    layout: style.layout,
   }, width, height);
 }

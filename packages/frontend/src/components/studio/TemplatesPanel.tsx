@@ -1,3 +1,4 @@
+import { TemplateDetailsModal } from '@/components/templates/TemplateDetails';
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Upload, ClipboardPaste, RotateCcw, Check } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
@@ -34,6 +35,7 @@ export function TemplatesPanel({ history }: { history: StudioHistory }) {
   const [name, setName] = useState('');
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
 
   useEffect(() => {
     const load = () => { dbGetTemplates().then(setSaved).catch(() => {}); };
@@ -80,15 +82,17 @@ export function TemplatesPanel({ history }: { history: StudioHistory }) {
 
   return (
     <div className="space-y-6">
+      <TemplateDetailsModal open={!!settingsFor} onClose={() => setSettingsFor(null)} title={`${settingsFor} settings`} withSettings />
       <p className="text-[13px] leading-5 text-text-muted">A template sets the captions, title and layout of every clip at once. Fine-tune anything afterwards in the other tabs; undo takes it back.</p>
 
       {saved.length > 0 && (
         <section aria-labelledby="tpl-yours" className="space-y-2.5">
           <h3 id="tpl-yours" className="text-sm font-semibold text-text">Yours</h3>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
             {saved.map((t) => (
               <div key={t.template_id} className="relative min-w-0">
-                <TemplateGalleryCard template={asCard(t)} onClick={() => applySaved(t)} selected={current === `saved:${t.template_id}`} label={`Use ${t.name}`} />
+                <TemplateGalleryCard template={asCard(t)} onClick={() => applySaved(t)} selected={current === `saved:${t.template_id}`} label={`Use ${t.name}`}
+                  onSettings={() => void (async () => { if (current !== `saved:${t.template_id}`) await applySaved(t); setSettingsFor(t.name); })()} />
                 <SavedMenu
                   template={t}
                   onRename={async () => {
@@ -125,9 +129,10 @@ export function TemplatesPanel({ history }: { history: StudioHistory }) {
             <h3 id={`tpl-${g.key}`} className="text-sm font-semibold text-text">{g.title}</h3>
             <p className="text-xs text-text-dim">{g.text}</p>
           </div>
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
             {PODCAST_TEMPLATES.filter((t) => (t.category ?? 'podcast') === g.key).map((t) => (
-              <TemplateGalleryCard key={t.id} template={t} onClick={() => applyPremade(t)} selected={current === t.id} />
+              <TemplateGalleryCard key={t.id} template={t} onClick={() => applyPremade(t)} selected={current === t.id}
+                onSettings={() => void (async () => { if (current !== t.id) await applyPremade(t); setSettingsFor(t.name); })()} />
             ))}
           </div>
         </section>

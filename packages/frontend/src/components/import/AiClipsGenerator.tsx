@@ -22,6 +22,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { buildClipPrompt, CHATBOTS, CLIP_GOALS } from '@/lib/clipPrompt';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { QuickModelPicker } from './QuickModelPicker';
 import {
   buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra, splitTranscript, LONG_TRANSCRIPT_WORDS,
   loadTaste, tasteNote, recordTaste, clearTaste, type Topic,
@@ -61,7 +62,6 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
 
   // Optional OpenRouter key: one-click runs instead of copy and paste.
   const openrouterKey = useSettingsStore((s) => s.openrouterKey);
-  const openrouterModel = useSettingsStore((s) => s.openrouterModel);
   const auto = !!openrouterKey;
   const [optsOpen, setOptsOpen] = useState(false);
   const [manual, setManual] = useState(false);
@@ -392,11 +392,12 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
               {busy ? 'Finding clips…' : clips.length ? 'Find clips again' : 'Find clips'}
             </button>
+            <QuickModelPicker disabled={busy} />
             {busy && <button type="button" onClick={() => abortRef.current?.abort()} className="text-xs text-text-muted underline underline-offset-2">Stop</button>}
           </div>
           <p className="mt-2 text-xs text-text-dim">
-            Model: {openrouterModel === 'openrouter/free' ? 'any free model' : openrouterModel ? openrouterModel.replace(/:free$/, '') : 'best available free model'} ·{' '}
-            <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="underline underline-offset-2 hover:text-text">Change</button>
+            Strengths and limits of each model:{' '}
+            <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="underline underline-offset-2 hover:text-text">compare models</button>
           </p>
           {busy && <p className="mt-2 text-xs text-text-dim" aria-live="polite">Free models can take up to a minute on long videos.</p>}
           {tooLong && !ranges.length && <p className="mt-2 flex items-start gap-1.5 text-[13px] text-warning"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Long transcript (~{words.toLocaleString()} words). Pick topics first, or choose a model that reads more in Settings → AI chat.</p>}

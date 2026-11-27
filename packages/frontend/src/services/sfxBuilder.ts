@@ -140,6 +140,8 @@ export async function buildSfxTrack(
   events: Array<{ t: number; kind: AutoSfxKind }>,
   outputDurationSec: number,
   sampleRate = 44100,
+  /** Sound for B-roll cuts (the template's choice). */
+  brollSound?: string,
 ): Promise<Uint8Array | null> {
   if (!events.length || outputDurationSec <= 0) return null;
   const { sfxSamples, sfxSyncSec, mixInto, loadSfxCatalog } = await import('@/lib/sfxSounds');
@@ -156,7 +158,7 @@ export async function buildSfxTrack(
   for (const e of events) {
     let data: Float32Array | null = null, lead = 0;
     if (library) {
-      const id = AUTO_SOUND[e.kind];
+      const id = e.kind === 'whoosh' && brollSound ? brollSound : AUTO_SOUND[e.kind];
       data = await sfxSamples(id, sampleRate).catch(() => null);
       lead = sfxSyncSec(id);
     }

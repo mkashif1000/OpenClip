@@ -1,3 +1,4 @@
+import { addToLibrary, cachedLibrary, loadLibrary, removeFromLibrary } from '@/services/brollLibrary';
 /**
  * Sound effects for clips.
  *
@@ -73,9 +74,19 @@ export function sfxSyncSec(sound: string): number {
 export interface UserSfx { id: string; label: string; fileId: string; duration: number }
 const USER_KEY = 'openclip_user_sfx_v1';
 
+/** Your sounds: older uploads plus every sound effect in your library. */
 export function userSfx(): UserSfx[] {
+  let own: UserSfx[] = [];
+  try { own = JSON.parse(localStorage.getItem(USER_KEY) || '[]') as UserSfx[]; } catch { /* none */ }
+  const lib = cachedLibrary().filter((x) => x.kind === 'audio' && x.role === 'sfx')
+    .map((x) => ({ id: x.id, label: x.name.replace(/\.[^.]+$/, '').slice(0, 40), fileId: x.fileId, duration: x.duration ?? 0 }));
+  return [...own, ...lib];
+}
+function storedSfx(): UserSfx[] {
   try { return JSON.parse(localStorage.getItem(USER_KEY) || '[]') as UserSfx[]; } catch { return []; }
 }
+// Read the library once so its sounds are listed right away.
+void loadLibrary().then(() => window.dispatchEvent(new Event('openclip:sfx-changed'))).catch(() => {});
 function saveUserSfx(list: UserSfx[]): void {
   try { localStorage.setItem(USER_KEY, JSON.stringify(list)); } catch { /* full */ }
   window.dispatchEvent(new Event('openclip:sfx-changed'));
@@ -85,18 +96,18 @@ export async function addUserSfx(file: File): Promise<UserSfx> {
   const buf = await file.arrayBuffer();
   const decoded = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(buf.slice(0));
   if (decoded.duration > 30) throw new Error('Sound effects can be up to 30 seconds long.');
-  const { opfsWriteFile } = await import('@/services/opfs');
-  const id = `sfx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  await opfsWriteFile(id, file);
-  const item: UserSfx = { id, label: file.name.replace(/\.[^.]+$/, '').slice(0, 40), fileId: id, duration: decoded.duration };
-  saveUserSfx([item, ...userSfx()]);
-  return item;
+  // New sounds go into your library, so they're managed with everything else.
+  const [it] = await addToLibrary([file], { role: 'sfx' });
+  if (!it) throw new Error('Couldn’t add that sound.');
+  window.dispatchEvent(new Event('openclip:sfx-changed'));
+  return { id: it.id, label: it.name.replace(/\.[^.]+$/, '').slice(0, 40), fileId: it.fileId, duration: decoded.duration };
 }
 
 export async function removeUserSfx(id: string): Promise<void> {
-  const it = userSfx().find((x) => x.id === id);
+  if (id.startsWith('lib_')) { await removeFromLibrary([id]); window.dispatchEvent(new Event('openclip:sfx-changed')); return; }
+  const it = storedSfx().find((x) => x.id === id);
   if (it) { const { opfsDeleteFile } = await import('@/services/opfs'); await opfsDeleteFile(it.fileId); }
-  saveUserSfx(userSfx().filter((x) => x.id !== id));
+  saveUserSfx(storedSfx().filter((x) => x.id !== id));
 }
 
 const cache = new Map<string, Promise<Float32Array | null>>();
@@ -164,12 +175,28 @@ export function sfxLabel(sound: string): string {
 }
 
 /** Mix a sound into an interleaved stereo track starting at `atSec` (may be negative: its start is cut off). */
-export function mixInto(track: Float32Array, samples: Float32Array, sampleRate: number, atSec: number, volume = 1): void {
+/** Gain at frame i of a sound `frames` long, with linear fades (seconds). */
+export function sfxGain(i: number, frames: number, sampleRate: number, volume: number, fadeIn = 0, fadeOut = 0): number {
+  let g = volume;
+  const fi = fadeIn * sampleRate, fo = fadeOut * sampleRate;
+  if (fi > 1 && i < fi) g *= i / fi;
+  if (fo > 1 && i > frames - fo) g *= Math.max(0, (frames - i) / fo);
+  return g;
+}
+
+export function mixInto(track: Float32Array, samples: Float32Array, sampleRate: number, atSec: number, volume = 1, fadeIn = 0, fadeOut = 0): void {
   const startFrame = Math.floor(atSec * sampleRate);
   const skip = startFrame < 0 ? -startFrame * 2 : 0;
   const start = Math.max(0, startFrame) * 2;
   const len = Math.min(samples.length - skip, track.length - start);
-  for (let i = 0; i < len; i++) track[start + i] += samples[skip + i] * volume;
+  const frames = samples.length / 2;
+  for (let i = 0; i < len; i++) track[start + i] += samples[skip + i] * sfxGain((skip + i) >> 1, frames, sampleRate, volume, fadeIn, fadeOut);
+}
+
+/** About how long a sound lasts (for the timeline), in seconds. */
+export function sfxDurSec(sound: string): number {
+  if (sound.startsWith('file:')) return userSfx().find((u) => `file:${u.fileId}` === sound)?.duration || 1;
+  return sfxEntry(sound)?.dur || 0.8;
 }
 
 // ─── Preview ────────────────────────────────────────────────────────────
@@ -184,7 +211,7 @@ export function warmSfx(sounds: string[]): void {
 }
 
 /** Play a sound now (for previews and the editor). `offsetSec` skips its start. */
-export async function playSfx(sound: string, volume = 1, offsetSec = 0): Promise<void> {
+export async function playSfx(sound: string, volume = 1, offsetSec = 0, fadeIn = 0, fadeOut = 0): Promise<void> {
   ctx ??= new AudioContext();
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
   const sr = ctx.sampleRate;
@@ -193,7 +220,7 @@ export async function playSfx(sound: string, volume = 1, offsetSec = 0): Promise
   const frames = data.length / 2;
   const buf = ctx.createBuffer(2, frames, sr);
   const l = buf.getChannelData(0), r = buf.getChannelData(1);
-  for (let i = 0; i < frames; i++) { l[i] = data[i * 2] * volume; r[i] = data[i * 2 + 1] * volume; }
+  for (let i = 0; i < frames; i++) { const g = sfxGain(i, frames, sr, volume, fadeIn, fadeOut); l[i] = data[i * 2] * g; r[i] = data[i * 2 + 1] * g; }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.connect(ctx.destination);

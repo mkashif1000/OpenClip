@@ -1,3 +1,5 @@
+import { timeToSeconds } from '@viral-clipper/shared/utils';
+import { useProjectStore } from '@/stores/projectStore';
 import { useState, useEffect } from 'react';
 import { Download, Film, Play, X, ChevronLeft, ChevronRight, FolderArchive, Loader2, Share2, Copy, Check, FileCode2 } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
@@ -148,40 +150,92 @@ export function OutputGallery() {
   );
 }
 
+/** What goes in the zip (remembered). */
+interface ZipOptions { videos: boolean; thumbnails: boolean; text: boolean; timestamps: boolean }
+const ZIP_KEY = 'openclip_zip_options';
+const readZipOpts = (): ZipOptions => { try { return { videos: true, thumbnails: true, text: true, timestamps: true, ...JSON.parse(localStorage.getItem(ZIP_KEY) || '{}') }; } catch { return { videos: true, thumbnails: true, text: true, timestamps: true }; } };
+
+const mmss = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+
+/** A readable text file: every clip's title, post caption, hashtags and its captions. */
+function captionsText(clips: ClipData[], timestamps: boolean): string {
+  const nl = String.fromCharCode(10);
+  const out: string[] = [`OpenClip export: ${clips.length} clip${clips.length === 1 ? '' : 's'}`, `Made ${new Date().toLocaleString()}`, ''];
+  clips.forEach((c, k) => {
+    const title = c.edits?.customTitle || c.title || `Clip ${k + 1}`;
+    out.push('='.repeat(60), `${k + 1}. ${title}`, '='.repeat(60));
+    out.push(`File: ${getClipFilename(c, c.index)}`, `Length: ${mmss(c.duration)}`, '');
+    if (c.description) out.push('Post caption:', c.description, '');
+    if (c.hashtags?.length) out.push(`Hashtags: ${c.hashtags.join(' ')}`, '');
+    if (c.comment_questions?.length) out.push(`Comment question: ${c.comment_questions[0]}`, '');
+    out.push('Captions:');
+    for (const e of c.entries ?? []) {
+      const t = timeToSeconds(e.start) - c.start_time;
+      out.push(timestamps ? `[${mmss(t)}] ${e.text}` : e.text);
+    }
+    out.push('');
+  });
+  return out.join(nl);
+}
+
 function DownloadAllButton({ clips, blobs }: { clips: ClipData[]; blobs: Record<string, Blob> }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [opts, setOpts] = useState<ZipOptions>(readZipOpts);
+  const setOpt = (k: keyof ZipOptions, v: boolean) => { const n = { ...opts, [k]: v }; setOpts(n); try { localStorage.setItem(ZIP_KEY, JSON.stringify(n)); } catch { /* ignore */ } };
+  const videoId = useProjectStore((st) => st.currentProject?.video_file?.path);
 
   const handleDownloadAll = async () => {
-    setBusy(true);
+    setBusy('Packing…');
     try {
       const { createZip } = await import('@/services/zip');
-      const entries = [];
-      for (const clip of clips) {
-        const blob = blobs[clip.clip_id];
-        if (!blob) continue;
-        entries.push({
-          name: getClipFilename(clip, clip.index),
-          data: new Uint8Array(await blob.arrayBuffer()),
-        });
+      const entries: Array<{ name: string; data: Uint8Array }> = [];
+      const done = clips.filter((c) => blobs[c.clip_id]);
+      if (opts.videos) for (const clip of done) {
+        entries.push({ name: `videos/${getClipFilename(clip, clip.index)}`, data: new Uint8Array(await blobs[clip.clip_id].arrayBuffer()) });
       }
-      if (entries.length) {
-        downloadBlob(createZip(entries), 'openclip_clips.zip');
+      if (opts.thumbnails && videoId) {
+        const [{ renderThumbnail, savedThumbStyle }] = await Promise.all([import('@/services/thumbnailStyle')]);
+        const style = savedThumbStyle();
+        for (let i = 0; i < done.length; i++) {
+          setBusy(`Thumbnail ${i + 1} of ${done.length}…`);
+          try {
+            const jpg = await renderThumbnail(videoId, done[i], style);
+            entries.push({ name: `thumbnails/${getClipFilename(done[i], done[i].index).replace(/\.mp4$/i, '_thumbnail.jpg')}`, data: new Uint8Array(await jpg.arrayBuffer()) });
+          } catch (err) { console.warn('Thumbnail skipped:', err); }
+        }
       }
+      if (opts.text) entries.push({ name: 'captions.txt', data: new TextEncoder().encode(captionsText(done, opts.timestamps)) });
+      if (entries.length) downloadBlob(createZip(entries), 'openclip_clips.zip');
     } catch (err) {
       console.error('ZIP download failed:', err);
     }
-    setBusy(false);
+    setBusy(null);
   };
 
+  const box = (k: keyof ZipOptions, label: string) => (
+    <label className="flex items-center gap-2 py-0.5 text-xs text-text-muted"><input type="checkbox" checked={opts[k]} onChange={(e) => setOpt(k, e.target.checked)} className="accent-[var(--color-accent)]" />{label}</label>
+  );
   return (
-    <button
-      onClick={handleDownloadAll}
-      disabled={busy}
-      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-text border border-white/12 text-xs font-medium disabled:opacity-50"
-    >
-      {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderArchive className="w-3.5 h-3.5" />}
-      Download all (.zip)
-    </button>
+    <div className="flex items-center gap-1">
+      <button
+        onClick={() => void handleDownloadAll()}
+        disabled={!!busy || (!opts.videos && !opts.thumbnails && !opts.text)}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-l-lg bg-white/8 hover:bg-white/15 text-text border border-white/12 text-xs font-medium disabled:opacity-50"
+      >
+        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderArchive className="w-3.5 h-3.5" />}
+        {busy ?? 'Download all (.zip)'}
+      </button>
+      <details className="relative">
+        <summary className="flex h-[30px] cursor-pointer list-none items-center rounded-r-lg border border-white/12 bg-white/8 px-2 text-xs text-text-muted hover:bg-white/15 [&::-webkit-details-marker]:hidden" title="What goes in the zip">▾</summary>
+        <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl bg-panel p-3 shadow-xl ring-1 ring-white/10">
+          <p className="mb-1 text-xs font-semibold text-text">In the zip</p>
+          {box('videos', 'Rendered videos')}
+          {box('thumbnails', 'Thumbnails (your thumbnail style)')}
+          {box('text', 'captions.txt: titles, post captions, hashtags and captions')}
+          {opts.text && <div className="pl-5">{box('timestamps', 'Timestamps on caption lines')}</div>}
+        </div>
+      </details>
+    </div>
   );
 }
 

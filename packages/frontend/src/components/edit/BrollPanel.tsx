@@ -12,9 +12,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
+  ChevronDown, Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
 } from 'lucide-react';
-import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
+import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, resolveOut, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
+import { GradeTiles, TransitionTiles } from './TransitionTiles';
+import { GoogleG } from '@/components/ui/GoogleG';
 import type { ClipBroll, ClipData, Project } from '@/types';
 import { isPortraitFormat, formatAspect } from '@/types';
 import type { BrollCandidate } from '@/services/brollService';
@@ -48,6 +50,9 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
   const pexelsKey = useSettingsStore((s) => s.pexelsKey);
   const pixabayKey = useSettingsStore((s) => s.pixabayKey);
   const format = useStyleStore((s) => s.styles.export.format);
+  const look = useStyleStore((s) => s.styles.export);
+  // The template's B-roll style for new pieces.
+  const newStyle = { transition: look.broll_transition ?? 'fade', ...(look.broll_grade ? { grade: look.broll_grade } : {}) } as const;
   const vertical = isPortraitFormat(format);
   const hasKey = !!(pexelsKey || pixabayKey);
 
@@ -102,6 +107,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
       const { generateAutoBroll } = await import('@/services/brollAuto');
       const result = await generateAutoBroll({
         project, clip, vertical, signal: ctrl.signal, onStatus: setStatus,
+        density: look.broll_density, transition: look.broll_transition, grade: look.broll_grade,
       });
       if (!result.items.length) {
         setStatus(null);
@@ -160,7 +166,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
       ?? (opts.atMoment ? list.find((b) => Math.abs(b.startSec - item.startSec) < 0.3)?.id ?? null : null);
     const old = swapId ? list.find((b) => b.id === swapId) : undefined;
     if (old) {
-      onChange(list.map((b) => (b.id === old.id ? { ...old, fileId: item.fileId, kind: item.kind, label: item.label, crop: null } : b)));
+      onChange(list.map((b) => (b.id === old.id ? { ...old, fileId: item.fileId, kind: item.kind, label: item.label, crop: null, scene: item.scene, bigWord: undefined } : b)));
       onSelect(old.id);
       setReplacing(null);
       setStatus(`Replaced “${old.label || 'B-roll'}”. Timing, transition and position kept.`);
@@ -215,7 +221,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
         fileId,
         label: file.name.replace(/\.[^.]+$/, ''),
         kind: isImage ? 'image' : 'video',
-        transition: 'fade',
+        ...newStyle,
       };
       await commit(item, { atMoment });
     } catch {
@@ -232,8 +238,8 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
       ...placeAtPlayhead(len, at),
       fileId: it.fileId,
       label: it.name.replace(/\.[^.]+$/, ''),
-      kind: it.kind,
-      transition: 'fade',
+      kind: it.kind === 'image' ? 'image' : 'video',
+      ...newStyle,
     };
     await commit(item, { atMoment });
   };
@@ -297,99 +303,32 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
       )}
       {(selected || replacingItem) && <p className="pt-1 text-xs font-semibold uppercase tracking-wide text-text-dim">Add more B-roll</p>}
 
-      {/* Your own footage first: works with no keys at all. */}
-      <div
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => { e.preventDefault(); setDragOver(false); void uploadOwn(e.dataTransfer.files?.[0] ?? null); }}
-        className={cn('rounded-xl border border-dashed p-3.5 transition-colors', dragOver ? 'border-accent bg-accent/10' : 'border-white/15 bg-white/[.02]')}
-      >
+      {/* 1. Search: Google Images (no key) and free stock videos */}
+      <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
         <div className="flex items-center gap-3">
+          <GoogleG className="h-5 w-5 shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-text">Add your own</p>
-            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">A video or photo, placed at the playhead. Or drop a file here.</p>
+            <p className="text-sm font-semibold text-text">Search Google Images</p>
+            <p className="mt-0.5 text-[12px] leading-4 text-text-muted">Find a picture for any moment; it goes in at the playhead.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => void uploadOwn()}
-            disabled={!!adding}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-50"
-          >
-            {adding === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
-            Choose file
-          </button>
+          <button type="button" onClick={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover"><Search className="h-3.5 w-3.5" /> Search Google</button>
         </div>
-      </div>
-
-      <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} />
-      <LibraryManager open={libOpen} onClose={() => setLibOpen(false)} />
-      <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-text">Pictures</p>
-          <p className="mt-0.5 text-[13px] leading-4 text-text-muted">Search Google Images and add pictures to any moment.</p>
-        </div>
-        <button type="button" onClick={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium text-text hover:bg-white/15"><Search className="h-3.5 w-3.5" /> Search</button>
-      </div>
       {slot && (
-        <SlotSearch slot={slot} clipStart={clip.start_time} cursorAt={cursorAt} filledAt={filled}
-          cues={cues.map((c) => ({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }))}
-          onClose={() => setSlot(null)}
-          onAdd={async (file, meta, t) => {
-            const wasReplacing = !!replacingRef.current;
-            await addPhoto(file, meta, t.at, t.length ?? DEFAULT_LEN, cues.some((c) => Math.abs(c.at - t.at) < 0.05));
-            if (wasReplacing) setSlot(null);
-          }} />
-      )}
-
-
-      {/* Auto */}
-      <div className="rounded-xl border border-white/10 bg-white/[.03] p-3.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-text">Auto B-roll</p>
-            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">
-              {cues.length
-                ? `${cues.length} AI-suggested ${cues.length === 1 ? 'moment' : 'moments'} for this clip`
-                : 'Finds visual moments from the transcript'}
-              {libItems?.length ? ', your library first' : ''}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void runAuto()}
-            disabled={!canAuto || autoBusy}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-40"
-          >
-            {autoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
-            {autoBusy ? 'Working…' : brolls.length ? 'Redo' : 'Generate'}
-          </button>
-        </div>
-        {cues.length > 0 && (
-          <ul className="mt-3 space-y-1.5" aria-label="B-roll moments">
-            {cues.map((c, i) => {
-              const done = filled(c.at);
-              return (
-                <li key={`${c.at}-${i}`} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
-                  <button type="button" onClick={() => onSeek(c.at)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to this moment">
-                    {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <Lightbulb className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
-                    <span className="font-mono text-xs text-text-dim">{fmt(c.at - clip.start_time)}</span>
-                    <span className="truncate text-[13px] text-text">{c.query}</span>
-                  </button>
-                  <button type="button" onClick={() => { setCursorAt(getPlayhead()); onSeek(c.at); setSlot({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }); }}
-                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Picture</button>
-                  <button type="button" disabled={!hasKey} title={hasKey ? 'Search stock videos' : 'Needs a free Pexels or Pixabay key'}
-                    onClick={() => { onSeek(c.at); void runSearch(c.query); }}
-                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-40">Video</button>
-                </li>
-              );
-            })}
-          </ul>
+          <SlotSearch slot={slot} clipStart={clip.start_time} cursorAt={cursorAt} filledAt={filled}
+            cues={cues.map((c) => ({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }))}
+            onClose={() => setSlot(null)}
+            onAdd={async (file, meta, t) => {
+              const wasReplacing = !!replacingRef.current;
+              await addPhoto(file, meta, t.at, t.length ?? DEFAULT_LEN, cues.some((c) => Math.abs(c.at - t.at) < 0.05));
+              if (wasReplacing) setSlot(null);
+            }} />
         )}
-        {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
-      </div>
-
-      {/* Search */}
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+            <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /> Stock videos (Pexels, Pixabay)
+          </summary>
+          <div className="pt-2">
       <div>
         <form
           onSubmit={(e) => { e.preventDefault(); void runSearch(); }}
@@ -441,6 +380,85 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
           </>
         )}
       </div>
+          </div>
+        </details>
+      </div>
+
+      {/* 2. Your own */}
+      {/* Your own footage first: works with no keys at all. */}
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); void uploadOwn(e.dataTransfer.files?.[0] ?? null); }}
+        className={cn('rounded-xl border border-dashed p-3.5 transition-colors', dragOver ? 'border-accent bg-accent/10' : 'border-white/15 bg-white/[.02]')}
+      >
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-text">Add your own</p>
+            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">A video or photo, placed at the playhead. Or drop a file here.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void uploadOwn()}
+            disabled={!!adding}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-50"
+          >
+            {adding === 'upload' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
+            Choose file
+          </button>
+        </div>
+      </div>
+
+      {/* 3. Autofill */}
+      <div className="rounded-xl border border-white/10 bg-white/[.03] p-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-text">Autofill B-roll</p>
+            <p className="mt-0.5 text-[13px] leading-4 text-text-muted">
+              {cues.length
+                ? `${cues.length} AI-suggested ${cues.length === 1 ? 'moment' : 'moments'} for this clip`
+                : 'Finds visual moments from the transcript'}
+              {libItems?.length ? ', your library first' : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void runAuto()}
+            disabled={!canAuto || autoBusy}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-40"
+          >
+            {autoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+            {autoBusy ? 'Working…' : brolls.length ? 'Redo' : 'Generate'}
+          </button>
+        </div>
+        {cues.length > 0 && (
+          <ul className="mt-3 space-y-1.5" aria-label="B-roll moments">
+            {cues.map((c, i) => {
+              const done = filled(c.at);
+              return (
+                <li key={`${c.at}-${i}`} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
+                  <button type="button" onClick={() => onSeek(c.at)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to this moment">
+                    {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <Lightbulb className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
+                    <span className="font-mono text-xs text-text-dim">{fmt(c.at - clip.start_time)}</span>
+                    <span className="truncate text-[13px] text-text">{c.query}</span>
+                  </button>
+                  <button type="button" onClick={() => { setCursorAt(getPlayhead()); onSeek(c.at); setSlot({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }); }}
+                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Picture</button>
+                  <button type="button" disabled={!hasKey} title={hasKey ? 'Search stock videos' : 'Needs a free Pexels or Pixabay key'}
+                    onClick={() => { onSeek(c.at); void runSearch(c.query); }}
+                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-40">Video</button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
+      </div>
+
+
+      {/* 4. Your library */}
+      <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} onGoogle={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }} />
+      <LibraryManager open={libOpen} onClose={() => setLibOpen(false)} />
 
       {error && <p role="alert" className="flex items-start gap-1.5 text-[13px] leading-4 text-error"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{error}</p>}
 
@@ -528,7 +546,6 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
   };
   const setLen = (v: number) => onPatch({ endSec: Math.max(item.startSec + 0.5, Math.min(hi, item.startSec + v)) });
   const row = item.track ?? 0;
-  const section = 'space-y-1.5 border-t border-white/[0.07] pt-3';
   const cardRef = useRef<HTMLDivElement>(null);
   // Picked on the timeline: bring the card into view.
   useEffect(() => { cardRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [item.id]);
@@ -543,24 +560,35 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-text">{item.label || 'B-roll'}</p>
-          <p className="text-xs text-text-dim">{item.kind === 'image' ? 'Photo' : 'Video'} · row {row + 1} · {fmt(item.startSec - clipStart)}–{fmt(item.endSec - clipStart)}</p>
+          <p className="text-xs text-text-dim">{item.kind === 'image' ? 'Photo' : item.kind === 'scene' ? 'Scene' : 'Video'} · row {row + 1} · {fmt(item.startSec - clipStart)}–{fmt(item.endSec - clipStart)}</p>
         </div>
         <button type="button" onClick={onDone} className="shrink-0 rounded-lg px-2.5 py-1 text-xs text-text-muted ring-1 ring-white/15 hover:text-text">Done</button>
       </div>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={onReplace} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black"><RefreshCw className="h-3.5 w-3.5" /> Replace</button>
-        <button type="button" onClick={() => setCropOpen(true)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><CropIcon className="h-3.5 w-3.5" /> {item.crop ? 'Change crop' : 'Crop'}</button>
+        {item.kind !== 'scene' && <button type="button" onClick={() => setCropOpen(true)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><CropIcon className="h-3.5 w-3.5" /> {item.crop ? 'Change crop' : 'Crop'}</button>}
         <button type="button" onClick={() => onSeek(item.startSec)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><Play className="h-3.5 w-3.5" /> Go to it</button>
         <button type="button" onClick={onRemove} className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /> Remove</button>
         {cropOpen && (
-          <BrollCropModal fileId={item.fileId} kind={item.kind ?? 'video'} crop={item.crop}
+          <BrollCropModal fileId={item.fileId} kind={item.kind === 'image' ? 'image' : 'video'} crop={item.crop}
             frameAspect={item.placement ? (item.placement.w / item.placement.h) * outAspect : outAspect}
             onApply={(c) => onPatch({ crop: c })} onClose={() => setCropOpen(false)} />
         )}
       </div>
 
-      <div className={section}>
-        <p className="text-xs font-semibold text-text-muted">When</p>
+      {item.kind === 'scene' && item.scene && <SceneEditor item={item} onPatch={onPatch} outAspect={outAspect} />}
+      {item.kind === 'image' && (
+        <Drop title="Big word behind the person" open={false}>
+
+          <input aria-label="Big word behind the person" value={item.bigWord ?? ''} placeholder="e.g. ROBBED (empty = off)"
+            onChange={(e) => onPatch({ bigWord: e.target.value || undefined })}
+            className="w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+          <p className="text-xs text-text-dim">The person is cut out so the word sits behind them (needs face detection in Settings → AI models; otherwise the word sits over the photo).</p>
+        </Drop>
+      )}
+
+      <Drop title="When" open={true}>
+
         <div className="grid grid-cols-2 gap-2">
           <Stepper label="Starts at" value={item.startSec - clipStart} step={0.5} min={lo - clipStart} max={hi - len - clipStart} onChange={setStart} />
           <Stepper label="Length" value={len} step={0.5} min={0.5} max={Math.max(0.5, hi - item.startSec)} onChange={setLen} />
@@ -579,23 +607,33 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
           </div>
           <span className="text-text-dim">Higher rows show on top.</span>
         </div>
-      </div>
+      </Drop>
 
-      <div className={section}>
-        <p className="text-xs font-semibold text-text-muted">How it comes in</p>
-        <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Transition">
-          {BROLL_TRANSITIONS.map((t) => (
-            <button key={t.id} type="button" role="radio" aria-checked={(item.transition ?? 'fade') === t.id}
-              onClick={() => onPatch({ transition: t.id })}
-              className={cn('rounded-lg px-2 py-1.5 text-xs', (item.transition ?? 'fade') === t.id ? 'bg-white text-black font-semibold' : 'bg-white/5 text-text-muted hover:bg-white/10 hover:text-text')}>
-              {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <Drop title="In animation" open={false}>
 
-      <div className={section}>
-        <p className="text-xs font-semibold text-text-muted">Where on screen</p>
+        <TransitionTiles dir="in" value={item.transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(k) => onPatch({ transition: k })} />
+      </Drop>
+
+      <Drop title="Out animation" open={false}>
+
+        <TransitionTiles dir="out" value={resolveOut(item.transition, item.transitionOut)} options={BROLL_TRANSITIONS} onPick={(k) => onPatch({ transitionOut: k })} />
+      </Drop>
+
+      <Drop title="Look" open={false}>
+
+        <GradeTiles value={item.grade ?? 'none'} onPick={(g) => onPatch({ grade: g === 'none' ? undefined : g })} />
+        <label className="flex items-center justify-between gap-2 pt-1 text-xs text-text-muted">
+          <span>Show the whole picture on a soft glow <span className="text-text-dim">(wide photos)</span></span>
+          <input type="checkbox" checked={item.fit === 'glow'} onChange={(e) => onPatch({ fit: e.target.checked ? 'glow' : undefined })} className="accent-[var(--color-accent)]" />
+        </label>
+        <label className="flex items-center justify-between gap-2 text-xs text-text-muted">
+          <span>Tracking box and arrow</span>
+          <input type="checkbox" checked={!!item.hud} onChange={(e) => onPatch({ hud: e.target.checked || undefined })} className="accent-[var(--color-accent)]" />
+        </label>
+      </Drop>
+
+      <Drop title="Where on screen" open={false}>
+
         <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Position">
           {BROLL_PLACEMENTS.map((p) => (
             <button key={p.id} type="button" role="radio" aria-checked={presetId === p.id}
@@ -616,8 +654,20 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
           <SliderRow label="Left / right" value={pct(place.x + place.w / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, x: v / 100 - place.w / 2 }))} />
           <SliderRow label="Up / down" value={pct(place.y + place.h / 2)} min={0} max={100} onChange={(v) => setPlace(clampBox({ ...place, y: v / 100 - place.h / 2 }))} />
         </>}
-      </div>
+      </Drop>
     </div>
+  );
+}
+
+/** A titled dropdown inside the B-roll settings. */
+function Drop({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+  return (
+    <details open={open} className="group border-t border-white/[0.07] pt-2">
+      <summary className="flex cursor-pointer list-none items-center justify-between py-1 text-xs font-semibold text-text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+        {title}<ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-1.5 pb-1 pt-1.5">{children}</div>
+    </details>
   );
 }
 
@@ -656,5 +706,59 @@ function PlaceGlyph({ place }: { place: BrollPlacement | null }) {
       <rect x="0.5" y="0.5" width="8" height="15" rx="1.5" fill="none" stroke="currentColor" strokeOpacity="0.5" />
       <rect x={0.5 + p.x * 8} y={0.5 + p.y * 15} width={p.w * 8} height={p.h * 15} rx="1" fill="currentColor" />
     </svg>
+  );
+}
+
+/** Edit a generated scene: the post's text and highlighted phrases, or the map's country and pins. */
+function SceneEditor({ item, onPatch, outAspect }: { item: ClipBroll; onPatch: (p: Partial<ClipBroll>) => void; outAspect: number }) {
+  const scene = item.scene!;
+  const field = 'w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent';
+  const [country, setCountry] = useState(scene.type === 'map' ? scene.title : '');
+  const [pins, setPins] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (scene.type === 'post') {
+    const set = (p: Partial<typeof scene>) => onPatch({ scene: { ...scene, ...p } });
+    const hl = scene.highlights ?? [];
+    return (
+      <div className="space-y-2 border-t border-white/[0.07] pt-3">
+        <p className="text-xs font-semibold text-text-muted">Post</p>
+        <div className="grid grid-cols-2 gap-2">
+          <input aria-label="Name" value={scene.name} onChange={(e) => set({ name: e.target.value })} className={field} />
+          <input aria-label="Handle" value={scene.handle} onChange={(e) => set({ handle: e.target.value.replace(/^@/, '') })} className={field} />
+          <input aria-label="Date" value={scene.date ?? ''} placeholder="Date (optional)" onChange={(e) => set({ date: e.target.value })} className={field} />
+          <label className="flex items-center gap-2 text-xs text-text-muted"><input type="checkbox" checked={!!scene.verified} onChange={(e) => set({ verified: e.target.checked })} /> Verified</label>
+        </div>
+        <textarea aria-label="Post text" value={scene.text} rows={4} onChange={(e) => set({ text: e.target.value })} className={field} />
+        <p className="text-xs font-semibold text-text-muted">Highlight (in order, as they're said)</p>
+        {hl.map((h, i) => (
+          <div key={i} className="flex gap-2">
+            <input aria-label="Phrase to highlight" value={h.phrase} placeholder="exact words from the post" onChange={(e) => set({ highlights: hl.map((x, j) => (j === i ? { ...x, phrase: e.target.value } : x)) })} className={field} />
+            <button type="button" onClick={() => set({ highlights: hl.filter((_, j) => j !== i) })} className="rounded-lg px-2 text-xs text-text-dim ring-1 ring-white/10 hover:text-error">×</button>
+          </div>
+        ))}
+        <button type="button" onClick={() => set({ highlights: [...hl, { phrase: '' }] })} className="rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5">+ Highlight a phrase</button>
+      </div>
+    );
+  }
+  const rebuild = async () => {
+    setBusy(true); setErr(null);
+    try {
+      const parsed = pins.split('\n').map((l) => l.split(',').map((x) => x.trim())).filter((p) => p.length === 3 && p[0])
+        .map(([name, lat, lon]) => ({ name, lat: Number(lat), lon: Number(lon) })).filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+      const { buildMapScene } = await import('@/lib/mapScene');
+      const next = await buildMapScene(country, parsed, outAspect);
+      if (!next) { setErr('No country by that name. Try its English name, e.g. "Iran".'); return; }
+      onPatch({ scene: next, label: `Map: ${next.title}` });
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2 border-t border-white/[0.07] pt-3">
+      <p className="text-xs font-semibold text-text-muted">Map</p>
+      <input aria-label="Country" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="Country, e.g. Iran" className={field} />
+      <textarea aria-label="Pins" value={pins} rows={2} onChange={(e) => setPins(e.target.value)} placeholder={'Pins, one per line: Name, latitude, longitude\nNatanz, 33.72, 51.73'} className={field} />
+      <button type="button" disabled={busy} onClick={() => void rebuild()} className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black disabled:opacity-50">{busy ? 'Drawing…' : 'Update map'}</button>
+      {err && <p role="alert" className="text-xs text-error">{err}</p>}
+    </div>
   );
 }

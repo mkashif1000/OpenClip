@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import {
   Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
   Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2,
-  AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Blend, Drum, ScanEye, Maximize2, AlertTriangle,
+  AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle,
   Search, ArrowUpDown, Heart, Bookmark, ChevronDown,
   ImageDown,
 } from 'lucide-react';
@@ -467,6 +467,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 );
               })}
             </div>
+            <QualityBlock disabled={isProcessing} />
             <OptionGroup title="Framing" summary={framingSummary}>
               {faceNeeded && faceReady === false && (
                 <div className="py-3">
@@ -619,16 +620,6 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 onChange={(v) => setExportSettings({ sound_effects: v })}
                 disabled={isProcessing}
               />
-              {styles.export.broll && brollReady && (
-                <OptionToggle
-                  icon={<AudioLines className="w-3.5 h-3.5" />}
-                  title="Whoosh on B-roll cuts"
-                  subtitle="A soft sound at each cutaway."
-                  checked={!!styles.export.broll_sfx}
-                  onChange={(v) => setExportSettings({ broll_sfx: v })}
-                  disabled={isProcessing}
-                />
-              )}
             </OptionGroup>
             <OptionGroup title="Cards and transitions" summary={extrasSummary}>
               <OptionToggle
@@ -647,30 +638,13 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 onChange={(v) => setExportSettings({ outro_card: v })}
                 disabled={isProcessing}
               />
-              {styles.export.outro_card && (
-                <div className="grid grid-cols-2 gap-2 py-3 pl-11">
-                  <input aria-label="End card text" value={styles.export.outro_text ?? ''} placeholder="Follow for more"
-                    onChange={(e) => setExportSettings({ outro_text: e.target.value })}
-                    className="min-w-0 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text focus:border-accent focus:outline-none" />
-                  <input aria-label="End card handle" value={styles.export.outro_handle ?? ''} placeholder="@yourhandle"
-                    onChange={(e) => setExportSettings({ outro_handle: e.target.value })}
-                    className="min-w-0 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text focus:border-accent focus:outline-none" />
-                </div>
-              )}
-              <OptionToggle
-                icon={<Blend className="w-3.5 h-3.5" />}
-                title="Fade transitions"
-                subtitle="Fades in and out, and dips briefly to black around B-roll cutaways."
-                checked={!!styles.export.fade_transitions}
-                onChange={(v) => setExportSettings({ fade_transitions: v })}
-                disabled={isProcessing}
-              />
+              <CardCustomizer />
             </OptionGroup>
             <OptionGroup title="Heavy extras (optional)" summary={heavySummary}>
               <p className="flex gap-2 py-3 text-xs leading-5 text-text-muted">
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
                 <span>These run on this computer and make exports noticeably slower. On an older laptop or a phone, try one clip first.
-                  Dubbing is under Captions → Caption language; voice-over is in Edit → Text.</span>
+                  Dubbing is under Captions → Caption language; voice-over is in Edit → Sounds. Fades and B-roll sounds are template settings (Templates → Layout).</span>
               </p>
               <OptionToggle
                 icon={<ScanEye className="w-3.5 h-3.5" />}
@@ -683,17 +657,6 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               {styles.export.subject_tracking && objectReady === false && (
                 <div className="pb-3 pl-11"><ModelPrompt model={OBJECT_MODEL} compact /></div>
               )}
-              <OptionToggle
-                icon={<Maximize2 className="w-3.5 h-3.5" />}
-                title="Export in 4K"
-                subtitle="2160×3840 for vertical clips. Text and captions get sharper; the video itself can’t be sharper than your source. About 3–4× slower, 2–3× larger files, and may run out of memory on low-end devices."
-                checked={!!styles.export.export_4k}
-                onChange={(v) => setExportSettings({ export_4k: v })}
-                disabled={isProcessing}
-              />
-            </OptionGroup>
-            <OptionGroup title="Quality" summary={`${styles.export.preset === 'slow' ? 'Best' : styles.export.preset === 'ultrafast' ? 'Fastest' : 'Balanced'} encoding`}>
-              <div className="py-3"><ExportFormatPanel hideFormats /></div>
             </OptionGroup>
           </section>
         )}
@@ -828,3 +791,73 @@ const PHASE_LABEL: Record<string, string> = {
   encoding: 'Rendering the video…',
   muxing: 'Saving the video file…',
 };
+
+/** Resolution, frame rate and file size: the first thing people look for. */
+function QualityBlock({ disabled }: { disabled: boolean }) {
+  const exp = useStyleStore((st) => st.styles.export);
+  const set = useStyleStore((st) => st.setExportSettings);
+  const res = exp.export_res ?? (exp.export_4k ? '2160' : 'auto');
+  const chip = (on: boolean) => cn('rounded-lg px-2.5 py-1.5 text-xs font-medium ring-1 disabled:opacity-50', on ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text');
+  return (
+    <div className="mb-1 space-y-3 rounded-xl bg-white/[.03] p-3 ring-1 ring-white/[.07]">
+      <p className="text-sm font-semibold text-text">Quality</p>
+      <div className="space-y-1.5">
+        <p className="text-xs text-text-muted">Resolution</p>
+        <div role="radiogroup" aria-label="Resolution" className="flex flex-wrap gap-1.5">
+          {([['auto', 'Like the video'], ['720', '720p'], ['1080', '1080p'], ['2160', '4K']] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={res === v} disabled={disabled} className={chip(res === v)}
+              onClick={() => set({ export_res: v === 'auto' ? undefined : v, export_4k: undefined })}>{l}</button>
+          ))}
+        </div>
+        {res === '2160' && <p className="text-[11px] leading-4 text-text-dim">4K: sharper text; the video can’t be sharper than your source. 3–4× slower and bigger; may run out of memory on low-end devices.</p>}
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs text-text-muted">Frame rate</p>
+        <div role="radiogroup" aria-label="Frame rate" className="flex flex-wrap gap-1.5">
+          {([[0, 'Like the video'], [24, '24 fps'], [30, '30 fps'], [60, '60 fps']] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={(exp.frame_rate ?? 0) === v} disabled={disabled} className={chip((exp.frame_rate ?? 0) === v)}
+              onClick={() => set({ frame_rate: v ? v : undefined })}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-xs text-text-muted">Encoding</p>
+        <div role="radiogroup" aria-label="Encoding" className="flex flex-wrap gap-1.5">
+          {([['small', 'Smaller files'], ['standard', 'Standard'], ['high', 'Highest quality']] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={(exp.video_quality ?? 'standard') === v} disabled={disabled} className={chip((exp.video_quality ?? 'standard') === v)}
+              onClick={() => set({ video_quality: v === 'standard' ? undefined : v })}>{l}</button>
+          ))}
+        </div>
+        <p className="text-[11px] text-text-dim">H.264 MP4, plays everywhere. Higher quality means bigger files; uploads re-compress anyway.</p>
+      </div>
+      <details className="text-xs text-text-muted"><summary className="cursor-pointer">More (backup encoder, face tracking, safe area)</summary>
+        <div className="pt-2"><ExportFormatPanel hideFormats /></div></details>
+    </div>
+  );
+}
+
+/** Intro and end cards: what they say, how long, colours. */
+function CardCustomizer() {
+  const exp = useStyleStore((st) => st.styles.export);
+  const set = useStyleStore((st) => st.setExportSettings);
+  if (!exp.intro_card && !exp.outro_card) return null;
+  const input = 'min-w-0 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text focus:border-accent focus:outline-none';
+  return (
+    <div className="space-y-2.5 py-3 pl-11">
+      {exp.intro_card && <div className="grid grid-cols-[1fr_auto] gap-2">
+        <input aria-label="Intro card text" value={exp.intro_text ?? ''} placeholder="Intro text (empty = the clip’s title)" onChange={(e) => set({ intro_text: e.target.value || undefined })} className={input} />
+        <label className="flex items-center gap-1 text-[11px] text-text-dim"><input type="number" min={0.8} max={5} step={0.1} value={exp.intro_seconds ?? 1.6} onChange={(e) => set({ intro_seconds: Number(e.target.value) || undefined })} className={cn(input, 'w-16')} aria-label="Intro seconds" />s</label>
+      </div>}
+      {exp.outro_card && <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
+        <input aria-label="End card text" value={exp.outro_text ?? ''} placeholder="Follow for more" onChange={(e) => set({ outro_text: e.target.value })} className={input} />
+        <input aria-label="End card handle" value={exp.outro_handle ?? ''} placeholder="@yourhandle" onChange={(e) => set({ outro_handle: e.target.value })} className={input} />
+        <label className="flex items-center gap-1 text-[11px] text-text-dim"><input type="number" min={1} max={6} step={0.1} value={exp.outro_seconds ?? 2} onChange={(e) => set({ outro_seconds: Number(e.target.value) || undefined })} className={cn(input, 'w-16')} aria-label="End card seconds" />s</label>
+      </div>}
+      <div className="flex flex-wrap items-center gap-3 text-[11px] text-text-dim">
+        <label className="flex items-center gap-1.5">Text <input type="color" value={exp.card_text_color ?? '#FFFFFF'} onChange={(e) => set({ card_text_color: e.target.value })} aria-label="Card text colour" className="h-6 w-7 bg-transparent" /></label>
+        {exp.outro_card && <label className="flex items-center gap-1.5">Handle <input type="color" value={exp.card_accent ?? '#FFD43B'} onChange={(e) => set({ card_accent: e.target.value })} aria-label="Handle colour" className="h-6 w-7 bg-transparent" /></label>}
+        <label className="flex items-center gap-1.5">Background darkness <input type="range" min={0} max={0.95} step={0.05} value={exp.card_dim ?? 0.64} onChange={(e) => set({ card_dim: Number(e.target.value) })} aria-label="Background darkness" className="w-24 accent-[var(--color-accent)]" /></label>
+      </div>
+    </div>
+  );
+}

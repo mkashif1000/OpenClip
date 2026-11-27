@@ -8,6 +8,17 @@ import { LayoutEditorModal, type Rect01 } from '@/components/edit/LayoutEditorMo
 import { FORMAT_PRESETS, formatAspect, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
 import { cn } from '@/lib/cn';
 import { Chips, ColorField, Section, Segmented } from './controls';
+import { BROLL_TRANSITIONS, resolveOut } from '@viral-clipper/shared/rendering/brollFx';
+import { GradeTiles, TransitionTiles } from '@/components/edit/TransitionTiles';
+import { MUSIC_BEDS } from '@/data/musicBeds';
+
+/** Transition sounds offered for B-roll cuts (from the SFX library). */
+const CUT_SOUNDS = [
+  { value: 'whoosh-fast-soft', label: 'Soft whoosh' }, { value: 'whoosh-medium-medium', label: 'Whoosh' },
+  { value: 'whoosh-fast-hard', label: 'Hard whoosh' }, { value: 'swish-medium', label: 'Swish' },
+  { value: 'reverse-whoosh-short-soft', label: 'Reverse whoosh' }, { value: 'impact-light-firm', label: 'Light hit' },
+  { value: 'pop-small-in', label: 'Pop' },
+];
 import type { StudioHistory } from './useStudioHistory';
 
 type StudioLayout = 'standard' | 'boxed' | 'post' | 'split-2h' | 'gameplay';
@@ -108,6 +119,69 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
       <Section title="Shape" hint={`${shape} · 9:16 for TikTok, Reels, Shorts`}>
         <Segmented label="Aspect ratio" value={shape} onChange={(v) => setExp({ format: v, width: FORMAT_PRESETS[v].width, height: FORMAT_PRESETS[v].height })} options={SHAPES} />
         <p className="text-xs text-text-dim">9:16 for TikTok, Reels and Shorts. 4:5 and 1:1 for feed posts.</p>
+        <Segmented label="Frame rate" value={exp.frame_rate ?? 0} onChange={(v) => setExp({ frame_rate: v === 0 ? undefined : v })}
+          options={[{ value: 0, label: 'Like the video' }, { value: 24, label: '24 (film)' }, { value: 30, label: '30' }]} />
+      </Section>
+
+      {layout === 'standard' && (
+        <Section title="Opening card" hint={exp.hook_card ? 'On' : 'Off'} closed={!exp.hook_card} advanced={!exp.hook_card}>
+          <Toggle label="Start in a card under the title, then grow to full screen" checked={!!exp.hook_card}
+            onChange={(v) => setExp(v ? { hook_card: true, hook_seconds: exp.hook_seconds ?? 0, hook_width: exp.hook_width ?? 94, hook_height: exp.hook_height ?? 52,
+              hook_y: exp.hook_y ?? 24, hook_radius: exp.hook_radius ?? 10, hook_bg: exp.hook_bg ?? '#000000' } : { hook_card: false }, 'hook_card')} />
+          {exp.hook_card && <>
+            <NumberControl label="Grows after" value={exp.hook_seconds ?? 0} min={0} max={10} step={0.5} unit={exp.hook_seconds ? 's' : 's (0 = first sentence)'} onChange={(v) => setExp({ hook_seconds: v })} />
+            <NumberControl label="Card width" value={exp.hook_width ?? 94} min={40} max={100} unit="%" onChange={(v) => setExp({ hook_width: v })} />
+            <NumberControl label="Card height" value={exp.hook_height ?? 52} min={20} max={90} unit="%" onChange={(v) => setExp({ hook_height: v })} />
+            <NumberControl label="From the top" value={exp.hook_y ?? 24} min={0} max={70} unit="%" onChange={(v) => setExp({ hook_y: v })} />
+            <NumberControl label="Corners" value={exp.hook_radius ?? 10} min={0} max={30} unit="%" onChange={(v) => setExp({ hook_radius: v })} />
+            <ColorField label="Background" value={exp.hook_bg ?? '#000000'} onChange={(v) => setExp({ hook_bg: v })} />
+            <p className="text-xs text-text-dim">The title shows above the card and slides away as it grows. Captions sit inside the card.</p>
+          </>}
+        </Section>
+      )}
+
+      {layout === 'standard' && (
+        <Section title="Camera" hint={exp.camera_style === 'punch' ? 'Punch-ins' : exp.auto_zoom ? 'Gentle zooms' : 'Still'} closed advanced={exp.camera_style !== 'punch' && !exp.auto_zoom}>
+          <Segmented label="Zoom on the speaker" value={exp.camera_style === 'punch' ? 'punch' : exp.auto_zoom ? 'subtle' : 'off'}
+            onChange={(v) => setExp(v === 'off' ? { auto_zoom: false, camera_style: undefined } : v === 'subtle' ? { auto_zoom: true, camera_style: 'subtle' } : { camera_style: 'punch', punch_amount: exp.punch_amount ?? 1.7 }, 'camera')}
+            options={[{ value: 'off', label: 'Still' }, { value: 'subtle', label: 'Gentle' }, { value: 'punch', label: 'Punch-ins' }]} />
+          {exp.camera_style === 'punch' && <>
+            <NumberControl label="Close-up size" value={Math.round((exp.punch_amount ?? 1.7) * 100)} min={130} max={220} step={5} unit="%" onChange={(v) => setExp({ punch_amount: v / 100 })} />
+            <p className="text-xs text-text-dim">Cuts between a wide shot and a close-up on line changes and key words, like a two-camera edit. Big close-ups look soft on 1080p sources.</p>
+          </>}
+          {(exp.camera_style === 'punch' || exp.auto_zoom) && <Toggle label="Slow push-in inside each shot" checked={!!exp.push_in} onChange={(v) => setExp({ push_in: v || undefined })} />}
+          <Toggle label="Reaction shots (cut to the listener now and then)" checked={!!exp.reaction_shots} onChange={(v) => setExp({ reaction_shots: v || undefined })} />
+          {exp.reaction_shots && <p className="text-xs text-text-dim">Needs “Follow the speaker” and both people in the same shot. Shows in the export; the preview keeps the speaker.</p>}
+        </Section>
+      )}
+
+      <Section title="B-roll style" hint="For B-roll you add from now on" closed advanced={!exp.broll_transition && !exp.broll_grade && !exp.broll_density}>
+        <p className="text-xs text-text-muted">In animation</p>
+        <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} />
+        <p className="pt-1 text-xs text-text-muted">Out animation</p>
+        <TransitionTiles dir="out" value={resolveOut(exp.broll_transition, exp.broll_transition_out)} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition_out: v })} />
+        <p className="pt-1 text-xs text-text-muted">Colour</p>
+        <GradeTiles value={exp.broll_grade ?? 'none'} onPick={(v) => setExp({ broll_grade: v === 'none' ? undefined : v })} />
+        <Toggle label="Fade in and out, and dip to black around B-roll" checked={!!exp.fade_transitions} onChange={(v) => setExp({ fade_transitions: v || undefined })} />
+        <p className="text-[11px] leading-5 text-text-dim">New B-roll gets these, plus the cut sound from Sound below. Change or remove them per piece in Edit.</p>
+        <Segmented label="How much AI B-roll" value={exp.broll_density ?? 'normal'} onChange={(v) => setExp({ broll_density: v })}
+          options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} />
+      </Section>
+
+      <Section title="Sound" hint={exp.music_bed ? MUSIC_BEDS.find((b) => b.id === exp.music_bed)?.name : 'No music bed'} closed>
+        <Chips label="Music bed (when the project has no music)" value={exp.music_bed ?? 'none'} onChange={(v) => setExp({ music_bed: v === 'none' ? undefined : v })}
+          options={[{ value: 'none', label: 'None' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
+        {exp.music_bed && <>
+          <NumberControl label="Music volume" value={Math.round((exp.music_bed_volume ?? 0.14) * 100)} min={2} max={60} unit="%" onChange={(v) => setExp({ music_bed_volume: v / 100 })} />
+          <Toggle label="Lower the music while someone talks" checked={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} />
+        </>}
+        <Segmented label="Loudness" value={exp.loudness ?? 'standard'} onChange={(v) => setExp({ loudness: v })}
+          options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud (shorts)' }]} />
+        <Toggle label="No pauses at all (cuts every gap)" checked={exp.pacing === 'gapless'} onChange={(v) => setExp({ pacing: v ? 'gapless' : undefined })} />
+        <p className="text-xs text-text-dim">Your own music (Brand → Background music) plays instead of the bed.</p>
+        <Chips label="Sound on B-roll cuts" value={exp.sfx_broll ?? 'none'} onChange={(v) => { setExp({ sfx_broll: v === 'none' ? undefined : v }); if (v !== 'none') void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
+          options={[{ value: 'none', label: 'None' }, ...CUT_SOUNDS]} />
+        <Toggle label="Pops on emoji and whooshes on zoom-ins" checked={!!exp.sfx_auto} onChange={(v) => setExp({ sfx_auto: v || undefined })} />
       </Section>
 
       {(layout === 'boxed' || layout === 'post') && (

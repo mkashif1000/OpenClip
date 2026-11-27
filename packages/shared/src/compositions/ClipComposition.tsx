@@ -1,5 +1,7 @@
+import type React from 'react';
 import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleStyle } from '../rendering/overlays';
-import { AbsoluteFill, Audio, useCurrentFrame, useVideoConfig } from 'remotion';
+import { VideoGradeContext, VignetteOverlay } from './gradeContext';
+import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
@@ -7,6 +9,8 @@ import { useEffect, useState } from 'react';
 import { getBoxRect } from '../rendering/geometry';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
+import { hookCaptionCenter, hookRectAt, type HookOptions } from '../rendering/hook';
+import { resolveSubtitleStyle } from '../rendering/overlays';
 
 import { BrollLayer, type BrollInsert } from './BrollLayer';
 export type { BrollInsert };
@@ -91,6 +95,19 @@ export interface ClipCompositionProps {
   autoZoom?: boolean;
   zoomEntries?: SubtitleEntry[];
   zoomKeywords?: string[];
+  camera?: import('../rendering/captionExtras').CameraStyle;
+  /**
+   * Kept parts of the clip (absolute source seconds) when cuts are previewed:
+   * each part gets its own pre-loaded video, so jumping over a cut is instant
+   * instead of a stall while one video re-seeks.
+   */
+  keeps?: Array<{ start: number; end: number }> | null;
+  /** Point the zoom scales about (fractions of the frame): the framed face. */
+  zoomOrigin?: { x: number; y: number };
+  /** Hook card: open in a card under the title, then grow to full frame. */
+  hook?: HookOptions | null;
+  /** When the card starts growing (seconds from clip start). */
+  hookEndSec?: number;
 }
 
 export function ClipComposition(props: ClipCompositionProps) {
@@ -105,29 +122,72 @@ export function ClipComposition(props: ClipCompositionProps) {
   const { fps } = useVideoConfig();
   const zoomSrc = props.zoomEntries ?? props.entries;
   const zoom = props.autoZoom && !props.boxed
-    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + frameNo / fps) : 1;
-  return <AbsoluteFill style={{ backgroundColor: frameBackground(frame) }}>
+    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + frameNo / fps, 1, props.camera) : 1;
+  // Zoom about the framed subject (like the export zooms about the face), not the frame centre.
+  const zoomOrigin = props.zoomOrigin ? `${props.zoomOrigin.x * 100}% ${props.zoomOrigin.y * 100}%` : 'center';
+  const hk = props.hook && !props.boxed ? hookRectAt(frameNo / fps, props.hookEndSec ?? 4, width, height, props.hook) : null;
+  // The opening card and the normal layout share ONE tree, so the video
+  // element is never re-created when the card grows (that reload froze the preview).
+  const r = hk?.rect;
+  const p = hk?.p ?? 1;
+  const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
+  const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle : props.subtitleStyle;
+  const hookTitle = hk ? { ...props.titleStyle, offsetY: -p * height * 0.3, alpha: 1 - p } as RenderTitleStyle : props.titleStyle;
+  const videoBox: React.CSSProperties = r
+    ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden', backgroundColor: '#000' }
+    : { position: 'absolute', left: 0, top: 0, width, height, overflow: 'hidden' };
+  return <AbsoluteFill style={{ backgroundColor: hk ? props.hook?.bg ?? '#000' : frameBackground(frame) }}>
     {props.boxed && frame?.style === 'blur' && <AbsoluteFill style={{ overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',
         filter: `blur(${Math.round(width * 0.035)}px) brightness(0.55)` }}>
-        <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} muted />
+        {/* The blurred backdrop keeps its own colour (the export grades only the video box). */}
+        <VideoGradeContext.Provider value={null}><VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} muted /></VideoGradeContext.Provider>
       </div>
     </AbsoluteFill>}
     {props.boxed ? <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w,
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
-      <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} />
-    </div> : <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 ? `scale(${zoom})` : undefined }}>
-      <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={props.videoPosition} />
+      <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} />
+    </div> : <div style={videoBox}>
+      <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
+        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={props.videoPosition} keeps={props.keeps} />
+      </div>
     </div>}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
     }} />}
     {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
-    <BrollLayer brolls={brolls} />
+    {/* During the card, full-frame B-roll is fitted into it the way the export draws it (cover-fit, centred). */}
+    <div style={r ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden' }
+      : { position: 'absolute', left: 0, top: 0, width, height }}>
+      <div style={r ? { position: 'absolute', left: (r.w - width) / 2, top: (r.h - height) / 2, width, height,
+        transform: `scale(${Math.max(r.w / width, r.h / height)})`, transformOrigin: '50% 50%' } : { position: 'absolute', inset: 0 }}>
+        <BrollLayer brolls={brolls} />
+      </div>
+      <VignetteOverlay />
+    </div>
     {/* On a post card the title is the post text, so the title overlay stays off. */}
-    <CompositionOverlays {...props} logoSrc={post ? undefined : props.logoSrc} titleEnabled={post ? false : props.titleEnabled} />
+    <CompositionOverlays {...props} subtitleStyle={hookSubtitle} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
+      titleShowSeconds={hk ? undefined : props.titleShowSeconds}
+      titleEnabled={post ? false : props.hook ? !!hk && props.titleEnabled !== false : props.titleEnabled} />
   </AbsoluteFill>;
+}
+
+/** The source video, or one pre-loaded video per kept part when cuts are previewed. */
+function CutVideo({ videoSrc, clipStartSec, position, keeps }: { videoSrc: string; clipStartSec: number; position?: { x: number; y: number } | null; keeps?: Array<{ start: number; end: number }> | null }) {
+  const { fps } = useVideoConfig();
+  if (!keeps || keeps.length < 2) return <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={position} />;
+  return <>
+    {keeps.map((k) => {
+      const from = Math.max(0, Math.round((k.start - clipStartSec) * fps));
+      const len = Math.max(1, Math.round((k.end - k.start) * fps));
+      return (
+        <Sequence key={`${k.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
+          <VideoLayer videoSrc={videoSrc} clipStartSec={k.start} position={position} />
+        </Sequence>
+      );
+    })}
+  </>;
 }
 
 /** Decoded image for canvas drawing (post-card avatar). */

@@ -13,7 +13,9 @@ import { downloadBlob, getClipFilename } from '@/services/renderService';
 import { cn } from '@/lib/cn';
 
 /** One live thumbnail, redrawn when the style changes (small, for the grid). */
-function ThumbCard({ videoId, clip, style, long, selected, onClick }: { videoId: string; clip: ClipData; style: ThumbnailStyle; long: number; selected?: boolean; onClick?: () => void }) {
+function ThumbCard({ videoId, clip, style, long, selected, onClick, onPan }: { videoId: string; clip: ClipData; style: ThumbnailStyle; long: number; selected?: boolean; onClick?: () => void;
+  /** Drag the picture to frame it (big preview only). */
+  onPan?: (x: number, y: number) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const frame = useRef<{ at: number; img: ImageBitmap } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -35,7 +37,17 @@ function ThumbCard({ videoId, clip, style, long, selected, onClick }: { videoId:
   return (
     <button type="button" onClick={onClick} aria-pressed={selected} title={clip.edits?.customTitle ?? clip.title}
       className={cn('overflow-hidden rounded-lg bg-black/40 ring-1', selected ? 'ring-2 ring-accent' : 'ring-white/10 hover:ring-white/30')}>
-      {failed ? <span className="block p-3 text-xs text-text-dim">Couldn’t read this frame</span> : <canvas ref={ref} className="block h-auto w-full" />}
+      {failed ? <span className="block p-3 text-xs text-text-dim">Couldn’t read this frame</span> : <canvas ref={ref} className={cn('block h-auto w-full', onPan && 'cursor-grab active:cursor-grabbing')} style={onPan ? { touchAction: 'none' } : undefined}
+        onPointerDown={onPan ? (e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const x0 = e.clientX, y0 = e.clientY;
+          const fx0 = style.focus_x ?? clip.edits?.autoFocus?.x ?? 0.5, fy0 = style.focus_y ?? clip.edits?.autoFocus?.y ?? 0.5;
+          // Moving the picture right shows more of its left side: the kept point moves the other way.
+          const k = 1 / Math.max(1, style.zoom);
+          const move = (ev: PointerEvent) => onPan(Math.min(1, Math.max(0, fx0 - ((ev.clientX - x0) / rect.width) * k)), Math.min(1, Math.max(0, fy0 - ((ev.clientY - y0) / rect.height) * k)));
+          const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+          window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+        } : undefined} />}
     </button>
   );
 }
@@ -131,7 +143,13 @@ export function ThumbnailStudio({ open, onClose, videoId, clips, focusClipId, pl
             {style.box !== 'none' && <Row label="Box colour"><input type="color" value={style.box_color} onChange={(e) => setStyle({ box_color: e.target.value })} aria-label="Box colour" /></Row>}
             <Row label="Place"><Seg label="Text position" value={style.position} onChange={(v) => setStyle({ position: v })} options={[['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']]} /></Row>
             <Row label="Picture"><Seg label="Picture overlay" value={style.overlay} onChange={(v) => setStyle({ overlay: v })} options={[['none', 'Plain'], ['shade', 'Shade'], ['dark', 'Dark'], ['vignette', 'Vignette']]} /></Row>
-            <Row label="Zoom"><input type="range" min={1} max={1.5} step={0.02} value={style.zoom} onChange={(e) => setStyle({ zoom: Number(e.target.value) })} aria-label="Zoom" className="w-36 accent-[var(--color-accent)]" /></Row>
+            <Row label="Zoom"><input type="range" min={1} max={2.5} step={0.02} value={style.zoom} onChange={(e) => setStyle({ zoom: Number(e.target.value) })} aria-label="Zoom" className="w-36 accent-[var(--color-accent)]" /></Row>
+            <Row label="Framing"><Seg label="Framing" value={style.focus_x == null ? 'face' : 'custom'} onChange={(v) => setStyle(v === 'face' ? { focus_x: undefined, focus_y: undefined } : { focus_x: 0.5, focus_y: 0.4 })} options={[['face', 'On the face'], ['custom', 'Choose']]} /></Row>
+            {style.focus_x != null && <>
+              <Row label="Left / right"><input type="range" min={0} max={1} step={0.01} value={style.focus_x} onChange={(e) => setStyle({ focus_x: Number(e.target.value) })} aria-label="Framing left or right" className="w-36 accent-[var(--color-accent)]" /></Row>
+              <Row label="Up / down"><input type="range" min={0} max={1} step={0.01} value={style.focus_y ?? 0.5} onChange={(e) => setStyle({ focus_y: Number(e.target.value) })} aria-label="Framing up or down" className="w-36 accent-[var(--color-accent)]" /></Row>
+              <p className="text-[11px] text-text-dim">Tip: zoom in first, then move the picture. Or drag the preview.</p>
+            </>}
             <Row label="Badge"><input value={style.badge} onChange={(e) => setStyle({ badge: e.target.value.slice(0, 16) })} placeholder="e.g. PART 2" aria-label="Badge"
               className="h-8 w-36 rounded-md bg-black/25 px-2 text-xs text-text outline-none ring-1 ring-white/10 focus:ring-accent" /></Row>
           </aside>
@@ -139,7 +157,7 @@ export function ThumbnailStudio({ open, onClose, videoId, clips, focusClipId, pl
             {clip && (
               <div className="mb-4 flex flex-wrap items-start gap-4">
                 <div className={cn(style.aspect === '16:9' ? 'w-[min(100%,520px)]' : 'w-[min(100%,260px)]')}>
-                  <ThumbCard videoId={videoId} clip={clip} style={style} long={960} />
+                  <ThumbCard videoId={videoId} clip={clip} style={style} long={960} onPan={(x, y) => setStyle({ focus_x: x, focus_y: y })} />
                 </div>
                 <div className="min-w-[180px] flex-1 space-y-2">
                   <p className="text-sm font-medium text-text">{clip.edits?.customTitle ?? clip.title}</p>

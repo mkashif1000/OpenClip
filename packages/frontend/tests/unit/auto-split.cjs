@@ -179,6 +179,11 @@ function renderer() {
     '@viral-clipper/shared/rendering/frames': { drawPostFrame() {}, drawPostMediaBorder() {}, frameBackground: () => '#000', isPostFrame: () => false },
     '@viral-clipper/shared/rendering/captionExtras': { autoZoomAt: () => 1, keywordSet: () => new Set(), censorText: (t) => t },
     '@/lib/clipExtras': { buildClipExtras: () => null },
+    '@/lib/hookOptions': { hookOptionsFrom: () => null },
+    '@/lib/camera': { cameraFrom: () => undefined, zoomOn: () => false },
+    '@viral-clipper/shared/rendering/hook': { hookCaptionCenter: () => 0, hookEndSec: () => 4, hookRectAt: () => null },
+    '@viral-clipper/shared/rendering/brollFx': { drawGlowBg() {}, drawHud() {}, gradeFilter: () => 'none' },
+    '@viral-clipper/shared/rendering/videoGrade': { drawVignette() {}, videoGradeFilter: () => 'none', videoVignette: () => 0 },
     '@viral-clipper/shared/rendering/cards': { drawClipExtras() {}, hasClipExtras: () => false },
     '@/lib/captionEntries': { captionEntries: (clip) => clip.entries || [], isTranslated: () => false, entrySpeakers: () => [] },
   });

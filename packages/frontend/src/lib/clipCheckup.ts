@@ -101,6 +101,10 @@ export function sentenceStartBefore(words: Word[], start: number): number | null
   if (!prev || start - prev.t1 > 0.5 || endsSentence(prev.text)) return null;
   let i = before.length - 1;
   while (i > 0 && !endsSentence(before[i - 1].text) && before[i].t0 - before[i - 1].t1 <= 0.7) i--;
+  // Only a filler or a joining word ("And", "So", "um") was left out before
+  // the clip: that's the "skip the filler" fix, not a cut mid-sentence.
+  const skipped = before.slice(i);
+  if (leadingFiller(skipped) >= skipped.length) return null;
   const t = before[i].t0 - 0.1;
   return start - t <= 8 ? Math.max(0, t) : null;
 }

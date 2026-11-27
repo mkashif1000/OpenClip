@@ -1,5 +1,7 @@
+import { sfxDurSec } from '@/lib/sfxSounds';
+import { MusicPanel } from '@/components/music/MusicPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Plus, Trash2, Upload, Loader2, Search } from 'lucide-react';
+import { ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search } from 'lucide-react';
 import type { ClipData, ClipEdits } from '@/types';
 import type { Playhead } from '@/lib/playhead';
 import { QUICK_PICKS, warmSfx, addUserSfx, loadSfxCatalog, playSfx, removeUserSfx, sfxLabel, sfxSyncSec, userSfx, type SfxCatalog, type UserSfx } from '@/lib/sfxSounds';
@@ -30,7 +32,10 @@ const fmt = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0
  * Sound effects for this clip: tap ▶ to hear one, + to drop it at the
  * playhead. Placed sounds play in the preview and are mixed into the export.
  */
-export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits }: {
+export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, onSelect, extra }: {
+  extra?: React.ReactNode;
+  selectedId?: string | null;
+  onSelect?: (id: string | null) => void;
   clip: ClipData;
   getPlayhead: () => number;
   onSeek: (sec: number) => void;
@@ -87,29 +92,49 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits }: {
   );
 
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="mb-1.5 text-xs font-semibold text-text-dim">In this clip ({placed.length})</p>
+    <div className="space-y-2">
+      <SoundDrop title={`In this clip (${placed.length})`} open>
         {!placed.length ? (
           <p className="text-xs leading-5 text-text-dim">Move the playhead to the moment a sound should hit, then tap Add: its hit lands right there. Sounds play in the preview and go into the export, set a little under the voice. The original audio is untouched.</p>
         ) : (
           <ul className="space-y-1.5">
-            {placed.map((p) => (
-              <li key={p.id} className="flex items-center gap-2 rounded-lg bg-white/[.04] px-2.5 py-2 ring-1 ring-white/[.08]">
-                <button type="button" onClick={() => onSeek(p.at)} className="min-w-0 flex-1 text-left" title="Jump here">
-                  <span className="block truncate text-xs font-medium text-text">{sfxLabel(p.sound)}</span>
-                  <span className="font-mono text-xs text-text-dim">{fmt(p.at - clip.start_time)}</span>
-                </button>
-                <button type="button" onClick={() => patch(p.id, { at: Math.min(clip.end_time - 0.05, Math.max(clip.start_time, getPlayhead())) })} className="rounded-md px-1.5 py-1 text-[11px] text-text-muted hover:bg-white/10 hover:text-text" title="Move it to the playhead">Move here</button>
-                <input type="range" min={0.1} max={2} step={0.05} value={p.volume ?? 1} onChange={(e) => patch(p.id, { volume: Number(e.target.value) })} aria-label={`${sfxLabel(p.sound)} volume`} className="w-16 accent-[var(--color-accent)]" />
-                <button type="button" onClick={() => remove(p.id)} aria-label={`Remove ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /></button>
+            {placed.map((p) => {
+              const on = selectedId === p.id;
+              const num = 'w-14 rounded-md bg-black/30 px-1.5 py-1 text-right font-mono text-[11px] text-text outline-none ring-1 ring-white/10 focus:ring-accent';
+              return (
+              <li key={p.id} ref={on ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
+                className={cn('rounded-lg px-2.5 py-2 ring-1', on ? 'bg-amber-500/10 ring-accent/60' : 'bg-white/[.04] ring-white/[.08]')}>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => { onSelect?.(on ? null : p.id); onSeek(p.at); }} className="min-w-0 flex-1 text-left" title="Select and jump here">
+                    <span className="block truncate text-xs font-medium text-text">{sfxLabel(p.sound)}{p.brollId && <span className="ml-1.5 rounded bg-white/10 px-1 text-[10px] font-normal text-text-muted">B-roll {p.edge === 'out' ? 'out' : 'in'}</span>}</span>
+                    <span className="font-mono text-xs text-text-dim">{fmt(p.at - clip.start_time)}</span>
+                  </button>
+                  <button type="button" onClick={() => void playSfx(p.sound, p.volume ?? 1, 0, p.fadeIn ?? 0, p.fadeOut ?? 0)} aria-label={`Hear ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-muted hover:bg-white/10 hover:text-text"><Play className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => remove(p.id)} aria-label={`Remove ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
+                <div className="mt-1.5 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1.5 text-[11px] text-text-muted">
+                  <span>Volume</span>
+                  <input type="range" min={0} max={2} step={0.05} value={p.volume ?? 1} onChange={(e) => patch(p.id, { volume: Number(e.target.value) })} aria-label={`${sfxLabel(p.sound)} volume`} className="accent-[var(--color-accent)]" />
+                  <span className="w-10 text-right font-mono text-text">{Math.round((p.volume ?? 1) * 100)}%</span>
+                  {on && <>
+                    <span>Fade in</span>
+                    <input type="range" min={0} max={Math.max(0.1, sfxDurSec(p.sound))} step={0.05} value={p.fadeIn ?? 0} onChange={(e) => patch(p.id, { fadeIn: Number(e.target.value) || undefined })} aria-label="Fade in" className="accent-[var(--color-accent)]" />
+                    <input type="number" min={0} step={0.05} value={p.fadeIn ?? 0} onChange={(e) => patch(p.id, { fadeIn: Math.max(0, Number(e.target.value)) || undefined })} aria-label="Fade in seconds" className={num} />
+                    <span>Fade out</span>
+                    <input type="range" min={0} max={Math.max(0.1, sfxDurSec(p.sound))} step={0.05} value={p.fadeOut ?? 0} onChange={(e) => patch(p.id, { fadeOut: Number(e.target.value) || undefined })} aria-label="Fade out" className="accent-[var(--color-accent)]" />
+                    <input type="number" min={0} step={0.05} value={p.fadeOut ?? 0} onChange={(e) => patch(p.id, { fadeOut: Math.max(0, Number(e.target.value)) || undefined })} aria-label="Fade out seconds" className={num} />
+                    <span>Hits at</span>
+                    <button type="button" onClick={() => patch(p.id, { at: Math.min(clip.end_time - 0.05, Math.max(clip.start_time, getPlayhead())), brollId: undefined, edge: undefined })} className="justify-self-start rounded-md px-1.5 py-1 text-[11px] text-text ring-1 ring-white/10 hover:bg-white/10" title="Move it to the playhead">Move to playhead</button>
+                    <span />
+                  </>}
+                </div>
               </li>
-            ))}
+            ); })}
           </ul>
         )}
-      </div>
+      </SoundDrop>
 
-      <div className="space-y-2">
+      <SoundDrop title="Sound effects" open={!placed.length}>
         <label className="flex items-center gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 ring-1 ring-white/10 focus-within:ring-white/30">
           <Search className="h-3.5 w-3.5 shrink-0 text-text-dim" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${catalog?.sounds.length ?? 320} sounds: whoosh, pop, money, typing…`}
@@ -132,11 +157,10 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits }: {
             </ul>
           )}
         <p className="text-[11px] text-text-dim">Sounds: SFX Kit by Wyzowl (CC0, free for any use).</p>
-      </div>
+      </SoundDrop>
 
-      <div>
-        <div className="mb-1.5 flex items-center justify-between">
-          <p className="text-xs font-semibold text-text-dim">Your sounds</p>
+      <SoundDrop title={`Your sounds (${own.length})`}>
+        <div className="mb-1.5 flex items-center justify-end">
           <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} className="flex items-center gap-1 text-xs text-text-muted hover:text-text disabled:opacity-50">
             {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Upload className="h-3 w-3" />} Upload
           </button>
@@ -149,8 +173,27 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits }: {
           </ul>
         )}
         {error && <p role="alert" className="mt-1.5 text-xs text-error">{error}</p>}
-      </div>
+      </SoundDrop>
+
+      <SoundDrop title="Music">
+        <MusicPanel onTrackSelect={() => {}} />
+        <p className="text-[11px] text-text-dim">Built-in music beds are in Templates → Layout → Sound.</p>
+      </SoundDrop>
+
+      {extra}
     </div>
+  );
+}
+
+/** A titled dropdown in the Sounds panel. */
+export function SoundDrop({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+  return (
+    <details open={open} className="group rounded-xl bg-white/[.02] ring-1 ring-white/[.07]">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text hover:bg-white/[.03] [&::-webkit-details-marker]:hidden">
+        {title}<ChevronDown className="h-3.5 w-3.5 text-text-dim transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-2 px-3 pb-3">{children}</div>
+    </details>
   );
 }
 
@@ -172,7 +215,7 @@ export function SfxPreviewPlayer({ sfx, playhead }: { sfx: Placed[] | undefined;
       // Start each sound early by its sync point, so its hit lands on the moment.
       if (d > 0 && d < 0.6) for (const s of list.current) {
         const start = s.at - sfxSyncSec(s.sound);
-        if (start > prev && start <= now) void playSfx(s.sound, s.volume ?? 1, now - start);
+        if (start > prev && start <= now) void playSfx(s.sound, s.volume ?? 1, now - start, s.fadeIn ?? 0, s.fadeOut ?? 0);
       }
       prev = now;
     });

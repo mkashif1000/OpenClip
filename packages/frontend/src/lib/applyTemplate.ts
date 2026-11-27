@@ -24,16 +24,41 @@ export function rememberTemplate(id: string): void {
 }
 
 /** Styles for a remembered template id; saved templates are looked up in `saved`. */
+/**
+ * Templates carry a look only. Brand pieces (text on the video, the caption
+ * watermark) belong to the project, and an old "Episode #1" label that early
+ * versions put in the Podcast Shorts template is removed wherever it is.
+ */
+export function withoutBrandPieces(styles: StyleConfig): StyleConfig {
+  const exp = { ...styles.export } as StyleConfig['export'] & Record<string, unknown>;
+  delete exp.text_labels; delete exp.caption_watermark;
+  const sub = { ...styles.subtitle } as StyleConfig['subtitle'] & Record<string, unknown>;
+  for (const k of Object.keys(sub)) if (k.startsWith('tag_')) delete sub[k];
+  return { ...styles, export: exp, subtitle: sub };
+}
+
+/** Drop the leftover template "Episode #1" label from a project's own styles. */
+export function withoutEpisodeLabel(styles: StyleConfig): StyleConfig {
+  const labels = styles.export?.text_labels;
+  const sub = styles.subtitle as StyleConfig['subtitle'] & Record<string, unknown>;
+  const hasTag = Object.keys(sub ?? {}).some((k) => k.startsWith('tag_'));
+  if (!labels?.some(isEpisodeLabel) && !hasTag) return styles;
+  const out = withoutBrandPieces(styles);
+  const kept = (labels ?? []).filter((l) => !isEpisodeLabel(l));
+  return { ...out, export: { ...out.export, ...(kept.length ? { text_labels: kept } : {}), ...(styles.export.caption_watermark ? { caption_watermark: styles.export.caption_watermark } : {}) } };
+}
+const isEpisodeLabel = (l: { id?: string; text?: string }) => l.id === 'episode' || /^\s*episode\s*#?\s*\d+\s*$/i.test(l.text ?? '');
+
 export function stylesForTemplate(id: string, saved: Template[] = []): { styles: StyleConfig; layout: Template['layout']; extra: Partial<ClipEdits> } | null {
   if (id.startsWith('saved:')) {
     const t = saved.find((x) => `saved:${x.template_id}` === id);
     if (!t) return null;
-    return { styles: JSON.parse(JSON.stringify(t.styles)) as StyleConfig, layout: t.layout,
+    return { styles: withoutBrandPieces(JSON.parse(JSON.stringify(t.styles)) as StyleConfig), layout: t.layout,
       extra: { regionCrops: t.region_crops, layoutRange: t.layout_range ?? null, ...(t.pip_config ? { pipConfig: t.pip_config } : {}) } };
   }
   const t = getPodcastTemplate(id);
   if (!t) return null;
-  const styles = getPodcastStyleConfig(id) ?? t.styles();
+  const styles = withoutBrandPieces(getPodcastStyleConfig(id) ?? t.styles());
   styles.title.enabled = !t.hideTitle;
   return { styles, layout: t.layout, extra: {} };
 }
@@ -112,4 +137,56 @@ if (typeof window !== 'undefined') window.addEventListener('openclip:templates-c
 export function clipLook(templateId: string | undefined, saved: Template[]): StyleConfig | null {
   if (!templateId) return null;
   return stylesForTemplate(templateId, saved)?.styles ?? null;
+}
+
+/** The template the project's look came from, and whether it has been customised. */
+export async function appliedTemplateInfo(): Promise<{ id: string; name: string; kind: 'saved' | 'premade'; customised: boolean } | null> {
+  const id = useStyleStore.getState().styles.export.applied_template;
+  if (!id) return null;
+  if (id.startsWith('saved:')) {
+    const { dbGetTemplates } = await import('@/services/db');
+    const t = (await dbGetTemplates().catch(() => [])).find((x) => `saved:${x.template_id}` === id);
+    return t ? { id, name: t.name, kind: 'saved', customised: false } : null;
+  }
+  const t = getPodcastTemplate(id);
+  if (!t) return null;
+  const { loadTemplateOverride } = await import('./templateOverrides');
+  return { id, name: t.name, kind: 'premade', customised: !!loadTemplateOverride(id) };
+}
+
+/** Save the current look into the template it came from (the next videos get it too). */
+export async function updateAppliedTemplate(): Promise<string | null> {
+  const info = await appliedTemplateInfo();
+  if (!info) return null;
+  const styles = withoutBrandPieces(JSON.parse(JSON.stringify(useStyleStore.getState().styles)) as StyleConfig);
+  const first = useClipStore.getState().clips[0]?.edits;
+  if (info.kind === 'saved') {
+    const { dbGetTemplates, dbSaveTemplate } = await import('@/services/db');
+    const t = (await dbGetTemplates()).find((x) => `saved:${x.template_id}` === info.id);
+    if (!t) return null;
+    await dbSaveTemplate({ ...t, styles, layout: (first?.layout as Template['layout']) ?? t.layout, region_crops: first?.regionCrops, layout_range: first?.layoutRange ?? null });
+  } else {
+    const { saveTemplateOverride } = await import('./templateOverrides');
+    const e = styles.export;
+    const layout = first?.layout;
+    saveTemplateOverride(info.id, {
+      ...(layout === 'standard' || layout === 'boxed' || layout === 'split-2h' || layout === 'split-2v' ? { layout } : {}),
+      subtitle: styles.subtitle, title: styles.title, preset: styles.subtitle.preset,
+      box: { radius: e.box_radius ?? 40, width: e.box_width ?? 84, height: e.box_height ?? 52, y: e.box_y ?? 20 },
+      frame: { frame: e.frame, frame_name: e.frame_name, frame_handle: e.frame_handle, frame_verified: e.frame_verified, frame_bg: e.frame_bg },
+      export: pickLookExport(e),
+    });
+  }
+  window.dispatchEvent(new Event('openclip:templates-changed'));
+  return info.name;
+}
+
+/** Put a premade template back the way it shipped, and apply it. */
+export async function resetAppliedTemplate(): Promise<boolean> {
+  const info = await appliedTemplateInfo();
+  if (!info || info.kind !== 'premade') return false;
+  const { clearTemplateOverride } = await import('./templateOverrides');
+  clearTemplateOverride(info.id);
+  window.dispatchEvent(new Event('openclip:templates-changed'));
+  return applyTemplate(info.id);
 }

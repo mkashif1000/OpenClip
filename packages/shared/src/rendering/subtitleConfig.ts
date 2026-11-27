@@ -36,7 +36,7 @@ export interface SubtitleConfig extends DuoCaptionConfig {
   // Animated "look" captions (preset 'look'): see shared rendering/captionLook.ts.
   words_per_page?: number;
   reveal?: 'page' | 'word';
-  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur';
+  entrance?: 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur' | 'blurpop';
   active_style?: 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
   active_scale?: number;
   glow_color?: string;
@@ -48,6 +48,13 @@ export interface SubtitleConfig extends DuoCaptionConfig {
   word_bg?: boolean;
   spoken_color?: string;
   tilt?: number;
+  /** Fixed name under the captions ("JULIAN DOREY"), the whole clip. */
+  tag_text?: string;
+  tag_color?: string;
+  tag_opacity?: number;
+  /** Tag size × caption size (0.55 default). */
+  tag_scale?: number;
+  tag_font?: string;
   /** Library id of the look this style came from (for the picker). */
   look_id?: string;
 }

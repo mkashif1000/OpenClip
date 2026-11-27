@@ -77,6 +77,34 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
     blurb: 'Host and guest stacked, punchy captions right on the seam.',
     subtitle: captions('punch', { margin_v: 520, words_per_page: 2 }), title: null,
   }),
+  template({
+    id: 'pod_shorts_hook', name: 'Podcast Shorts', category: 'podcast', layout: 'standard',
+    blurb: 'Opens on a headline over a card that grows to full screen, karaoke captions with your name under them, fast B-roll.',
+    subtitle: {
+      ...DEFAULT_SUBTITLE_STYLE, preset: 'look', font_name: 'Anton', font_size: 40, bold: false,
+      primary_color: '#FFFFFF', highlight_color: '#FF1F1F', outline_color: '#000000', outline_width: 0,
+      shadow_color: '#000000', shadow_blur: 7, shadow_x: 0, shadow_y: 2,
+      text_case: 'original', words_per_page: 3, reveal: 'page', entrance: 'blurpop', active_style: 'fill',
+      margin_v: 478, max_width: 86, position_x: 50, letter_spacing: 0, line_height: 1.1,
+    },
+    title: {
+      ...DEFAULT_TITLE_STYLE, enabled: true, font_name: 'Roboto Condensed', bold: true, caps_bold: true,
+      font_size: 32, font_color: '#FFFFFF', line2_color: '#FF1A1A', line2_scale: 1.45,
+      highlight_color: '#FFFFFF', accent_color: '#FF1A1A',
+      bg_opacity: 0, padding: 0, position: 'top', position_y: 18, max_width: 94, line_height: 1.04,
+      text_case: 'original', shadow_color: 'rgba(0,0,0,0)', shadow_blur: 0, shadow_y: 0,
+    },
+    exportPatch: {
+      hook_card: true, hook_seconds: 0, hook_width: 94, hook_height: 52, hook_y: 24, hook_radius: 10, hook_bg: '#000000',
+      camera_style: 'punch', punch_amount: 1.7, push_in: true, reaction_shots: true,
+      broll_transition: 'ink', broll_transition_out: 'fade', broll_density: 'dense',
+      pacing: 'gapless', loudness: 'shorts',
+      music_bed: 'ominous', music_bed_volume: 0.1, music_duck: true,
+      sfx_broll: 'whoosh-fast-soft',
+      frame_rate: 24,
+      video_filter: 'punchy', video_filter_strength: 60,
+    },
+  }),
   // ── Creators and talking heads ──
   template({
     id: 'creator_talking_head', name: 'Talking Head', category: 'creator', layout: 'standard',
@@ -86,18 +114,20 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
   template({
     id: 'creator_tips', name: 'Tips and Tutorials', category: 'creator', layout: 'standard',
     blurb: 'A calm card title and underlined captions that are easy to follow.',
-    subtitle: captions('underline'), title: titleLook('navy-card'),
+    subtitle: captions('underline'), title: { ...titleLook('navy-card'), layout: 'kicker' },
   }),
   template({
     id: 'creator_motivation', name: 'Motivation', category: 'creator', layout: 'standard',
     blurb: 'One huge word at a time in the middle of the screen. No title.',
     subtitle: captions('one-word', { margin_v: 520 }), title: null,
+    exportPatch: { video_filter: 'moody', video_filter_strength: 70 },
   }),
   // ── Gaming ──
   template({
     id: 'gaming_highlight', name: 'Gaming Highlight', category: 'gaming', layout: 'standard',
     blurb: 'Full-screen gameplay, neon title and glowing captions for big plays.',
     subtitle: captions('gamer'), title: titleLook('gamer'),
+    exportPatch: { video_filter: 'vivid' },
   }),
   template({
     id: 'gaming_facecam', name: 'Gameplay + Facecam', category: 'gaming', layout: 'gameplay',
@@ -122,6 +152,7 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
     id: 'story_cinematic', name: 'Storytime', category: 'any', layout: 'standard',
     blurb: 'Elegant serif title and soft captions for stories, vlogs and documentaries.',
     subtitle: captions('serif'), title: titleLook('serif-italic'),
+    exportPatch: { video_filter: 'cinematic', video_filter_strength: 80 },
   }),
 ];
 
@@ -156,6 +187,7 @@ export function getPodcastStyleConfig(id: string): StyleConfig | undefined {
       box_height: ov.box.height,
       box_y: ov.box.y,
       ...(ov.frame ?? {}),
+      ...(ov.export ?? {}),
     };
   }
   return s;

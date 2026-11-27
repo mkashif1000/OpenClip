@@ -10,7 +10,7 @@
  *    to black around each B-roll cutaway.
  */
 
-import { fontStack } from './fonts';
+import { fontStack, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
 
 export interface TextOverlayItem {
@@ -24,12 +24,33 @@ export interface TextOverlayItem {
   look: 'bold' | 'pill' | 'subtle';
 }
 
+/** A fixed line of text that is part of the template ("Episode #498", a handle). */
+export interface TextLabel {
+  id: string;
+  text: string;
+  /** Vertical centre, % of frame height. */
+  y: number;
+  /** Horizontal centre, % of frame width (50 = centred). */
+  x?: number;
+  /** Size in px on a 1080-wide frame. */
+  size: number;
+  color: string;
+  opacity?: number;
+  font?: string;
+  bold?: boolean;
+  /** Seconds from the clip start it appears / disappears (absent = whole clip). */
+  start?: number;
+  end?: number;
+}
+
 export interface ClipExtras {
   clipStart: number;
   clipEnd: number;
-  intro?: { title: string } | null;
-  outro?: { text: string; handle?: string } | null;
+  intro?: { title: string; sec?: number; color?: string; dim?: number } | null;
+  outro?: { text: string; handle?: string; sec?: number; color?: string; accent?: string; dim?: number } | null;
   overlays?: TextOverlayItem[];
+  /** Template labels, shown the whole clip. */
+  labels?: TextLabel[];
   fade?: boolean;
   /** B-roll spans (source seconds) for the dip-to-black transition. */
   brolls?: Array<{ start: number; end: number }>;
@@ -75,6 +96,25 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
   const u = Math.min(width, height) / 1080;
   ctx.save();
 
+  // Template labels: plain text with a soft shadow, the whole clip.
+  for (const l of ex.labels ?? []) {
+    if (!l.text.trim()) continue;
+    if ((l.start != null && rel < l.start) || (l.end != null && rel > l.end)) continue;
+    const size = Math.max(6, Math.round(l.size * u));
+    const family = l.font || 'Inter';
+    ctx.font = `${l.bold === false ? 500 : isSingleWeightFont(family) ? 400 : 800} ${size}px ${fontStack(family)}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = Math.max(0.0001, l.opacity ?? 1);
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = Math.round(6 * u);
+    ctx.shadowOffsetY = Math.round(2 * u);
+    ctx.fillStyle = l.color || '#FFFFFF';
+    ctx.fillText(l.text, width * ((l.x ?? 50) / 100), height * (l.y / 100));
+  }
+  ctx.shadowColor = 'transparent';
+  ctx.globalAlpha = 1;
+
   // Text overlays.
   for (const o of ex.overlays ?? []) {
     if (srcT < o.start || srcT > o.end || !o.text.trim()) continue;
@@ -104,25 +144,27 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
   ctx.globalAlpha = 1;
 
   // Intro card: the hook over a darkened opening.
-  if (ex.intro?.title && rel >= 0 && rel < INTRO_SEC) {
-    const a = 1 - ramp(rel, INTRO_SEC - 0.3, 0.3);
+  const introSec = ex.intro?.sec ?? INTRO_SEC;
+  if (ex.intro?.title && rel >= 0 && rel < introSec) {
+    const a = 1 - ramp(rel, introSec - 0.3, 0.3);
     ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(0,0,0,0.62)';
+    ctx.fillStyle = `rgba(0,0,0,${ex.intro.dim ?? 0.62})`;
     ctx.fillRect(0, 0, width, height);
     const pop = 0.92 + 0.08 * ramp(rel, 0, 0.25);
-    centeredText(ctx, ex.intro.title, width / 2, height * 0.45, Math.round(78 * u * pop), width * 0.82, '#FFFFFF', 900);
+    centeredText(ctx, ex.intro.title, width / 2, height * 0.45, Math.round(78 * u * pop), width * 0.82, ex.intro.color ?? '#FFFFFF', 900);
     ctx.globalAlpha = 1;
   }
 
   // End card: call to action over the closing seconds.
-  if (ex.outro?.text && left >= 0 && left < OUTRO_SEC) {
-    const a = ramp(OUTRO_SEC - left, 0, 0.3);
+  const outroSec = ex.outro?.sec ?? OUTRO_SEC;
+  if (ex.outro?.text && left >= 0 && left < outroSec) {
+    const a = ramp(outroSec - left, 0, 0.3);
     ctx.globalAlpha = a;
-    ctx.fillStyle = 'rgba(0,0,0,0.66)';
+    ctx.fillStyle = `rgba(0,0,0,${ex.outro.dim ?? 0.66})`;
     ctx.fillRect(0, 0, width, height);
-    const h = centeredText(ctx, ex.outro.text, width / 2, height * 0.46, Math.round(70 * u), width * 0.8, '#FFFFFF', 900);
+    const h = centeredText(ctx, ex.outro.text, width / 2, height * 0.46, Math.round(70 * u), width * 0.8, ex.outro.color ?? '#FFFFFF', 900);
     if (ex.outro.handle) {
-      centeredText(ctx, `@${ex.outro.handle.replace(/^@/, '')}`, width / 2, height * 0.46 + h / 2 + 50 * u, Math.round(46 * u), width * 0.8, '#FFD43B', 700);
+      centeredText(ctx, `@${ex.outro.handle.replace(/^@/, '')}`, width / 2, height * 0.46 + h / 2 + 50 * u, Math.round(46 * u), width * 0.8, ex.outro.accent ?? '#FFD43B', 700);
     }
     ctx.globalAlpha = 1;
   }
@@ -148,5 +190,5 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
 
 /** True when there is anything to draw (lets renderers skip the pass). */
 export function hasClipExtras(ex: ClipExtras | null | undefined): ex is ClipExtras {
-  return !!ex && (!!ex.intro?.title || !!ex.outro?.text || !!ex.overlays?.length || !!ex.fade);
+  return !!ex && (!!ex.intro?.title || !!ex.outro?.text || !!ex.overlays?.length || !!ex.labels?.length || !!ex.fade);
 }

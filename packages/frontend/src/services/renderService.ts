@@ -18,7 +18,7 @@ import {
   encodeMp4ClipToH264,
   encodeWithBrollToH264,
   emitFrame,
-  configureVideoEncoder,
+  configureVideoEncoder, bitrateFor,
   chunksToAnnexB,
   type ClipEncodeSpec,
   type FaceCenter,
@@ -34,12 +34,20 @@ export interface BrollPlanItem {
   endSec: number;
   file: File;
   clipDurationSec: number;
-  kind?: 'video' | 'image';
+  kind?: 'video' | 'image' | 'scene';
+  scene?: import('@viral-clipper/shared/rendering/scenes').Scene;
+  bigWord?: string;
+  mask?: Blob | null;
   transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  transitionOut?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   placement?: { x: number; y: number; w: number; h: number } | null;
   crop?: { x: number; y: number; w: number; h: number } | null;
   /** Where in its video this piece starts (a lower row split around a higher one). */
   mediaOffsetSec?: number;
+  grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
+  fit?: import('@viral-clipper/shared/rendering/brollFx').BrollFit;
+  hud?: boolean;
+  seed?: number;
 }
 
 export interface RenderJob {
@@ -49,8 +57,14 @@ export interface RenderJob {
   logoOpfsId?: string | null;
   logoConfig?: { x: number; y: number; size: number; opacity: number } | null;
   musicOpfsId?: string | null;
+  /** A bundled music bed (URL) when there's no project music. */
+  musicUrl?: string | null;
+  /** Lower the music under speech. */
+  musicDuck?: boolean;
   musicVolume?: number;
   normalizeAudio?: boolean;
+  /** 'shorts' = compressed, −14 LUFS. */
+  loudness?: 'standard' | 'shorts';
   cleanAudio?: boolean;
   pipConfig?: PIPConfig | null;
   layoutType: LayoutType;
@@ -62,11 +76,13 @@ export interface RenderJob {
   /** Source segments to keep (silence/filler removal). Omit for the full clip. */
   keepSegments?: Array<{ start: number; end: number }> | null;
   /** Smoothed face track for auto-centering the speaker. */
-  faceTrack?: { at(t: number): { x: number; y: number } | null } | null;
+  faceTrack?: { at(t: number): { x: number; y: number } | null; listenerAt?(t: number): { x: number; y: number } | null } | null;
   /** Planned B-roll inserts (source-time spans + downloaded clip files). */
   brollPlan?: BrollPlanItem[] | null;
   /** Add a soft whoosh at each B-roll cut. */
   brollSfx?: boolean;
+  /** The template's sound for B-roll cuts (SFX library id). */
+  brollSfxSound?: string;
   /** Per-region source crops for split / gameplay layouts. */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }> | null;
   /** Clip-relative window the split layout applies in (null = whole clip). */
@@ -140,6 +156,22 @@ export async function renderClip(
   if (job.faceTrack) {
     faceCenters = new Array(totalFrames);
     for (let i = 0; i < totalFrames; i++) faceCenters[i] = job.faceTrack.at(frameSrcTimes[i]);
+    // Reaction cutaways: every few seconds, at a line change, hold on the
+    // listener for about a second (when a second person is in the shot).
+    if (styleConfig.export?.reaction_shots && job.faceTrack.listenerAt) {
+      const { timeToSeconds } = await import('@viral-clipper/shared/utils');
+      let next = clip.start_time + 4;
+      for (const e of clip.entries) {
+        const t0 = timeToSeconds(e.start);
+        if (t0 < next) continue;
+        const end = t0 + 1.1;
+        const seen = job.faceTrack.listenerAt(t0 + 0.4);
+        if (seen) {
+          for (let i = 0; i < totalFrames; i++) if (frameSrcTimes[i] >= t0 && frameSrcTimes[i] < end) faceCenters[i] = job.faceTrack.listenerAt(frameSrcTimes[i]) ?? seen;
+          next = t0 + 5 + ((Math.round(t0 * 7) % 3));
+        }
+      }
+    }
   }
 
   // Verify the same decoded source frames that the export will consume, after
@@ -283,8 +315,10 @@ export async function renderClip(
           if (startFrame >= 0 && endFrame > startFrame) {
             brolls.push({
               file: item.file, startFrame, endFrame, clipDurationSec: item.clipDurationSec,
-              kind: item.kind, transition: item.transition, placement: item.placement, crop: item.crop ?? null,
+              kind: item.kind, transition: item.transition, transitionOut: item.transitionOut, placement: item.placement, crop: item.crop ?? null,
               mediaOffsetSec: item.mediaOffsetSec ?? 0,
+              grade: item.grade, fit: item.fit, hud: item.hud, seed: item.seed,
+              scene: item.scene, bigWord: item.bigWord, mask: item.mask ?? null,
             });
           }
         }
@@ -359,8 +393,8 @@ export async function renderClip(
   setPhase('audio', 'extracting');
   signal.throwIfAborted();
   const music = job.musicOpfsId
-    ? { fileId: job.musicOpfsId, volume: job.musicVolume ?? 0.1 }
-    : null;
+    ? { fileId: job.musicOpfsId, volume: job.musicVolume ?? 0.1, duck: !!job.musicDuck }
+    : job.musicUrl ? { url: job.musicUrl, volume: job.musicVolume ?? 0.14, duck: !!job.musicDuck } : null;
 
   const SFX_SR = 44100;
   let sfx: { pcm: Uint8Array; sampleRate: number } | null = null;
@@ -368,8 +402,10 @@ export async function renderClip(
   {
     // B-roll whooshes plus the automatic sound effects (synthesised, not AI).
     const events: Array<{ t: number; kind: import('./sfxBuilder').AutoSfxKind }> = [];
-    if (job.brollSfx) for (const t of brollOutSec) events.push({ t, kind: 'whoosh' });
-    if (styleConfig.export?.sound_effects) {
+    // Template cut sounds placed on the B-roll pieces themselves (editable in the timeline) replace the automatic ones.
+    const linkedCutSounds = (clip.edits?.sfx ?? []).some((x) => x.brollId);
+    if (job.brollSfx && !linkedCutSounds) for (const t of brollOutSec) events.push({ t, kind: 'whoosh' });
+    if (styleConfig.export?.sound_effects || styleConfig.export?.sfx_auto) {
       const { sfxEvents } = await import('@/lib/sfxEvents');
       events.push(...sfxEvents(clip, styleConfig, keeps));
     }
@@ -377,7 +413,7 @@ export async function renderClip(
     if (events.length) {
       try {
         const { buildSfxTrack } = await import('./sfxBuilder');
-        const pcm = await buildSfxTrack(events, effectiveDuration, SFX_SR);
+        const pcm = await buildSfxTrack(events, effectiveDuration, SFX_SR, job.brollSfxSound);
         if (pcm) track = new Float32Array(pcm.buffer, pcm.byteOffset, pcm.byteLength / 4);
       } catch (err) {
         console.warn('SFX track build failed; rendering without sound effects:', err);
@@ -434,7 +470,7 @@ export async function renderClip(
           const at = toOut(p.at);
           const samples = at != null ? await sfxSamples(p.sound, SFX_SR) : null;
           // `at` is the moment the sound should hit; start it early by its sync point.
-          if (samples && at != null) mixInto(track, samples, SFX_SR, at - sfxSyncSec(p.sound), p.volume ?? 1);
+          if (samples && at != null) mixInto(track, samples, SFX_SR, at - sfxSyncSec(p.sound), p.volume ?? 1, p.fadeIn ?? 0, p.fadeOut ?? 0);
         } catch (err) { console.warn('Sound effect skipped:', err); }
       }
     }
@@ -447,6 +483,7 @@ export async function renderClip(
   const ffm = await import('./ffmpegService');
   // Dubbing keeps the original quietly underneath for room sound and laughs.
   ffm.setSourceVolume(dubbing ? 0.12 : 1);
+  ffm.setLoudness(job.loudness ?? 'standard');
   if (!silentSources.has(videoOpfsId)) try {
     audioAac = await ffRetry('Getting the audio', () => (keeps
       ? extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })
@@ -654,7 +691,7 @@ async function encodeViaSeek(opts: {
     error: (e) => { encoderError = e as Error; },
   });
 
-  const configured = await configureVideoEncoder(encoder, spec.outputWidth, spec.outputHeight, spec.fps);
+  const configured = await configureVideoEncoder(encoder, spec.outputWidth, spec.outputHeight, spec.fps, !!spec.preferSoftware, bitrateFor(spec));
   if (!configured) {
     try { encoder.close(); } catch { /* ignore */ }
     throw new Error('VideoEncoder: no supported H.264 configuration for this output');
@@ -678,7 +715,11 @@ async function encodeViaSeek(opts: {
     if (encoderError) throw encoderError;
     await encoder.flush();
     if (encoderError) throw encoderError;
-    return chunksToAnnexB(encodedChunks);
+    const h264 = chunksToAnnexB(encodedChunks);
+    const { countAnnexBFrames } = await import('./encodeCore');
+    const got = countAnnexBFrames(h264);
+    if (got < spec.totalFrames * 0.9) throw new Error(`Seek capture: the video encoder returned ${got} of ${spec.totalFrames} frames`);
+    return h264;
   } finally {
     try { if (encoder.state !== 'closed') encoder.close(); } catch { /* ignore */ }
   }

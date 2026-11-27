@@ -51,25 +51,31 @@ export async function generateAutoBroll(opts: {
   avoidRanges?: Array<{ start: number; end: number }>;
   signal?: AbortSignal;
   onStatus?: (text: string) => void;
+  /** Template B-roll style. */
+  density?: 'light' | 'normal' | 'dense';
+  transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
 }): Promise<AutoBrollResult> {
   const { project, clip, vertical, signal, onStatus } = opts;
+  const transition = opts.transition ?? 'fade';
   const { pexelsKey, pixabayKey } = useSettingsStore.getState();
   const { loadLibrary, matchLibrary } = await import('./brollLibrary');
   const libraryCount = (await loadLibrary()).length;
 
-  const { planBroll, planBrollFromCues } = await import('./brollPlanner');
+  const { planBroll, planBrollFromCues, densityOptions } = await import('./brollPlanner');
+  const dens = densityOptions(opts.density);
   let spans: Array<{ start: number; end: number; query: string }> = [];
   let source: AutoBrollResult['source'] = 'none';
 
   if (clip.brollCues?.length) {
-    spans = planBrollFromCues(clip.brollCues, clip.start_time, clip.end_time, { avoidRanges: opts.avoidRanges });
+    spans = planBrollFromCues(clip.brollCues, clip.start_time, clip.end_time, { ...dens, avoidRanges: opts.avoidRanges });
     if (spans.length) source = 'ai';
   }
   if (!spans.length) {
     const { loadProjectWords } = await import('./wordTimeline');
     const timeline = await loadProjectWords(project);
     if (timeline?.words.length) {
-      spans = planBroll(timeline.words, clip.start_time, clip.end_time, { avoidRanges: opts.avoidRanges });
+      spans = planBroll(timeline.words, clip.start_time, clip.end_time, { ...dens, avoidRanges: opts.avoidRanges });
       if (spans.length) source = 'transcript';
     }
   }
@@ -94,7 +100,7 @@ export async function generateAutoBroll(opts: {
       items.push({
         id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
         startSec: span.start, endSec: span.start + len, fileId: lib.fileId,
-        label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind, transition: 'fade',
+        label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind === 'image' ? 'image' : 'video', transition, grade: opts.grade,
       });
       continue;
     }
@@ -111,7 +117,7 @@ export async function generateAutoBroll(opts: {
       const pic = await photo();
       if (!pic) { missed.push(span.query); continue; }
       const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
-      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition: 'fade' });
+      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
       continue;
     }
     let r = await fetchBrollClip(span.query, vertical ? 'portrait' : 'landscape', span.end - span.start, keys, exclude, signal);
@@ -123,7 +129,7 @@ export async function generateAutoBroll(opts: {
       const pic = await photo();
       if (!pic) { missed.push(span.query); continue; }
       const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
-      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition: 'fade' });
+      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
       continue;
     }
     const fileId = await saveBrollFile(project.project_id, clip.clip_id, r.file);

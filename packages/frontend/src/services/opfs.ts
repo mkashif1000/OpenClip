@@ -70,8 +70,50 @@ async function linkOp<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => ID
     });
   } finally { db.close(); }
 }
-const getLink = (id: string) => linkOp<Handle | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
-const putLink = (id: string, h: Handle) => linkOp<unknown>('readwrite', (s) => s.put(h, id));
+/** A file inside a folder the user linked (B-roll library): read through the folder's handle. */
+interface DirLink { dirId: string; path: string }
+type DirHandle = FileSystemDirectoryHandle & {
+  queryPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
+  requestPermission?: (o: { mode: 'read' }) => Promise<PermissionState>;
+};
+const getLink = (id: string) => linkOp<Handle | DirLink | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
+const putLink = (id: string, h: Handle | DirLink | DirHandle) => linkOp<unknown>('readwrite', (s) => s.put(h, id));
+const isDirLink = (v: unknown): v is DirLink => !!v && typeof (v as DirLink).dirId === 'string';
+
+/** Can this browser use a folder in place (Chrome/Edge desktop)? */
+export function canLinkFolders(): boolean {
+  return typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+}
+/** Keep a linked folder's handle so its files can be read after a restart. */
+export async function saveFolderHandle(dirId: string, h: FileSystemDirectoryHandle): Promise<void> { await putLink(`dir:${dirId}`, h as DirHandle); }
+export async function getFolderHandle(dirId: string): Promise<FileSystemDirectoryHandle | null> {
+  return ((await linkOp<DirHandle | undefined>('readonly', (s) => s.get(`dir:${dirId}`)).catch(() => undefined)) ?? null);
+}
+export async function forgetFolder(dirId: string): Promise<void> { await delLink(`dir:${dirId}`); }
+/** Read permission for a linked folder; with ask (from a click) the browser asks once. */
+export async function folderPermission(dirId: string, ask = false): Promise<'granted' | 'prompt' | 'denied' | 'missing'> {
+  const h = (await getFolderHandle(dirId)) as DirHandle | null;
+  if (!h) return 'missing';
+  let p = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
+  if (p !== 'granted' && ask) { try { p = (await h.requestPermission?.({ mode: 'read' })) ?? p; } catch { /* needs a click */ } }
+  return p;
+}
+/** Use a file from a linked folder in place: nothing is copied. */
+export async function linkFolderFile(id: string, file: File, dirId: string, path: string): Promise<void> {
+  await putLink(id, { dirId, path });
+  linkedThisSession.set(id, file);
+}
+async function fileInFolder(id: string, l: DirLink, ask: boolean): Promise<File> {
+  const perm = await folderPermission(l.dirId, ask);
+  if (perm === 'missing') throw new LinkedFileError(id, 'missing');
+  if (perm !== 'granted') throw new LinkedFileError(id, 'permission');
+  let dir = (await getFolderHandle(l.dirId))!;
+  const parts = l.path.split('/').filter(Boolean);
+  try {
+    for (const d of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(d);
+    return await (await dir.getFileHandle(parts[parts.length - 1])).getFile();
+  } catch { throw new LinkedFileError(id, 'missing'); }
+}
 const delLink = (id: string) => linkOp<unknown>('readwrite', (s) => s.delete(id)).catch(() => undefined);
 
 /** Is this id a linked original, and can we read it right now? */
@@ -79,6 +121,10 @@ export async function linkStatus(id: string): Promise<'none' | 'ready' | 'permis
   if (linkedThisSession.has(id)) return 'ready';
   const h = await getLink(id);
   if (!h) return 'none';
+  if (isDirLink(h)) {
+    try { linkedThisSession.set(id, await fileInFolder(id, h, false)); return 'ready'; }
+    catch (e) { return (e as LinkedFileError).reason ?? 'missing'; }
+  }
   const perm = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
   if (perm !== 'granted') return 'permission';
   try { await h.getFile(); return 'ready'; } catch { return 'missing'; }
@@ -88,6 +134,7 @@ export async function linkStatus(id: string): Promise<'none' | 'ready' | 'permis
 export async function reconnectLinked(id: string): Promise<boolean> {
   const h = await getLink(id);
   if (!h) return false;
+  if (isDirLink(h)) return (await folderPermission(h.dirId, true)) === 'granted';
   const perm = (await h.requestPermission?.({ mode: 'read' })) ?? 'granted';
   return perm === 'granted';
 }
@@ -97,6 +144,7 @@ async function readLinked(id: string): Promise<File | null> {
   if (mem) return mem;
   const h = await getLink(id);
   if (!h) return null;
+  if (isDirLink(h)) { const f = await fileInFolder(id, h, true); linkedThisSession.set(id, f); return f; }
   let perm = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
   if (perm !== 'granted') {
     // Works when this read started from a click (export, find clips…).

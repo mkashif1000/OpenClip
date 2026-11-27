@@ -1,4 +1,4 @@
-import { Settings, FolderOpen, Check } from 'lucide-react';
+import { Settings, FolderOpen, Check, Search } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -93,8 +93,18 @@ export function Header() {
 
       <button
         type="button"
+        onClick={() => window.dispatchEvent(new Event('openclip:search'))}
+        className="ml-auto flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border-light px-2.5 text-text-muted hover:text-text md:ml-0"
+        title="Search every setting (Ctrl+K)"
+        aria-label="Search settings"
+      >
+        <Search className="h-4 w-4" />
+        <kbd className="hidden rounded bg-white/5 px-1 text-[10px] lg:inline">Ctrl K</kbd>
+      </button>
+      <button
+        type="button"
         onClick={openSettings}
-        className="ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-light text-text-muted hover:text-text md:ml-0"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-light text-text-muted hover:text-text"
         title="Settings and API keys"
         aria-label="Open settings"
       >

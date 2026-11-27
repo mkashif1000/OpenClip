@@ -40,6 +40,10 @@ type AsrPipeline = (audio: Float32Array, opts: Record<string, unknown>) => Promi
 }>;
 
 let asrPromise: Promise<AsrPipeline> | null = null;
+let asrDevice: 'webgpu' | 'wasm' = 'wasm';
+/** Some integrated GPUs (Intel) hang on this model; once that happens, use the CPU on this device. */
+const WASM_KEY = 'openclip:whisperWasmOnly';
+const wasmOnly = () => { try { return localStorage.getItem(WASM_KEY) === '1'; } catch { return false; } };
 
 async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false): Promise<AsrPipeline> {
   if (!asrPromise) {
@@ -67,13 +71,16 @@ async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false)
         } as Record<string, unknown>) as unknown as Promise<AsrPipeline>;
 
       try {
-        if ((navigator as { gpu?: unknown }).gpu) {
+        if ((navigator as { gpu?: unknown }).gpu && !wasmOnly()) {
           try {
-            return await make('webgpu');
+            const asr = await make('webgpu');
+            asrDevice = 'webgpu';
+            return asr;
           } catch (err) {
             console.warn('WebGPU Whisper init failed, falling back to WASM:', err);
           }
         }
+        asrDevice = 'wasm';
         return await make('wasm');
       } finally {
         configureTransformers(env as never, false);
@@ -115,7 +122,7 @@ export async function transcribeVideo(opts: {
   const segmentSec = getPerformanceProfile().tier === 'low' ? 300 : SEGMENT_SEC;
 
   onProgress?.({ stage: 'model', pct: 0, detail: 'Loading Whisper model' });
-  const asr = await getAsr((pct) => onProgress?.({ stage: 'model', pct: Math.round(pct * 0.1), detail: `Downloading model ${pct}%` }));
+  let asr = await getAsr((pct) => onProgress?.({ stage: 'model', pct: Math.round(pct * 0.1), detail: `Downloading model ${pct}%` }));
 
   const { extractPcmF32Mono } = await import('./ffmpegService');
 
@@ -153,20 +160,44 @@ export async function transcribeVideo(opts: {
     const audio = await extractPcmF32Mono(videoOpfsId, base, segDur, 16000);
 
     signal?.throwIfAborted();
-    onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan * 0.25), detail: `Transcribing ${s + 1}/${segments}` });
-    const result = await asr(audio, {
-      chunk_length_s: 30,
-      stride_length_s: 5,
-      return_timestamps: 'word',
-      ...(language !== 'auto' ? { language } : {}),
-    });
-
-    for (const chunk of result.chunks ?? []) {
-      const text = (chunk.text ?? '').trim();
-      if (!text) continue;
-      const t0 = base + (chunk.timestamp?.[0] ?? 0);
-      const t1 = base + (chunk.timestamp?.[1] ?? (chunk.timestamp?.[0] ?? 0) + 0.4);
-      words.push({ t0, t1: Math.max(t1, t0 + 0.02), text });
+    onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan * 0.05), detail: `Transcribing ${s + 1}/${segments}` });
+    // Feed the model ~30 s windows (cut at a quiet moment) so progress moves
+    // every window and a stuck GPU is noticed and replaced by the CPU.
+    const SR = 16000;
+    const windows = speechWindows(audio, SR, 28, 3);
+    for (let wi = 0; wi < windows.length; wi++) {
+      signal?.throwIfAborted();
+      const [a0, a1] = windows[wi];
+      const slice = audio.subarray(a0, a1);
+      const opts = { return_timestamps: 'word', ...(language !== 'auto' ? { language } : {}) };
+      let result: Awaited<ReturnType<AsrPipeline>>;
+      try {
+        result = await withStallGuard(asr(slice, opts), asrDevice === 'webgpu' ? Math.max(90_000, (slice.length / SR) * 6_000) : 0);
+      } catch (err) {
+        if (!(err instanceof StallError)) throw err;
+        console.warn('Speech model stalled on the GPU; switching to the CPU for this device.', err);
+        try { localStorage.setItem(WASM_KEY, '1'); } catch { /* storage full */ }
+        releaseWhisper();
+        asr = await getAsr(undefined, false);
+        onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan * (0.05 + 0.95 * (wi / windows.length))), detail: `Transcribing ${s + 1}/${segments} on the CPU (the graphics chip got stuck)` });
+        result = await asr(slice, opts);
+      }
+      const off = base + a0 / SR;
+      for (const chunk of result.chunks ?? []) {
+        const text = (chunk.text ?? '').trim();
+        if (!text) continue;
+        const t0 = off + (chunk.timestamp?.[0] ?? 0);
+        const t1 = off + (chunk.timestamp?.[1] ?? (chunk.timestamp?.[0] ?? 0) + 0.4);
+        words.push({ t0, t1: Math.max(t1, t0 + 0.02), text });
+      }
+      const done = (wi + 1) / windows.length;
+      const elapsed = (performance.now() - started) / 1000;
+      const doneSec = (s - first) * segmentSec + (a1 / SR);
+      const totalSec = (segments - first) * segmentSec;
+      const leftMin = doneSec > 5 ? Math.ceil(((elapsed / doneSec) * Math.max(0, Math.min(durationSec - first * segmentSec, totalSec) - doneSec)) / 60) : 0;
+      onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan * (0.05 + 0.95 * done)),
+        detail: `Transcribing ${s + 1}/${segments}${leftMin ? ` · about ${leftMin} min left` : ''}` });
+      await yieldToBrowser();
     }
     const perSeg = (performance.now() - started) / 1000 / (s - first + 1);
     const leftMin = Math.ceil(((segments - s - 1) * perSeg) / 60);
@@ -222,4 +253,39 @@ export function entriesToSrt(entries: SubtitleEntry[]): string {
   return entries
     .map((e, i) => `${i + 1}\n${e.start} --> ${e.end}\n${e.text}\n`)
     .join('\n');
+}
+
+class StallError extends Error { override name = 'StallError'; }
+
+/** Reject when a model call takes far longer than it should (0 = no limit). */
+function withStallGuard<T>(p: Promise<T>, ms: number): Promise<T> {
+  if (!ms) return p;
+  let t: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new StallError(`no result after ${Math.round(ms / 1000)} s`)), ms); })])
+    .finally(() => clearTimeout(t));
+}
+
+/**
+ * Split audio into windows of about `target` seconds, each cut at the quietest
+ * 50 ms within the last `slack` seconds so words aren't cut in half.
+ */
+export function speechWindows(audio: Float32Array, sr: number, target: number, slack: number): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const hop = Math.round(sr * 0.05);
+  let start = 0;
+  while (start < audio.length) {
+    let end = Math.min(audio.length, start + Math.round(target * sr));
+    if (end < audio.length) {
+      let best = end, bestE = Infinity;
+      for (let c = end - Math.round(slack * sr); c <= end - hop; c += hop) {
+        let e = 0;
+        for (let i = c; i < c + hop; i++) e += audio[i] * audio[i];
+        if (e < bestE) { bestE = e; best = c + Math.round(hop / 2); }
+      }
+      end = best;
+    }
+    out.push([start, end]);
+    start = end;
+  }
+  return out;
 }

@@ -1,10 +1,15 @@
+import { withVideoGrade } from '@viral-clipper/shared/compositions';
+import { hasVideoGrade, videoGradeFilter, videoVignette } from '@viral-clipper/shared/rendering/videoGrade';
 import { pickLookExport } from '@/types';
-import { objectPositionFor } from '@/services/frameFocus';
+import { focusOnScreen, objectPositionFor } from '@/services/frameFocus';
 import { subtitleStyleFromConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 import { captionEntries, entrySpeakers, isTranslated } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
+import { hookOptionsFrom } from '@/lib/hookOptions';
+import { cameraFrom, zoomOn } from '@/lib/camera';
+import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
 import { censorText } from '@viral-clipper/shared/rendering/captionExtras';
 import { Player, type PlayerRef } from '@remotion/player';
 import {
@@ -28,6 +33,8 @@ interface PipPreviewOverride {
 interface RemotionPreviewProps {
   clip?: ClipData | null;
   videoSegmentUrl: string;
+  /** Source second the video file starts at (a smooth preview copy starts a little before the clip). */
+  videoOffsetSec?: number;
   musicSrc?: string;
   musicVolume?: number;
   logoSrc?: string;
@@ -81,11 +88,14 @@ interface RemotionPreviewProps {
   captionExtras?: { keywordHighlight?: boolean; autoEmoji?: boolean; autoZoom?: boolean };
   /** Real word times per caption entry (see lib/wordTimes), for on-beat word styles. */
   wordTimes?: Array<Array<[number, number]> | null>;
+  /** Kept parts when cuts are previewed (smooth skipping). */
+  keeps?: Array<{ start: number; end: number }> | null;
 }
 
 export function RemotionPreview({
   clip,
   videoSegmentUrl,
+  videoOffsetSec,
   musicSrc,
   musicVolume,
   logoSrc,
@@ -121,12 +131,14 @@ export function RemotionPreview({
   boxYPct,
   captionExtras,
   wordTimes,
+  keeps,
 }: RemotionPreviewProps) {
   const { styles } = useStyleStore();
   const exp = overrideLook ? { ...styles.export, ...pickLookExport(overrideLook.export) } : styles.export;
   const subtitle = overrideSubtitle ?? overrideLook?.subtitle ?? styles.subtitle;
   const title = overrideTitle ?? overrideLook?.title ?? styles.title;
 
+  const hookOpts = hookOptionsFrom(exp);
   const sourceWidth = width ?? exp.width;
   const sourceHeight = height ?? exp.height;
   // Keep final exports untouched, but render the interactive preview at a
@@ -150,11 +162,15 @@ export function RemotionPreview({
     : hasPartialPip ? HybridComposition : hasFullPip ? PIPComposition : ClipComposition;
 
   const baseProps: Record<string, any> = {
+    ...(videoOffsetSec ? { videoOffsetSec } : {}),
+    ...(hasVideoGrade(exp) ? { videoGrade: { filter: videoGradeFilter(exp), vignette: videoVignette(exp) } } : {}),
     videoSrc: videoSegmentUrl,
     title: (exp.censor_captions ? censorText : (t: string) => t)(clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines'),
     entries: captionEntries(clip, exp.caption_language),
     extras: buildClipExtras(clip, exp),
-    ...((captionExtras?.autoZoom ?? exp.auto_zoom) ? { autoZoom: true, zoomEntries: clip?.entries ?? [], zoomKeywords: clip?.keywords } : {}),
+    ...(keeps && keeps.length > 1 ? { keeps } : {}),
+    ...(hookOpts && !boxed && !splitLayout && !overridePip ? { hook: hookOpts, hookEndSec: hookEndSec(clip?.entries ?? [], clip?.start_time ?? 0, hookOpts) } : {}),
+    ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: clip?.entries ?? [], zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus) } : {}),
     clipStartSec: clip?.start_time ?? 0,
     // Title style
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
@@ -180,7 +196,8 @@ export function RemotionPreview({
     // Pass through B-roll overlays so the live preview shows what the export
     // will actually render at each broll span.
     ...(brolls && brolls.length ? { brolls } : {}),
-    ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { videoPosition: objectPositionFor(frameFocus, sourceAspect, compWidth / compHeight) } : {}),
+    ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { videoPosition: objectPositionFor(frameFocus, sourceAspect, compWidth / compHeight),
+      zoomOrigin: focusOnScreen(frameFocus, sourceAspect, compWidth / compHeight) } : {}),
     // MultiSplitComposition needs the layout name to pick its regions.
     ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
@@ -192,6 +209,9 @@ export function RemotionPreview({
       keywordHighlight: captionExtras?.keywordHighlight ?? !!exp.keyword_highlight,
       autoEmoji: captionExtras?.autoEmoji ?? !!exp.auto_emoji,
       censor: !!exp.censor_captions,
+      // Brand: a text watermark under the captions (not part of templates).
+      ...(exp.caption_watermark?.text?.trim() ? { tagText: exp.caption_watermark.text, tagColor: exp.caption_watermark.color,
+        tagOpacity: exp.caption_watermark.opacity, tagScale: exp.caption_watermark.scale, tagFont: exp.caption_watermark.font } : {}),
       ...(clip?.edits?.speakerTurns?.length ? { entrySpeakers: entrySpeakers(captionEntries(clip, exp.caption_language), clip.edits.speakerTurns) } : {}),
       ...(isTranslated(exp.caption_language, clip) ? {} : { keywords: clip?.keywords, emojis: clip?.emojis, ...(wordTimes ? { wordTimes } : {}) }),
     },
@@ -225,7 +245,7 @@ export function RemotionPreview({
   return (
     <Player
       ref={playerRef}
-      component={Component as any}
+      component={withVideoGrade(Component as any) as any}
       inputProps={baseProps}
       durationInFrames={durationInFrames}
       fps={fps}

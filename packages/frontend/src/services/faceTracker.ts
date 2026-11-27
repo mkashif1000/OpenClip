@@ -16,6 +16,8 @@ import { getPerformanceProfile, yieldToBrowser } from './performanceProfile';
 export interface FaceTrack {
   /** Smoothed normalized face center (0-1) at an absolute source time, or null. */
   at(t: number): { x: number; y: number } | null;
+  /** The other person in the shot (second face) near time t, for reaction cutaways. */
+  listenerAt?(t: number): { x: number; y: number } | null;
 }
 
 export type FaceTrackingMode = 'smart' | 'largest' | 'active' | 'subject';
@@ -98,6 +100,8 @@ export async function buildFaceTrack(opts: {
   if (!ctx) return null;
 
   const samples: Sample[] = [];
+  // Second face per sample (the listener), for reaction cutaways.
+  const listeners: Array<{ t: number; x: number; y: number }> = [];
   let previous: { x: number; y: number; area: number } | null = null;
   const speaker = mode === 'active' ? createActiveSpeakerPicker() : null;
   const pushDetection = (t: number, srcW: number, srcH: number, source: CanvasImageSource) => {
@@ -133,6 +137,9 @@ export async function buildFaceTrack(opts: {
        best = scored[0]?.face ?? best;
      }
      if (best) previous = best;
+     const other = best ? faces.filter((f) => f !== best && f.area > best!.area * 0.25 && Math.abs(f.x - best!.x) > 0.12)
+       .sort((a, b) => b.area - a.area)[0] : undefined;
+     if (other) listeners.push({ t, x: other.x, y: other.y });
      samples.push(
        best
          ? {
@@ -231,6 +238,12 @@ export async function buildFaceTrack(opts: {
   });
 
   return {
+    listenerAt(t: number) {
+      // The nearest listener sighting within half a second.
+      let best: { t: number; x: number; y: number } | null = null;
+      for (const l of listeners) if (Math.abs(l.t - t) < 0.5 && (!best || Math.abs(l.t - t) < Math.abs(best.t - t))) best = l;
+      return best ? { x: best.x, y: best.y } : null;
+    },
     at(t: number) {
       if (!smooth.length) return null;
       if (t <= smooth[0].t) return { x: smooth[0].x, y: smooth[0].y };

@@ -162,7 +162,13 @@ export const useClipStore = create<ClipState>((set, get) => ({
     // two quick edits (e.g. title + font) can't overwrite each other.
     const current = get().clips.find((c) => c.clip_id === clipId);
     if (!current) return;
-    const merged: ClipEdits = { ...(current.edits ?? {}), ...patch };
+    let merged: ClipEdits = { ...(current.edits ?? {}), ...patch };
+    // New B-roll gets the template's out animation and cut sounds; linked sounds follow their piece.
+    if ('brolls' in patch) {
+      const [{ withLinkedSfx }, { useStyleStore }] = await Promise.all([import('@/lib/brollSfx'), import('./styleStore')]);
+      const latest = get().clips.find((c) => c.clip_id === clipId)?.edits ?? current.edits;
+      merged = withLinkedSfx(latest, { ...(latest ?? {}), ...patch }, useStyleStore.getState().styles.export);
+    }
     for (const key of Object.keys(merged) as Array<keyof ClipEdits>) {
       if (merged[key] === undefined) delete merged[key];
     }

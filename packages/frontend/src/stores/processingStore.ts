@@ -1,3 +1,5 @@
+import { musicBedUrl } from '@/data/musicBeds';
+import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { create } from 'zustand';
 import type { RenderProgress } from '@/services/renderService';
 import type { StyleConfig, PIPConfig, Template } from '@/types';
@@ -163,7 +165,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       const videoOpfsId = project.video_file.path;
       // Use the probed source frame rate so motion stays as smooth as the
       // input (clamped to a sane range; 30 when the probe didn't run).
-      const fps = Math.min(Math.max(project.video_file.fps ?? 30, 10), 60);
+      const fps = styleConfig.export.frame_rate ?? Math.min(Math.max(project.video_file.fps ?? 30, 10), 60);
 
       // One source of truth for output size (shared with every preview).
       {
@@ -173,9 +175,10 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         outputHeight = dims.height;
         // Optional 4K: the same frame scaled so its short side is 2160
         // (captions and cards scale with the frame, so the layout is identical).
-        if (exportS.export_4k) {
-          const k = 2160 / Math.min(outputWidth, outputHeight);
-          if (k > 1) {
+        const res = exportS.export_res ?? (exportS.export_4k ? '2160' : undefined);
+        if (res) {
+          const k = Number(res) / Math.min(outputWidth, outputHeight);
+          if (Math.abs(k - 1) > 0.01) {
             outputWidth = Math.round((outputWidth * k) / 2) * 2;
             outputHeight = Math.round((outputHeight * k) / 2) * 2;
           }
@@ -246,7 +249,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // from subtitle-derived timings otherwise.
       let keepSegments: Array<{ start: number; end: number }> | null = null;
       const userCuts = clip.edits?.cutRanges ?? [];
-      const wantAuto = !!styleConfig.export.remove_silences;
+      const gapless = styleConfig.export.pacing === 'gapless';
+      const wantAuto = !!styleConfig.export.remove_silences || gapless;
       if (wantAuto || userCuts.length) {
         try {
           const { loadProjectWords } = await import('@/services/wordTimeline');
@@ -257,7 +261,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             // Word positions inside subtitle lines are estimates — only trust
             // the pauses between lines.
             gapsOnly: timeline?.source === 'subtitles',
-            level: styleConfig.export.silence_level ?? 'natural',
+            level: gapless ? 'gapless' : styleConfig.export.silence_level ?? 'natural',
             cutPhrases: styleConfig.export.remove_filler_phrases !== false,
             extraCutRanges: userCuts,
           });
@@ -335,7 +339,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           const avoid = layoutType === 'hybrid' && pipStartSec != null && pipEndSec != null
             ? [{ start: clip.start_time + pipStartSec, end: clip.start_time + pipEndSec }]
             : [];
-          const result = await generateAutoBroll({ project, clip, vertical, avoidRanges: avoid, signal: pre.signal });
+          const result = await generateAutoBroll({ project, clip, vertical, avoidRanges: avoid, signal: pre.signal,
+            density: styleConfig.export.broll_density, transition: styleConfig.export.broll_transition, grade: styleConfig.export.broll_grade });
           if (result.items.length) {
             await useClipStore.getState().updateClipEdits(clip.clip_id, { brolls: result.items });
           }
@@ -360,16 +365,23 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           for (const b of userBrolls) {
             if (!get().isProcessing) break;
             try {
-              const file = await opfsReadFile(b.fileId);
+              const file = b.kind === 'scene' ? new File([], 'scene') : await opfsReadFile(b.fileId);
               let dur = 0;
-              if (b.kind !== 'image') {
+              // A photo with a big word: cut the subject out once (needs the vision engine; optional).
+              let mask: Blob | null = null;
+              if (b.kind === 'image' && b.bigWord) {
+                try { mask = await (await import('@/services/segmenter')).subjectMask(b.fileId); } catch { /* word sits over the photo */ }
+              }
+              if (b.kind === 'video' || !b.kind) {
                 try { dur = (await probeVideoFile(file)).duration || 0; } catch { /* fall back to span dur */ }
               }
               tracks.push(b.track ?? 0);
               items.push({
                 startSec: b.startSec, endSec: b.endSec, file,
                 clipDurationSec: Math.max(dur, b.endSec - b.startSec, 0.5),
-                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', placement: b.placement ?? null, crop: b.crop ?? null,
+                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', transitionOut: b.transitionOut, placement: b.placement ?? null, crop: b.crop ?? null,
+                grade: b.grade, fit: b.fit, hud: b.hud, seed: seedFrom(b.id),
+                scene: b.scene, bigWord: b.bigWord, mask,
               });
             } catch (err) {
               console.warn('Skipping B-roll item — file read failed:', err);
@@ -400,8 +412,12 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             logoOpfsId: project.logo_config?.file_id ?? null,
             logoConfig: project.logo_config ?? null,
             musicOpfsId,
-            musicVolume: selectedTrack?.volume ?? 0.1,
-            normalizeAudio: !!styleConfig.export.normalize_audio,
+            musicVolume: selectedTrack?.volume ?? (styleConfig.export.music_bed ? styleConfig.export.music_bed_volume ?? 0.14 : 0.1),
+            normalizeAudio: !!styleConfig.export.normalize_audio || styleConfig.export.loudness === 'shorts',
+            loudness: styleConfig.export.loudness ?? 'standard',
+            // The template's music bed plays when the project has no music of its own.
+            musicUrl: !musicOpfsId && clipMusic !== 'none' ? musicBedUrl(styleConfig.export.music_bed) : null,
+            musicDuck: !!styleConfig.export.music_duck,
             cleanAudio: !!styleConfig.export.clean_audio,
             outputWidth,
             outputHeight,
@@ -409,7 +425,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             keepSegments,
             faceTrack,
             brollPlan,
-            brollSfx: !!styleConfig.export.broll_sfx,
+            brollSfx: !!styleConfig.export.broll_sfx || !!styleConfig.export.sfx_broll,
+            brollSfxSound: styleConfig.export.sfx_broll,
             regionCrops: clip.edits?.regionCrops ?? template?.region_crops ?? null,
             layoutRange: clip.edits?.layoutRange ?? template?.layout_range ?? null,
           },

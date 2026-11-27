@@ -1,6 +1,6 @@
 import { drawLookCaption, type CaptionActive, type CaptionEntrance } from './captionLook';
 import type { SubtitleEntry } from '../types/index';
-import { fontStack, isSingleWeightFont } from './fonts';
+import { fontStack, heavyWeight, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
 import type { DuoCaptionConfig } from './duoConfig';
 import { drawDuoCaption } from './duoRenderer';
@@ -66,7 +66,35 @@ export interface TitleStyle {
   accentColor?: string;
   /** Per-word color tier (0/1/2), aligned to whitespace words of `title`. */
   wordColors?: number[];
+  /** Colour and size (× fontSize) of the second and later explicit lines (split with a new line or " | "). */
+  line2Color?: string;
+  line2Scale?: number;
+  /** Draw ALL-CAPS words in the font's heaviest weight (e.g. "No MASTER Plan."). */
+  capsBold?: boolean;
+  /** Per-frame animation (hook card): vertical offset in px and opacity. Never persisted. */
+  offsetY?: number;
+  alpha?: number;
+  /** Skip the app safe-area clamp (the hook card places the title itself). */
+  free?: boolean;
+  layout?: TitleLayout;
 }
+
+/**
+ * Title layouts: the shape of the title, separate from its colours and font.
+ * Colours come from the title's own settings: background colour, highlight
+ * and accent.
+ */
+export type TitleLayout = 'block' | 'lines' | 'sticker' | 'marker' | 'sidebar' | 'kicker' | 'frame' | 'stack';
+export const TITLE_LAYOUTS: Array<{ id: TitleLayout; label: string; hint: string }> = [
+  { id: 'block', label: 'Box', hint: 'One box behind the whole title' },
+  { id: 'lines', label: 'Line boxes', hint: 'A box hugging each line, like a story caption' },
+  { id: 'sticker', label: 'Stickers', hint: 'Each line on its own tilted sticker, two colours' },
+  { id: 'marker', label: 'Marker', hint: 'A highlighter stroke behind each line' },
+  { id: 'sidebar', label: 'Side bar', hint: 'Left-aligned with a thick accent bar' },
+  { id: 'kicker', label: 'Kicker', hint: 'A small label line over a big headline' },
+  { id: 'frame', label: 'Frame', hint: 'An outlined frame with corner marks' },
+  { id: 'stack', label: 'Stacked', hint: 'Every line a different size, filling one width' },
+];
 
 type TitleWord = { text: string; tier: number };
 
@@ -89,32 +117,24 @@ function wrapColoredWords(words: TitleWord[], maxChars: number): TitleWord[][] {
   return lines;
 }
 
-/** Greedy word-wrap by measured pixel width. `ctx.font` is the title font. */
-function wrapColoredWordsByWidth(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  words: TitleWord[],
-  maxWidth: number,
-  spaceW: number,
-  measure = (text: string) => ctx.measureText(text).width,
-): TitleWord[][] {
-  const lines: TitleWord[][] = [];
-  let cur: TitleWord[] = [];
-  let curW = 0;
-  for (const w of words) {
-    const wordW = measure(w.text);
-    const add = cur.length ? spaceW + wordW : wordW;
-    if (cur.length && curW + add > maxWidth) {
-      lines.push(cur);
-      cur = [w];
-      curW = wordW;
-    } else {
-      cur.push(w);
-      curW += add;
-    }
+/**
+ * Split a title into its explicit lines: a new line or a lone "|" starts the
+ * next one ("No MASTER Plan. | Just INCENTIVES."). Each token keeps the index
+ * it has among whitespace-separated words, so per-word colours still line up.
+ */
+export function titleLineGroups(title: string): Array<Array<{ text: string; index: number }>> {
+  const groups: Array<Array<{ text: string; index: number }>> = [[]];
+  let index = 0;
+  for (const raw of title.replace(/\r/g, '').split(/(\n)|[ \t]+/)) {
+    if (raw === undefined || raw === '') continue;
+    if (raw === '\n') { if (groups[groups.length - 1].length) groups.push([]); continue; }
+    if (raw === '|') { index++; if (groups[groups.length - 1].length) groups.push([]); continue; }
+    groups[groups.length - 1].push({ text: raw, index: index++ });
   }
-  if (cur.length) lines.push(cur);
-  return lines;
+  return groups.filter((g) => g.length);
 }
+
+const isCapsWord = (w: string) => { const letters = w.replace(/[^\p{L}]/gu, ''); return letters.length >= 2 && letters === letters.toUpperCase() && letters !== letters.toLowerCase(); };
 
 export function drawTitleOverlay(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
@@ -123,40 +143,90 @@ export function drawTitleOverlay(
   width: number,
   height: number,
 ): void {
-  if (!title || style.enabled === false) return;
+  if (!title || style.enabled === false || (style.alpha ?? 1) <= 0.002) return;
 
-  const displayTitle = style.textCase === 'upper' ? title.toUpperCase() : style.textCase === 'lower' ? title.toLowerCase() : title;
-  const rawWords = displayTitle.trim().split(/\s+/).filter(Boolean);
-  const words: TitleWord[] = rawWords.map((t, i) => ({ text: t, tier: style.wordColors?.[i] ?? 0 }));
-
-  ctx.font = `${style.italic ? 'italic ' : ''}${style.bold === false || isSingleWeightFont(style.fontName) ? 'normal' : 'bold'} ${style.fontSize}px ${fontStack(style.fontName)}`;
+  const cased = (t: string) => style.textCase === 'upper' ? t.toUpperCase() : style.textCase === 'lower' ? t.toLowerCase() : t;
+  let groups = titleLineGroups(title);
+  // A two-tone title without an explicit break: split it into a setup and a
+  // payoff, preferring a sentence break near the middle.
+  const layout: TitleLayout = style.layout ?? 'block';
+  if (groups.length === 1 && (style.line2Color || style.line2Scale || layout === 'kicker') && groups[0].length >= 3) {
+    const g = groups[0], n = g.length;
+    let cut = -1;
+    for (let i = Math.ceil(n * 0.3); i <= Math.floor(n * 0.75); i++) if (/[.!?:;,…]$/.test(g[i - 1].text)) cut = i;
+    if (cut < 0) cut = layout === 'kicker' ? Math.min(3, Math.ceil(n * 0.35)) : Math.ceil(n * 0.5);
+    groups = [g.slice(0, cut), g.slice(cut)];
+  }
+  const single = isSingleWeightFont(style.fontName);
+  const heavy = style.capsBold && !single ? heavyWeight(style.fontName) : null;
+  const baseWeight = style.bold === false || single ? '400' : '700';
   const spacing = style.letterSpacing ?? 0;
-  const measure = (text: string) => spacing === 0 ? ctx.measureText(text).width
-    : [...text].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + Math.max(0, [...text].length - 1) * spacing;
+  type W = TitleWord & { size: number; weight: string; group: number };
+  const fontOf = (w: { size: number; weight: string }) => `${style.italic ? 'italic ' : ''}${w.weight} ${w.size}px ${fontStack(style.fontName)}`;
+  const measure = (w: { text: string; size: number; weight: string }) => {
+    ctx.font = fontOf(w);
+    return spacing === 0 ? ctx.measureText(w.text).width
+      : [...w.text].reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + Math.max(0, [...w.text].length - 1) * spacing;
+  };
   const paint = (text: string, x: number, y: number, stroke = false) => {
-    const glyph = (text: string, at: number) => stroke ? ctx.strokeText(text, at, y) : ctx.fillText(text, at, y);
+    const glyph = (t: string, at: number) => stroke ? ctx.strokeText(t, at, y) : ctx.fillText(t, at, y);
     if (!spacing) glyph(text, x);
     else for (const ch of text) { glyph(ch, x); x += ctx.measureText(ch).width + spacing; }
   };
-  const spaceW = ctx.measureText(' ').width + spacing;
 
-  // Wrap within the padded background box, or use the legacy character limit.
-  const wordLines = typeof style.maxWidthPct === 'number'
-    ? wrapColoredWordsByWidth(ctx, words, width * (style.maxWidthPct / 100) - style.padding * 2.4, spaceW, measure)
-    : wrapColoredWords(words, style.maxCharsPerLine);
+  // Lay out each explicit line on its own (the second and later lines may be
+  // bigger and in their own colour), wrapping inside the width limit.
+  const maxLineW = typeof style.maxWidthPct === 'number' ? width * (style.maxWidthPct / 100) - style.padding * 2.4 : Infinity;
+  const lines: Array<{ words: W[]; width: number; size: number }> = [];
+  groups.forEach((g, gi) => {
+    const size = layout === 'kicker' && gi === 0 && groups.length > 1 ? Math.round(style.fontSize * 0.58)
+      : gi > 0 && style.line2Scale ? Math.round(style.fontSize * style.line2Scale) : style.fontSize;
+    const words: W[] = g.map((t) => {
+      const text = cased(t.text);
+      return { text, tier: style.wordColors?.[t.index] ?? 0, size, group: gi, weight: heavy && isCapsWord(text) ? String(heavy) : baseWeight };
+    });
+    ctx.font = fontOf({ size, weight: baseWeight });
+    const spaceW = ctx.measureText(' ').width + spacing;
+    let wrapped: W[][];
+    if (Number.isFinite(maxLineW)) {
+      wrapped = [];
+      let cur: W[] = []; let cw = 0;
+      for (const w of words) {
+        const ww = measure(w);
+        const add = cur.length ? spaceW + ww : ww;
+        if (cur.length && cw + add > maxLineW) { wrapped.push(cur); cur = [w]; cw = ww; } else { cur.push(w); cw += add; }
+      }
+      if (cur.length) wrapped.push(cur);
+    } else {
+      wrapped = wrapColoredWords(words, style.maxCharsPerLine) as W[][];
+    }
+    for (const line of wrapped) {
+      const lw = line.reduce((sum, w, i) => sum + measure(w) + (i ? spaceW : 0), 0);
+      lines.push({ words: line, width: lw, size });
+    }
+  });
+  if (!lines.length) return;
+  // Stacked: every line scaled to the same width (big short lines, smaller long ones).
+  if (layout === 'stack' && lines.length > 1) {
+    const target = Math.min(Number.isFinite(maxLineW) ? maxLineW : width * 0.86, Math.max(...lines.map((l) => l.width)));
+    for (const l of lines) {
+      const k = Math.max(0.6, Math.min(2.2, target / Math.max(1, l.width)));
+      l.size = Math.round(l.size * k);
+      for (const w of l.words) w.size = l.size;
+      ctx.font = fontOf({ size: l.size, weight: baseWeight });
+      const sp = ctx.measureText(' ').width + spacing;
+      l.width = l.words.reduce((sum, w, i) => sum + measure(w) + (i ? sp : 0), 0);
+    }
+  }
 
-  const lineHeight = style.fontSize * (style.lineHeight ?? 1.3);
-  const totalTextH = wordLines.length * lineHeight;
+  const lhOf = (size: number) => size * (style.lineHeight ?? 1.3);
+  const totalTextH = lines.reduce((sum, l) => sum + lhOf(l.size), 0);
   const padX = style.padding * 1.2;
   const padY = style.padding * 0.6;
   const boxH = totalTextH + padY * 2;
-
-  // Measure each line's pixel width (word widths + inter-word spaces).
-  const lineWidths = wordLines.map((line) =>
-    line.reduce((w, word, idx) => w + measure(word.text) + (idx > 0 ? spaceW : 0), 0),
-  );
-  const maxW = lineWidths.length ? Math.max(...lineWidths) : 0;
-  const boxW = maxW + padX * 2;
+  const maxW = Math.max(...lines.map((l) => l.width));
+  // Side bar: room for the accent bar and a gap before the text.
+  const boxW = maxW + padX * 2 + (layout === 'sidebar' ? Math.max(4, style.fontSize * 0.16) * 1.6 : 0);
   const centerX = width * (style.positionX ?? 50) / 100;
   const boxX = centerX - boxW / 2;
 
@@ -174,20 +244,106 @@ export function drawTitleOverlay(
   // Vertical videos: keep the whole box clear of the apps' top bar and bottom
   // caption area (TikTok, Reels, Shorts), so a long two- or three-line title
   // never grows up under the "Following / For you" row.
-  if (height > width * 1.2) {
+  if (height > width * 1.2 && !style.free) {
     const top = height * 0.125, bottom = height * 0.80;
     if (boxY < top) boxY = top;
     if (boxY + boxH > bottom) boxY = Math.max(top, bottom - boxH);
   }
+  boxY += style.offsetY ?? 0;
 
   ctx.save();
+  if ((style.alpha ?? 1) < 1) ctx.globalAlpha *= Math.max(0, style.alpha!);
 
   ctx.translate(centerX, boxY + boxH / 2);
   ctx.rotate((style.rotation ?? 0) * Math.PI / 180);
   ctx.translate(-centerX, -boxY - boxH / 2);
 
+  // Where each line sits (the same for backgrounds and text).
+  const align = layout === 'sidebar' ? 'left' : style.textAlign;
+  const barW = layout === 'sidebar' ? Math.max(4, style.fontSize * 0.16) : 0;
+  const rows: Array<{ x: number; y: number; w: number; h: number; size: number }> = [];
+  {
+    let ry = boxY + padY;
+    for (const line of lines) {
+      const x = align === 'left' ? boxX + padX + (layout === 'sidebar' ? barW * 1.6 : 0)
+        : align === 'right' ? boxX + boxW - padX - line.width : centerX - line.width / 2;
+      rows.push({ x, y: ry, w: line.width, h: lhOf(line.size), size: line.size });
+      ry += lhOf(line.size);
+    }
+  }
+  const fillA = style.bgOpacity > 0.001 ? style.bgOpacity : 1;
+  const rgba = (hex: string, a: number) => { const { r, g, b } = hexToRgb(hex); return `rgba(${r},${g},${b},${a})`; };
+  const hlC = style.highlightColor || '#FFD23F';
+  const acC = style.accentColor || '#FF4D4D';
+  const lineBox = (r: typeof rows[number]) => {
+    const px = r.size * 0.3, py = r.size * 0.1;
+    return { x: r.x - px, y: r.y - py + r.h * 0.02, w: r.w + px * 2, h: r.size * 1.12 + py * 2 };
+  };
+  const tiltOf = (i: number) => (layout === 'sticker' ? (i % 2 ? 2.2 : -2.6) * Math.PI / 180 : 0);
+  const withTilt = (i: number, fn: () => void) => {
+    const t = tiltOf(i);
+    if (!t) { fn(); return; }
+    const b = lineBox(rows[i]);
+    ctx.save(); ctx.translate(b.x + b.w / 2, b.y + b.h / 2); ctx.rotate(t); ctx.translate(-b.x - b.w / 2, -b.y - b.h / 2); fn(); ctx.restore();
+  };
+  // The colour behind each line, so text never vanishes into its own sticker or marker.
+  const behind = (i: number): string | null => layout === 'lines' ? style.bgColor : layout === 'sticker' ? (i % 2 ? acC : style.bgColor)
+    : layout === 'marker' ? hlC : layout === 'kicker' && i === 0 && rows.length > 1 ? acC : null;
+  const readable = (text: string, i: number) => {
+    const bg = behind(i);
+    if (!bg || !/^#[0-9a-f]{6}/i.test(bg) || !/^#[0-9a-f]{6}/i.test(text)) return text;
+    const a = hexToRgb(text), b = hexToRgb(bg);
+    if (Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) > 150) return text;
+    return (0.299 * b.r + 0.587 * b.g + 0.114 * b.b) / 255 > 0.6 ? '#111111' : '#FFFFFF';
+  };
+  const filled = layout === 'lines' || layout === 'sticker' || (layout === 'block' && style.bgOpacity > 0.001);
+
+  if (layout === 'lines' || layout === 'sticker') {
+    rows.forEach((r, i) => withTilt(i, () => {
+      const b = lineBox(r);
+      ctx.fillStyle = layout === 'sticker' && i % 2 ? rgba(acC, fillA) : rgba(style.bgColor, fillA);
+      roundRect(ctx, b.x, b.y, b.w, b.h, Math.min(style.borderRadius ?? 6, b.h / 2));
+      ctx.fill();
+    }));
+  } else if (layout === 'marker') {
+    rows.forEach((r, i) => {
+      const x0 = r.x - r.size * 0.18, w = r.w + r.size * 0.36;
+      const y0 = r.y + r.size * 0.42, h = r.size * 0.62;
+      ctx.fillStyle = rgba(hlC, 0.9);
+      ctx.beginPath();
+      // A slightly uneven stroke, like a real highlighter.
+      ctx.moveTo(x0, y0 + h * 0.08); ctx.lineTo(x0 + w, y0 - h * (i % 2 ? 0.04 : 0.1));
+      ctx.lineTo(x0 + w - h * 0.15, y0 + h); ctx.lineTo(x0 + h * 0.1, y0 + h * 1.04); ctx.closePath();
+      ctx.fill();
+    });
+  } else if (layout === 'sidebar') {
+    if (style.bgOpacity > 0.001) { ctx.fillStyle = rgba(style.bgColor, style.bgOpacity); roundRect(ctx, boxX, boxY, boxW, boxH, style.borderRadius); ctx.fill(); }
+    ctx.fillStyle = acC;
+    roundRect(ctx, boxX + padX - barW * 0.2, boxY + padY, barW, rows[rows.length - 1].y + rows[rows.length - 1].h - boxY - padY, barW / 2);
+    ctx.fill();
+  } else if (layout === 'kicker' && rows.length > 1) {
+    const b = lineBox(rows[0]);
+    ctx.fillStyle = acC;
+    roundRect(ctx, b.x, b.y, b.w, b.h, b.h / 2);
+    ctx.fill();
+    if (style.bgOpacity > 0.001) {
+      ctx.fillStyle = rgba(style.bgColor, style.bgOpacity);
+      const top = rows[1].y - padY * 0.5;
+      roundRect(ctx, boxX, top, boxW, boxY + boxH - top, style.borderRadius);
+      ctx.fill();
+    }
+  } else if (layout === 'frame') {
+    const lw = Math.max(2, style.fontSize * 0.07);
+    if (style.bgOpacity > 0.001) { ctx.fillStyle = rgba(style.bgColor, style.bgOpacity); ctx.fillRect(boxX, boxY, boxW, boxH); }
+    ctx.strokeStyle = style.fontColor; ctx.lineWidth = lw;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+    const c = Math.max(lw * 3, style.fontSize * 0.32);
+    ctx.fillStyle = acC;
+    for (const [cx, cy] of [[boxX, boxY], [boxX + boxW, boxY], [boxX, boxY + boxH], [boxX + boxW, boxY + boxH]]) ctx.fillRect(cx - c / 2, cy - c / 2, c, c);
+  }
+
   // Background (skip entirely when fully transparent — e.g. boxed/clean templates).
-  if (style.bgOpacity > 0.001) {
+  if ((layout === 'block' || layout === 'stack') && style.bgOpacity > 0.001) {
     const { r, g, b } = hexToRgb(style.bgColor);
     ctx.fillStyle = `rgba(${r},${g},${b},${style.bgOpacity})`;
     roundRect(ctx, boxX, boxY, boxW, boxH, style.borderRadius);
@@ -203,24 +359,27 @@ export function drawTitleOverlay(
   // A subtle shadow keeps light title words legible on bright video when the
   // background box is transparent.
   ctx.shadowColor = style.shadowColor ?? 'rgba(0,0,0,0.85)';
-  ctx.shadowBlur = style.shadowBlur ?? (style.bgOpacity <= 0.001 ? Math.max(4, style.fontSize * 0.12) : 0);
-  ctx.shadowOffsetX = style.shadowX ?? 0;
-  ctx.shadowOffsetY = style.shadowY ?? (style.bgOpacity <= 0.001 ? 2 : 0);
+  ctx.shadowBlur = filled ? 0 : style.shadowBlur ?? (style.bgOpacity <= 0.001 ? Math.max(4, style.fontSize * 0.12) : 0);
+  ctx.shadowOffsetX = filled ? 0 : style.shadowX ?? 0;
+  ctx.shadowOffsetY = filled ? 0 : style.shadowY ?? (style.bgOpacity <= 0.001 ? 2 : 0);
   ctx.strokeStyle = style.outlineColor ?? '#000000';
   ctx.lineWidth = Math.max(0.01, (style.outlineWidth ?? 0) * 2);
   ctx.lineJoin = 'round';
-  wordLines.forEach((line, li) => {
-    let x = style.textAlign === 'left' ? boxX + padX
-      : style.textAlign === 'right' ? boxX + boxW - padX - lineWidths[li] : centerX - lineWidths[li] / 2;
-    const y = boxY + padY + li * lineHeight;
-    line.forEach((word, idx) => {
+  lines.forEach((line, li) => withTilt(li, () => {
+    const y = rows[li].y;
+    ctx.font = fontOf({ size: line.size, weight: baseWeight });
+    const spaceW = ctx.measureText(' ').width + spacing;
+    let x = rows[li].x;
+    line.words.forEach((word, idx) => {
       if (idx > 0) x += spaceW;
-      ctx.fillStyle = tierColor(word.tier, style.fontColor, hl, ac);
+      // The second line is one colour (the payoff); word tiers colour the first.
+      ctx.fillStyle = readable(word.group > 0 && style.line2Color ? style.line2Color : tierColor(word.tier, style.fontColor, hl, ac), li);
+      const ww = measure(word); // also sets this word's font
       if ((style.outlineWidth ?? 0) > 0) paint(word.text, x, y, true);
       paint(word.text, x, y);
-      x += measure(word.text);
+      x += ww;
     });
-  });
+  }));
   ctx.restore();
 }
 
@@ -287,6 +446,36 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   wordBg?: boolean;
   spokenColor?: string;
   tilt?: number;
+  /** A fixed name under the captions ("JULIAN DOREY"), shown the whole clip. */
+  tagText?: string;
+  tagColor?: string;
+  tagOpacity?: number;
+  /** Tag size as a fraction of the caption size. */
+  tagScale?: number;
+  tagFont?: string;
+}
+
+/** The name tag sits just under the caption line and stays put between lines. */
+function drawCaptionTag(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, style: SubtitleStyle, width: number, height: number): void {
+  const text = style.tagText?.trim();
+  if (!text) return;
+  const size = Math.max(6, Math.round(style.fontSize * (style.tagScale ?? 0.55)));
+  const anchored = typeof style.visualCenterY === 'number' && Number.isFinite(style.visualCenterY);
+  // Caption baseline: the look renderer puts a one-line page's baseline at
+  // (visual centre + 0.35·size), or at height − marginV.
+  const baseline = anchored ? style.visualCenterY! + style.fontSize * 0.35 : height - style.marginV;
+  const family = style.tagFont || 'Archivo Black';
+  ctx.save();
+  ctx.font = `${isSingleWeightFont(family) ? '400' : '800'} ${size}px ${fontStack(family)}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.globalAlpha *= style.tagOpacity ?? 0.7;
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = Math.max(2, size * 0.25);
+  ctx.shadowOffsetY = Math.max(1, size * 0.06);
+  ctx.fillStyle = style.tagColor ?? '#D4D4D4';
+  ctx.fillText(text, width * ((style.positionX ?? 50) / 100), baseline + size * 0.35 + size);
+  ctx.restore();
 }
 
 export function drawSubtitleOverlay(
@@ -299,6 +488,7 @@ export function drawSubtitleOverlay(
   _height: number,
 ): void {
   if (style.enabled === false) return;
+  drawCaptionTag(ctx, style, width, _height);
   // Find active entry
   let activeEntry: SubtitleEntry | null = null;
   for (const entry of entries) {

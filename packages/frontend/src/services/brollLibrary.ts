@@ -11,13 +11,15 @@
  *   whose tags cover those words are used before any stock search.
  */
 
-import { opfsDeleteFile, opfsReadFile, opfsWriteBytes, opfsWriteFile } from './opfs';
+import { canLinkFolders, folderPermission, forgetFolder, getFolderHandle, linkFolderFile, opfsDeleteFile, opfsReadFile, opfsWriteBytes, opfsWriteFile, saveFolderHandle } from './opfs';
 
 export interface LibraryItem {
   id: string;
   fileId: string;
   name: string;
-  kind: 'image' | 'video';
+  kind: 'image' | 'video' | 'audio';
+  /** Audio only: a short sound effect or a music track. */
+  role?: 'sfx' | 'music';
   size: number;
   duration?: number;
   width?: number;
@@ -31,6 +33,8 @@ export interface LibraryItem {
   origin?: string;
   tagged: 'filename' | 'ai' | 'manual';
   addedAt: number;
+  /** Used in place from a folder on this computer (not copied into the browser). */
+  link?: { folderId: string; folder: string; path: string };
 }
 
 const INDEX = 'broll_library_index.json';
@@ -51,12 +55,24 @@ async function save(items: LibraryItem[]): Promise<void> {
   cache = items;
   await opfsWriteBytes(INDEX, new TextEncoder().encode(JSON.stringify(items)));
   notify();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('openclip:sfx-changed'));
 }
 
 const STOP = new Set(['img', 'image', 'photo', 'video', 'vid', 'clip', 'final', 'copy', 'edit', 'mov', 'mp4', 'jpg', 'jpeg', 'png', 'webp', 'the', 'and', 'with', 'for', 'from', 'stock', 'broll', 'b', 'roll']);
 export function tagsFromName(name: string): string[] {
   return [...new Set(name.replace(/\.[^.]+$/, '').toLowerCase().split(/[^a-z0-9]+/)
     .filter((w) => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w)))].slice(0, 12);
+}
+
+const isAudio = (f: File) => f.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i.test(f.name);
+async function audioDuration(file: File): Promise<number> {
+  const url = URL.createObjectURL(file);
+  try {
+    const a = document.createElement('audio');
+    a.preload = 'metadata'; a.src = url;
+    await new Promise<void>((res, rej) => { a.onloadedmetadata = () => res(); a.onerror = () => rej(new Error('This sound can’t be read.')); });
+    return Number.isFinite(a.duration) ? a.duration : 0;
+  } finally { URL.revokeObjectURL(url); }
 }
 
 async function makeThumb(file: File): Promise<{ thumb: string; width: number; height: number; duration?: number; frames: string[] }> {
@@ -95,24 +111,31 @@ async function makeThumb(file: File): Promise<{ thumb: string; width: number; he
 }
 
 /** Add files to the library; tags them with AI right away when a key is set. */
-export async function addToLibrary(files: File[], opts: { source?: LibraryItem['source']; origin?: string; onProgress?: (done: number, total: number) => void; tagsFor?: (file: File) => string[]; skipDuplicates?: boolean } = {}): Promise<LibraryItem[]> {
+export async function addToLibrary(files: File[], opts: { source?: LibraryItem['source']; origin?: string; onProgress?: (done: number, total: number) => void; tagsFor?: (file: File) => string[]; skipDuplicates?: boolean; linkTo?: (file: File) => LibraryItem['link']; role?: 'sfx' | 'music' } = {}): Promise<LibraryItem[]> {
   const items = [...(await loadLibrary())];
   const added: LibraryItem[] = [];
   const frames: Record<string, string[]> = {};
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
-    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : null;
+    const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : isAudio(file) ? 'audio' : null;
     if (!kind) { opts.onProgress?.(i + 1, files.length); continue; }
     // Adding the same folder again only brings in what's new.
-    if (opts.skipDuplicates && items.some((x) => x.name === file.name && x.size === file.size)) { opts.onProgress?.(i + 1, files.length); continue; }
+    const link = opts.linkTo?.(file);
+    if (link ? items.some((x) => x.link?.folderId === link.folderId && x.link.path === link.path)
+      : opts.skipDuplicates && items.some((x) => x.name === file.name && x.size === file.size)) { opts.onProgress?.(i + 1, files.length); continue; }
     const id = `lib_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-    const meta = await makeThumb(file).catch(() => null);
-    await opfsWriteFile(id, file);
+    const meta = kind === 'audio'
+      ? await audioDuration(file).then((duration) => ({ thumb: '', width: 0, height: 0, duration, frames: [] as string[] })).catch(() => null)
+      : await makeThumb(file).catch(() => null);
+    if (link) await linkFolderFile(id, file, link.folderId, link.path);
+    else await opfsWriteFile(id, file);
     const item: LibraryItem = {
       id, fileId: id, name: file.name, kind, size: file.size, duration: meta?.duration, width: meta?.width, height: meta?.height,
       tags: [...new Set([...tagsFromName(file.name), ...(opts.tagsFor?.(file) ?? [])])].slice(0, 16), thumb: meta?.thumb, source: opts.source ?? 'upload', origin: opts.origin, tagged: 'filename', addedAt: Date.now(),
+      ...(link ? { link } : {}),
+      ...(kind === 'audio' ? { role: opts.role ?? ((meta?.duration ?? 0) <= 30 ? 'sfx' : 'music') } : {}),
     };
-    if (meta) frames[id] = meta.frames;
+    if (meta?.frames.length) frames[id] = meta.frames;
     items.unshift(item);
     added.push(item);
     opts.onProgress?.(i + 1, files.length);
@@ -218,7 +241,7 @@ export async function matchLibrary(query: string, opts: { exclude?: Set<string> 
   const items = await loadLibrary();
   let best: LibraryItem | null = null, bestScore = 0;
   for (const it of items) {
-    if (opts.exclude?.has(it.id) || !libraryFits(it, query)) continue;
+    if (it.kind === 'audio' || opts.exclude?.has(it.id) || !libraryFits(it, query)) continue;
     const s = libraryScore(it, query);
     if (s > bestScore) { best = it; bestScore = s; }
   }
@@ -227,7 +250,7 @@ export async function matchLibrary(query: string, opts: { exclude?: Set<string> 
 
 /** A short catalogue for the clip-finding prompt (so the AI can pick library items). */
 export async function libraryCatalogue(limit = 120): Promise<string> {
-  const items = (await loadLibrary()).slice(0, limit);
+  const items = (await loadLibrary()).filter((x) => x.kind !== 'audio').slice(0, limit);
   if (!items.length) return '';
   return items.map((x) => `lib:${x.id} (${x.kind}) ${x.tags.slice(0, 10).join(', ')}`).join('\n');
 }
@@ -237,7 +260,7 @@ export async function libraryCatalogue(limit = 120): Promise<string> {
  * shows, so the AI writes B-roll cues that match it (names allowed here).
  */
 export function libraryHint(items: LibraryItem[], limit = 60): string {
-  const subjects = [...new Set(items.slice(0, limit).map((x) => x.tags.slice(0, 3).join(' ')).filter(Boolean))];
+  const subjects = [...new Set(items.filter((x) => x.kind !== 'audio').slice(0, limit).map((x) => x.tags.slice(0, 3).join(' ')).filter(Boolean))];
   if (!subjects.length) return '';
   return `The creator has their own B-roll photos and videos of: ${subjects.join('; ')}. When a clip talks about one of these, add a "broll" cue whose "query" uses those exact words (real names are fine for these).`;
 }
@@ -246,4 +269,129 @@ export function libraryHint(items: LibraryItem[], limit = 60): string {
 export function tagsFromPath(relativePath: string): string[] {
   const dirs = relativePath.split(/[\/]/).slice(0, -1);
   return [...new Set(dirs.flatMap((d) => tagsFromName(d)))];
+}
+
+
+// ─── Linked folders: use a folder on this computer in place ────────────
+//
+// Chrome and Edge (desktop) let a page keep a handle to a folder, so its
+// photos and videos are read straight from disk: nothing is copied and no
+// browser storage is used. Only a small thumbnail per file is kept. After a
+// browser restart it asks once to read the folder again. Other browsers
+// (Firefox, phones) can't do this, so there a folder is copied in.
+
+export { canLinkFolders };
+
+const MEDIA = /\.(jpe?g|png|webp|gif|avif|bmp|mp4|mov|m4v|webm|mkv|mp3|wav|m4a|aac|ogg|oga|flac|opus)$/i;
+async function walk(dir: FileSystemDirectoryHandle, prefix = '', out: Array<{ file: File; path: string }> = []): Promise<Array<{ file: File; path: string }>> {
+  for await (const h of (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) {
+    if (h.name.startsWith('.')) continue;
+    const path = prefix ? `${prefix}/${h.name}` : h.name;
+    if (h.kind === 'directory') await walk(h as FileSystemDirectoryHandle, path, out);
+    else if (MEDIA.test(h.name)) { try { out.push({ file: await (h as FileSystemFileHandle).getFile(), path }); } catch { /* unreadable */ } }
+  }
+  return out;
+}
+
+/** Folders linked so far (from the items that use them). */
+export function linkedFolders(items: LibraryItem[]): Array<{ id: string; name: string; count: number }> {
+  const m = new Map<string, { id: string; name: string; count: number }>();
+  for (const x of items) if (x.link) { const f = m.get(x.link.folderId) ?? { id: x.link.folderId, name: x.link.folder, count: 0 }; f.count++; m.set(f.id, f); }
+  return [...m.values()];
+}
+
+/** Pick a folder and link it (must run from a click). Returns how many were new. */
+export async function linkFolder(onProgress?: (done: number, total: number) => void): Promise<{ added: number; total: number; name: string; swapped: number; freed: number } | null> {
+  let dir: FileSystemDirectoryHandle;
+  try { dir = await (window as unknown as { showDirectoryPicker(o?: object): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker({ mode: 'read', id: 'openclip-broll' }); }
+  catch { return null; } // cancelled
+  // The same folder linked again reuses its id, so only new files come in.
+  const items = await loadLibrary();
+  let folderId = '';
+  for (const f of linkedFolders(items)) {
+    const h = await getFolderHandle(f.id);
+    if (h && await (h as unknown as { isSameEntry(o: FileSystemHandle): Promise<boolean> }).isSameEntry(dir).catch(() => false)) { folderId = f.id; break; }
+  }
+  folderId ||= `fold_${Date.now().toString(36)}`;
+  await saveFolderHandle(folderId, dir);
+  return { ...(await syncWith(folderId, dir, onProgress)), name: dir.name };
+}
+
+async function syncWith(folderId: string, dir: FileSystemDirectoryHandle, onProgress?: (done: number, total: number) => void): Promise<{ added: number; removed: number; total: number; swapped: number; freed: number }> {
+  let found = await walk(dir);
+  // Files that were copied in before (same name and size) now use the folder
+  // instead: the copy is deleted, tags, AI descriptions and clips keep working.
+  let swapped = 0, freed = 0;
+  {
+    const items = [...(await loadLibrary())];
+    const copies = new Map(items.filter((x) => !x.link && x.source === 'upload').map((x) => [`${x.name}|${x.size}`, x]));
+    const rest: typeof found = [];
+    const swappedPaths: string[] = [];
+    for (const f of found) {
+      const it = copies.get(`${f.file.name}|${f.file.size}`);
+      if (!it) { rest.push(f); continue; }
+      copies.delete(`${f.file.name}|${f.file.size}`);
+      await opfsDeleteFile(it.fileId);
+      await linkFolderFile(it.fileId, f.file, folderId, f.path);
+      it.link = { folderId, folder: dir.name, path: f.path };
+      swapped++; freed += it.size; swappedPaths.push(f.path);
+    }
+    if (swapped) await save(items);
+    found = rest;
+    // Keep the swapped ones counted as present (so they aren't removed below).
+    for (const path of swappedPaths) found.push({ file: null as unknown as File, path });
+  }
+  const paths = new Set(found.map((f) => f.path));
+  const byFile = new Map(found.filter((f) => f.file).map((f) => [f.file, f.path]));
+  // Files deleted from the folder leave the library too.
+  const gone = (await loadLibrary()).filter((x) => x.link?.folderId === folderId && !paths.has(x.link.path)).map((x) => x.id);
+  if (gone.length) await removeFromLibrary(gone);
+  let added = 0;
+  const fresh = found.filter((f) => f.file);
+  for (let i = 0; i < fresh.length; i += 25) {
+    const chunk = fresh.slice(i, i + 25);
+    added += (await addToLibrary(chunk.map((c) => c.file), {
+      linkTo: (f) => ({ folderId, folder: dir.name, path: byFile.get(f)! }),
+      tagsFor: (f) => tagsFromPath(`${dir.name}/${byFile.get(f)}`),
+      onProgress: (d) => onProgress?.(i + d, fresh.length),
+    })).length;
+  }
+  return { added, removed: gone.length, total: found.length, swapped, freed };
+}
+
+/** Bring a linked folder up to date: new files in, deleted files out (from a click). */
+export async function syncFolder(folderId: string, onProgress?: (done: number, total: number) => void): Promise<{ added: number; removed: number; total: number; swapped: number; freed: number }> {
+  const dir = await getFolderHandle(folderId);
+  if (!dir || (await folderPermission(folderId, true)) !== 'granted') throw new Error('OpenClip needs your OK to read that folder. Try again and choose Allow.');
+  return syncWith(folderId, dir, onProgress);
+}
+
+/** Stop using a folder: its items leave the library; the files on disk are untouched. */
+export async function unlinkFolder(folderId: string): Promise<void> {
+  await removeFromLibrary((await loadLibrary()).filter((x) => x.link?.folderId === folderId).map((x) => x.id));
+  await forgetFolder(folderId);
+}
+
+/** Library file ids the open project still uses (B-roll pieces and music). */
+export async function fileIdsInUse(): Promise<Set<string>> {
+  const [{ useClipStore }, { useProjectStore }] = await Promise.all([import('@/stores/clipStore'), import('@/stores/projectStore')]);
+  const ids = new Set<string>();
+  for (const c of useClipStore.getState().clips) for (const b of c.edits?.brolls ?? []) ids.add(b.fileId);
+  for (const t of useProjectStore.getState().currentProject?.music_tracks ?? []) ids.add(t.path);
+  return ids;
+}
+
+/** Linked folders the browser needs an OK to read again (after a restart). */
+export async function foldersNeedingOk(items: LibraryItem[]): Promise<Array<{ id: string; name: string }>> {
+  const out: Array<{ id: string; name: string }> = [];
+  for (const f of linkedFolders(items)) if ((await folderPermission(f.id)) === 'prompt') out.push({ id: f.id, name: f.name });
+  return out;
+}
+export { folderPermission };
+
+/** Library items already loaded (sync; empty until the library is first read). */
+export function cachedLibrary(): LibraryItem[] { return cache ?? []; }
+/** Sound effects and music in the library. */
+export async function libraryAudio(role?: 'sfx' | 'music'): Promise<LibraryItem[]> {
+  return (await loadLibrary()).filter((x) => x.kind === 'audio' && (!role || x.role === role));
 }

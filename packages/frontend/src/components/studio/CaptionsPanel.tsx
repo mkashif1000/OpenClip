@@ -85,7 +85,9 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
       <Toggle label="Show captions" checked={sub.enabled !== false} onChange={(v) => set({ enabled: v })} />
 
       {/* Library */}
-      <div className="space-y-3 pt-4">
+      <div className="pt-3">
+      <Section title="Caption styles" hint={looks.find((l) => l.id === activeLookId)?.name ?? 'Pick a look; fine-tune below'}>
+      <div className="space-y-3">
         <div className="flex items-center gap-2">
           <label className="flex min-w-0 flex-1 items-center gap-2 rounded-lg bg-black/25 px-3 py-2 ring-1 ring-white/[0.08] focus-within:ring-accent">
             <Search className="h-3.5 w-3.5 text-text-dim" aria-hidden="true" />
@@ -139,6 +141,8 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
           <p className="py-6 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Adjust the captions, then choose Save style.' : 'No style by that name.'}</p>
         )}
       </div>
+      </Section>
+      </div>
 
       {/* Adjust */}
       <div className="pt-4">
@@ -173,7 +177,8 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
             options={[{ value: 'page', label: 'All at once' }, { value: 'word', label: 'As they’re spoken' }]} />
           <Chips label="Entrance" value={sub.entrance ?? 'none'} onChange={(v) => setLook({ entrance: v })}
             options={[{ value: 'none', label: 'None' }, { value: 'pop', label: 'Pop' }, { value: 'bounce', label: 'Bounce' }, { value: 'rise', label: 'Rise' },
-              { value: 'fade', label: 'Fade' }, { value: 'zoom', label: 'Zoom' }, { value: 'drop', label: 'Drop' }, { value: 'blur', label: 'Blur' }]} />
+              { value: 'fade', label: 'Fade' }, { value: 'zoom', label: 'Zoom' }, { value: 'drop', label: 'Drop' }, { value: 'blur', label: 'Blur' },
+              { value: 'blurpop', label: 'Snap (blur pop)' }]} />
           <Chips label="Spoken word" value={sub.active_style ?? (isLook ? 'color' : 'color')} onChange={(v) => setLook({ active_style: v })}
             options={[{ value: 'none', label: 'Plain' }, { value: 'color', label: 'Colour' }, { value: 'box', label: 'Box' }, { value: 'underline', label: 'Underline' },
               { value: 'fill', label: 'Karaoke fill' }, { value: 'glow', label: 'Glow' }]} />
@@ -192,7 +197,7 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
           <NumberControl label="Left / right" value={sub.position_x ?? 50} min={10} max={90} unit="%" onChange={(v) => set({ position_x: v })} />
         </Section>
 
-        <Section title="Effects" closed>
+        <Section title="Effects" closed advanced>
           <div className="grid grid-cols-2 gap-x-3 gap-y-3">
             <ColorField label="Shadow" value={sub.shadow_color ?? '#000000'} onChange={(v) => set({ shadow_color: v })} />
             <ColorField label="Glow" value={sub.glow_color ?? '#FFFFFF'} onChange={(v) => setLook({ glow_color: v })} />
@@ -209,7 +214,7 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
           <NumberControl label="Line spacing" value={sub.line_height ?? 1.15} min={0.8} max={2} step={0.05} unit="×" onChange={(v) => set({ line_height: v })} />
         </Section>
 
-        <Section title="Background" closed>
+        <Section title="Background" closed advanced>
           <Segmented label="Background" value={sub.word_bg ? 'word' : (sub.bg_opacity ?? 0) > 0 ? 'bar' : 'none'}
             onChange={(v) => v === 'word' ? setLook({ word_bg: true, bg_opacity: Math.max(sub.bg_opacity ?? 0, 0.9) })
               : set({ word_bg: false, bg_opacity: v === 'bar' ? Math.max(sub.bg_opacity ?? 0, 0.6) : 0 }, 'bg')}

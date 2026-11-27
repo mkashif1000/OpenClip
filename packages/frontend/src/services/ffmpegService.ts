@@ -508,11 +508,65 @@ async function createPreviewProxyImpl(
   }
 }
 
+/**
+ * A small copy of one clip's stretch for smooth previewing (fallback when
+ * WebCodecs can't make it): scaled down, a keyframe every few frames, sound kept.
+ */
+export function createClipProxy(fileId: string, startSec: number, durationSec: number, height: number, gop: number, onFrac?: (f: number) => void): Promise<Uint8Array> {
+  return withFF(async () => {
+    const ff = await ensureFFmpegLoaded();
+    const source = await opfsReadFile(fileId);
+    const dir = '/mnt_clipproxy';
+    const output = 'clip_proxy.mp4';
+    try { await ff.createDir(dir); } catch { /* exists */ }
+    await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'src', data: source }] }, dir);
+    try {
+      await run(ff, [
+        '-y', '-ss', startSec.toFixed(3), '-i', `${dir}/src`, '-t', durationSec.toFixed(3),
+        '-vf', `scale=-2:${height},fps=30`, '-c:v', 'libx264', ...x264Threads(), '-preset', 'ultrafast', '-tune', 'fastdecode',
+        '-crf', '30', '-g', String(gop), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', output,
+      ], { onStat: (st) => { if (onFrac && st.timeSec != null) onFrac(Math.min(1, st.timeSec / durationSec)); } });
+      return await ff.readFile(output) as Uint8Array;
+    } finally {
+      await ff.deleteFile(output).catch(() => {});
+      await ff.unmount(dir).catch(() => {});
+    }
+  }, { background: true });
+}
+
 /** Optional background music to mix into the rendered audio. */
 export interface MusicMix {
-  fileId: string;    // OPFS id of the music file (mp3/wav/m4a etc.)
+  fileId?: string;   // OPFS id of the music file (mp3/wav/m4a etc.)
+  url?: string;      // or a bundled music bed
   volume: number;    // 0..1 — volume multiplier applied to the music track
+  /** Lower the music while the voice is speaking (sidechain). */
+  duck?: boolean;
 }
+
+/** The music file for ffmpeg: from browser storage, or fetched from the app. */
+async function musicFileOf(m: MusicMix): Promise<File> {
+  if (m.fileId) return opfsReadFile(m.fileId);
+  const res = await fetch(m.url!);
+  if (!res.ok) throw new Error(`Music bed missing (${res.status})`);
+  return new File([await res.blob()], 'bed.mp3', { type: 'audio/mpeg' });
+}
+
+/**
+ * Ducking: split the voice, use one copy to push the music down while
+ * someone speaks (sidechain), and mix the other copy as usual.
+ */
+function applyDuck(filterParts: string[], mixLabels: string[]): void {
+  const mi = mixLabels.indexOf('[m]');
+  if (mi < 0) return;
+  filterParts.push(`${mixLabels[0]}asplit=2[srcmix][srcsc]`);
+  filterParts.push('[m][srcsc]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=450:makeup=1[md]');
+  mixLabels[0] = '[srcmix]';
+  mixLabels[mi] = '[md]';
+}
+
+let loudness: 'standard' | 'shorts' = 'standard';
+/** 'shorts': compress and normalise to −14 LUFS (social shorts) instead of −16. */
+export function setLoudness(v: 'standard' | 'shorts'): void { loudness = v; }
 
 /** Optional pre-rendered stereo f32le SFX track at a known sample rate. */
 export interface SfxTrack {
@@ -530,7 +584,8 @@ function audioFilter(normalize: boolean, clean: boolean): string {
   // Speech enhancement: cut rumble and hiss, reduce steady room noise, then a
   // gentle compressor so quiet and loud words sit closer together.
   if (clean) filters.push('highpass=f=80', 'lowpass=f=12000', 'afftdn=nf=-25', 'acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2');
-  if (normalize) filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
+  if (normalize && loudness === 'shorts') filters.push('acompressor=threshold=-24dB:ratio=4:attack=5:release=120:makeup=3', 'loudnorm=I=-14:TP=-1.5:LRA=7');
+  else if (normalize) filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
   return filters.join(',');
 }
 
@@ -668,12 +723,13 @@ async function extractAudioWithExtras(
   if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[${srcIdx}:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
   if (musIdx >= 0) mixLabels.push('[m]');
   if (sfxIdx >= 0) mixLabels.push(`[${sfxIdx}:a]`);
+  if (music?.duck) applyDuck(filterParts, mixLabels);
   filterParts.push(
     `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0[a]`,
   );
 
   const srcFile = await opfsReadFile(fileId);
-  const musicFile = music ? await opfsReadFile(music.fileId) : null;
+  const musicFile = music ? await musicFileOf(music) : null;
   const srcDir = '/mnt_audsrc';
   const musDir = '/mnt_audmus';
   try { await ff.createDir(srcDir); } catch { /* exists */ }
@@ -953,7 +1009,7 @@ async function extractConcatAudioAacImpl(
        if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[0:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
 
       if (music) {
-        const musicFile = await opfsReadFile(music.fileId);
+        const musicFile = await musicFileOf(music);
         try { await ff.createDir(musDir); } catch { /* exists */ }
         await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'mus', data: musicFile }] }, musDir);
         mounted = true;
@@ -969,6 +1025,7 @@ async function extractConcatAudioAacImpl(
         mixLabels.push(`[${nextIdx}:a]`);
         nextIdx++;
       }
+       if (music?.duck) applyDuck(filterParts, mixLabels);
        filterParts.push(
          `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0[a]`,
        );
@@ -1060,9 +1117,9 @@ async function muxVideoAudioImpl(
   // Each attempt starts from a fresh ffmpeg (a stall kills the old one and
   // its in-memory files), so the inputs are written again every time.
   const frameCount = Math.max(1, countAnnexBFrames(videoH264));
-  const attempt = async (reencode: boolean): Promise<Uint8Array> => {
+  const attempt = async (reencode: boolean, stream: Uint8Array = videoH264): Promise<Uint8Array> => {
     const ff = await ensureFFmpegLoaded();
-    await ff.writeFile('mux_video.h264', videoH264.slice());
+    await ff.writeFile('mux_video.h264', stream.slice());
     await ff.writeFile('mux_audio.aac', audioAac.slice());
     try {
       await run(ff, reencode ? [
@@ -1098,7 +1155,20 @@ async function muxVideoAudioImpl(
   };
 
   let result: Uint8Array | null = null;
-  try {
+  // Fast path: put the frame rate in the stream's SPS ourselves (most
+  // encoders already do) and copy it into the MP4 — seconds, not minutes.
+  const { annexBWithTiming } = await import('./spsTiming');
+  const timed = annexBWithTiming(videoH264, fps);
+  if (timed) {
+    try {
+      onFrac?.(0.5);
+      result = await attempt(false, timed);
+    } catch (err) {
+      if (err instanceof FFmpegPreemptedError) throw err;
+      console.warn('Stream-copy mux failed; re-encoding instead:', err);
+    }
+  }
+  if (!result) try {
     result = await attempt(true);
   } catch (err) {
     if (err instanceof FFmpegPreemptedError) throw err;

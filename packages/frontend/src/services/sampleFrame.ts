@@ -37,3 +37,44 @@ export function getSampleFrame(name: SampleName): Promise<SampleFrame | null> {
   }
   return p;
 }
+
+const projectFrames = new Map<string, Promise<SampleFrame | null>>();
+
+/**
+ * A frame of the open project's own video (a second into its first clip),
+ * so template cards show how each look sits on YOUR footage. Null on the
+ * landing page or when the video can't be read.
+ */
+export async function getProjectFrame(): Promise<SampleFrame | null> {
+  const { useProjectStore } = await import('@/stores/projectStore');
+  const { useClipStore } = await import('@/stores/clipStore');
+  const p = useProjectStore.getState().currentProject;
+  const id = p?.video_file?.path;
+  if (!p || !id) return null;
+  const at = (useClipStore.getState().clips[0]?.start_time ?? Math.min(30, (p.video_file?.duration ?? 60) * 0.2)) + 1;
+  const key = `proj:${id}:${Math.round(at)}`;
+  let job = projectFrames.get(key);
+  if (!job) {
+    job = (async () => {
+      const { opfsGetBlobUrl } = await import('./opfs');
+      const url = await opfsGetBlobUrl(id);
+      try {
+        const v = document.createElement('video');
+        v.muted = true; v.preload = 'auto'; v.src = url;
+        await new Promise<void>((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error('unreadable')); });
+        v.currentTime = Math.min(at, Math.max(0, (v.duration || at) - 0.1));
+        await new Promise<void>((res, rej) => { v.onseeked = () => res(); setTimeout(() => rej(new Error('seek timeout')), 8000); });
+        const image = await createImageBitmap(v);
+        return { key, image, width: image.width, height: image.height };
+      } finally { URL.revokeObjectURL(url); }
+    })().catch(() => null);
+    projectFrames.set(key, job);
+  }
+  return job;
+}
+
+/** URL of a bundled sample photo (public/samples), used as a placeholder in previews. */
+export function sampleUrl(name: 'rogan' | 'guest' | 'studio' | 'twoshot'): string {
+  const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+  return `${base}samples/${name}.jpg`;
+}

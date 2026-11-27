@@ -171,8 +171,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     // Never lose an in-flight edit from the project we're leaving.
     await (await import('./clipStore')).flushPendingClipWrites().catch(() => {});
     projectIdGlobal = id;
-    const project = await dbGetProject(id);
+    let project = await dbGetProject(id);
     if (projectIdGlobal !== id) return; // a newer selection won the race
+    // One-time clean-up: the template's old "Episode #1" label isn't part of any template any more.
+    if (project?.styles) {
+      const { withoutEpisodeLabel } = await import('@/lib/applyTemplate');
+      const clean = withoutEpisodeLabel(project.styles);
+      if (clean !== project.styles) { project = { ...project, styles: clean }; await dbSaveStyles(id, clean).catch(() => {}); }
+    }
     set({ currentProjectId: id, currentProject: project, loading: false });
     // Every workspace sees the selected project's clips + styles. (Advanced
     // mode used to keep the previous project's styles and save them into the

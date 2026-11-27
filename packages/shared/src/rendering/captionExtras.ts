@@ -71,13 +71,59 @@ const zoomCache = new WeakMap<SubtitleEntry[], Array<{ start: number; end: numbe
  * (like a two-camera edit), and lines with a keyword get the tightest punch.
  * Changes are fast eases (~0.12 s), not slow drifts.
  */
+export interface CameraStyle {
+  /** 'subtle' = the gentle two-camera alternation; 'punch' = hard cuts to a tight close-up. */
+  mode?: 'subtle' | 'punch';
+  /** Tight framing for 'punch' (1.3–2.2). */
+  amount?: number;
+  /** Slow push-in inside every shot. */
+  pushIn?: boolean;
+}
+
+const punchCache = new WeakMap<SubtitleEntry[], Array<{ start: number; end: number; tight: boolean }>>();
+
+/**
+ * Editorial punch-ins: hard cuts between a wide and a tight shot of the same
+ * speaker, on line changes, with every key line tight (like cutting to the
+ * close-up camera on the words that matter), and an optional slow push-in.
+ */
+function punchZoomAt(entries: SubtitleEntry[], keywords: Set<string> | null, t: number, cam: CameraStyle): number {
+  let plan = punchCache.get(entries);
+  if (!plan) {
+    plan = [];
+    let tight = false, run = 0;
+    for (const e of entries) {
+      const start = toSec(e.start), end = toSec(e.end);
+      if (!(end > start)) continue;
+      const hasKey = !!keywords && e.text.split(/\s+/).some((w) => keywords.has(normWord(w)));
+      // Change shot every one or two lines; hold short lines so it doesn't flicker.
+      run++;
+      if (hasKey) { tight = true; run = 0; } else if (end - start >= 0.9 && run >= (tight ? 1 : 2)) { tight = !tight; run = 0; }
+      plan.push({ start, end, tight });
+    }
+    punchCache.set(entries, plan);
+  }
+  let seg = plan[0];
+  for (const p of plan) { if (t >= p.start) seg = p; else break; }
+  if (!seg) return 1;
+  const amount = Math.min(2.4, Math.max(1.1, cam.amount ?? 1.7));
+  const base = seg.tight ? amount : 1;
+  if (!cam.pushIn) return base;
+  // Slow push-in from the start of the shot (≈4% over 3 s), never jumping.
+  let shotStart = seg.start;
+  for (let i = plan.indexOf(seg) - 1; i >= 0 && plan[i].tight === seg.tight; i--) shotStart = plan[i].start;
+  return base * (1 + 0.04 * Math.min(1, Math.max(0, (t - shotStart) / 3)));
+}
+
 export function autoZoomAt(
   entries: SubtitleEntry[],
   keywords: Set<string> | null,
   srcTimeSec: number,
   strength = 1,
+  cam?: CameraStyle,
 ): number {
   if (!entries.length || strength <= 0) return 1;
+  if (cam?.mode === 'punch') return punchZoomAt(entries, keywords, srcTimeSec, cam);
   let plan = zoomCache.get(entries);
   if (!plan) {
     plan = [];

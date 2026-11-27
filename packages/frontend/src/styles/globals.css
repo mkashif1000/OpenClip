@@ -360,3 +360,7 @@ select option, select optgroup { background: #1e2128; color: var(--color-text); 
 :is(input, textarea)[class*="focus:ring"]:focus-visible,
 :is(input, textarea)[class*="focus:border"]:focus-visible,
 :is(input, textarea)[class*="focus-visible:ring"]:focus-visible { outline: none; }
+
+/* Search jumped here: a short highlight so the eye finds the setting. */
+.nav-flash { animation: nav-flash 1.6s ease-out; border-radius: 12px; }
+@keyframes nav-flash { 0%, 30% { box-shadow: 0 0 0 2px var(--color-accent), 0 0 24px rgb(255 210 63 / 0.35); } 100% { box-shadow: 0 0 0 0 transparent; } }

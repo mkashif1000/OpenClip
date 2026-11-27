@@ -51,7 +51,16 @@ export function Chips<T extends string>({ label, value, options, onChange }: {
  * accordion: the first starts open, and opening one closes the others, so a
  * panel never turns into a wall of controls.
  */
-export function Section({ title, hint, closed, children, right }: {
+export function Section(props: {
+  title: string; hint?: string; closed?: boolean; children: ReactNode; right?: ReactNode;
+  /** Hidden in simple mode (unless search jumps to it). */
+  advanced?: boolean;
+}) {
+  // Every section is always shown (the Simple / All settings switch was removed).
+  return <SectionBody {...props} />;
+}
+
+function SectionBody({ title, hint, closed, children, right }: {
   title: string; hint?: string; closed?: boolean; children: ReactNode; right?: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -62,12 +71,7 @@ export function Section({ title, hint, closed, children, right }: {
     const parent = el?.parentElement;
     if (!el || !parent) return;
     if (!closed && parent.querySelector(':scope > section[data-accordion]') === el) setOpen(true);
-    const onOpen = (e: Event) => {
-      const d = (e as CustomEvent<{ parent: Element; id: string }>).detail;
-      if (d.parent === parent && d.id !== id) setOpen(false);
-    };
-    window.addEventListener('studio-section-open', onOpen);
-    return () => window.removeEventListener('studio-section-open', onOpen);
+    // Sections open and close on their own (opening one no longer closes the others).
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = () => setOpen((o) => {
     if (!o && ref.current?.parentElement) window.dispatchEvent(new CustomEvent('studio-section-open', { detail: { parent: ref.current.parentElement, id } }));

@@ -23,7 +23,7 @@ import { roundRect } from './geometry';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-export type CaptionEntrance = 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur';
+export type CaptionEntrance = 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur' | 'blurpop';
 export type CaptionActive = 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
 
 export interface CaptionLookStyle {
@@ -110,7 +110,7 @@ export function captionPages(words: string[], n: number): Array<[number, number]
 
 /** Entrance transform for a word `t` seconds after it starts appearing. */
 function entranceFx(kind: CaptionEntrance | undefined, t: number, size: number) {
-  const D = kind === 'bounce' ? 0.38 : kind === 'drop' ? 0.3 : 0.22;
+  const D = kind === 'bounce' ? 0.38 : kind === 'drop' ? 0.3 : kind === 'blurpop' ? 0.13 : 0.22;
   const p = clamp01(t / D);
   const fx = { alpha: 1, scale: 1, dy: 0, rot: 0, blur: 0 };
   switch (kind ?? 'none') {
@@ -121,6 +121,8 @@ function entranceFx(kind: CaptionEntrance | undefined, t: number, size: number) 
     case 'zoom': fx.scale = 1.7 - 0.7 * easeOut(p); fx.alpha = easeOut(p); break;
     case 'drop': fx.dy = -(1 - backOut(p)) * size * 0.9; fx.rot = (1 - easeOut(p)) * -8; fx.alpha = clamp01(p * 3); break;
     case 'blur': fx.blur = (1 - easeOut(p)) * size * 0.25; fx.alpha = easeOut(p); break;
+    // The whole phrase snaps in: a quick scale settle with motion blur (no stagger).
+    case 'blurpop': fx.blur = (1 - easeOut(p)) * size * 0.18; fx.scale = 1.14 - 0.14 * easeOut(p); fx.alpha = clamp01(p * 2.2); break;
   }
   return fx;
 }
@@ -244,7 +246,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
       const spoken = relTime >= slot.end && !isActive;
       if (s.reveal === 'word' && relTime < slot.start - 0.02) continue;
 
-      const appearAt = s.reveal === 'word' ? slot.start : pageStart + (it.i - a) * 0.045;
+      const appearAt = s.reveal === 'word' ? slot.start : pageStart + (s.entrance === 'blurpop' ? 0 : (it.i - a) * 0.045);
       const fx = entranceFx(s.entrance, relTime - appearAt, s.fontSize);
       let alpha = fx.alpha;
       if (s.reveal !== 'word' && s.upcomingOpacity != null && relTime < slot.start) alpha *= s.upcomingOpacity;

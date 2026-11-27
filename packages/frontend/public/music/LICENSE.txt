@@ -1,0 +1,5 @@
+Built-in music beds (all CC0 1.0 / public domain, from OpenGameArt.org):
+- ominous.mp3  "Ominous"            https://opengameart.org/node/69530
+- sirens.mp3   "Sirens in Darkness" https://opengameart.org/content/sirens-in-darkness
+- sector.mp3, airy.mp3, pulse.mp3  from "Dark Sci-Fi Audio Pack" https://opengameart.org/node/188336
+Re-encoded to 112 kbps MP3. No attribution required.

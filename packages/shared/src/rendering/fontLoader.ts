@@ -12,7 +12,7 @@
  * `require-corp` exactly like the other cross-origin fetches in this app.
  */
 
-import { isGoogleFont, isSingleWeightFont } from './fonts';
+import { heavyWeight, isGoogleFont, isSingleWeightFont } from './fonts';
 
 // One in-flight/settled promise per family so we never fetch twice.
 const cache = new Map<string, Promise<void>>();
@@ -30,7 +30,8 @@ async function loadOne(family: string): Promise<void> {
   // Load normal captions and bold titles, including every Unicode subset.
   // Register identical font bytes/weights in the document and export worker.
   const singleWeight = isSingleWeightFont(family);
-  const weights = singleWeight ? '400' : '400;700';
+  const heavy = heavyWeight(family);
+  const weights = singleWeight ? '400' : heavy ? `400;700;${heavy}` : '400;700';
   const cssUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family)}:wght@${weights}&display=swap`;
   const response = await fetch(cssUrl);
   if (!response.ok) throw new Error(`Font CSS: ${response.status}`);
