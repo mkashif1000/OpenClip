@@ -1,7 +1,8 @@
 import { sfxDurSec } from '@/lib/sfxSounds';
 import { MusicPanel } from '@/components/music/MusicPanel';
+import { ClipMusicSettings } from '@/components/music/ClipMusicSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search } from 'lucide-react';
+import { ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search, RefreshCw } from 'lucide-react';
 import type { ClipData, ClipEdits } from '@/types';
 import type { Playhead } from '@/lib/playhead';
 import { QUICK_PICKS, warmSfx, addUserSfx, loadSfxCatalog, playSfx, removeUserSfx, sfxLabel, sfxSyncSec, userSfx, type SfxCatalog, type UserSfx } from '@/lib/sfxSounds';
@@ -32,8 +33,10 @@ const fmt = (sec: number) => `${Math.floor(Math.max(0, sec) / 60)}:${(Math.max(0
  * Sound effects for this clip: tap ▶ to hear one, + to drop it at the
  * playhead. Placed sounds play in the preview and are mixed into the export.
  */
-export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, onSelect, extra }: {
+export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, onSelect, extra, replaceRequest }: {
   extra?: React.ReactNode;
+  /** From the timeline's replace button: swap this sound, or the music. `n` changes on each request. */
+  replaceRequest?: { kind: 'sfx' | 'music' | 'music-open'; id?: string; n: number } | null;
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
   clip: ClipData;
@@ -63,7 +66,43 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Replace mode: the next sound picked takes this one's place (timing, volume, fades kept).
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [replacingMusic, setReplacingMusic] = useState(false);
+  useEffect(() => { setReplacing(null); setReplacingMusic(false); }, [clip.clip_id]);
+  useEffect(() => {
+    if (!replaceRequest) return;
+    if (replaceRequest.kind === 'sfx' && replaceRequest.id) { setReplacing(replaceRequest.id); setReplacingMusic(false); }
+    if (replaceRequest.kind === 'music' || replaceRequest.kind === 'music-open') {
+      if (replaceRequest.kind === 'music') { setReplacingMusic(true); setReplacing(null); }
+      // Fold the sound library away so the music is in view, then scroll once the panel has drawn.
+      const show = () => {
+        const lib = document.querySelector<HTMLDetailsElement>('details[data-drop="sfx-library"]');
+        if (lib) lib.open = false;
+        const el = document.querySelector<HTMLDetailsElement>('details[data-drop="music"]');
+        if (el) { el.open = true; el.scrollIntoView({ block: 'start' }); }
+      };
+      const t1 = window.setTimeout(show, 60), t2 = window.setTimeout(show, 400);
+      return () => { window.clearTimeout(t1); window.clearTimeout(t2); };
+    }
+  }, [replaceRequest]);
+  const replacingItem = replacing ? (clip.edits?.sfx ?? []).find((x) => x.id === replacing) ?? null : null;
+  useEffect(() => {
+    if (!replacingItem) return;
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLDetailsElement>('details[data-drop="sfx-library"]');
+      if (el) { el.open = true; document.querySelector('[data-testid="sfx-replacing"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    });
+  }, [replacingItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const add = (sound: string) => {
+    if (replacingItem) {
+      patch(replacingItem.id, { sound });
+      onSelect?.(replacingItem.id);
+      setReplacing(null);
+      void playSfx(sound, replacingItem.volume ?? 1);
+      return;
+    }
     const at = Math.min(clip.end_time - 0.05, Math.max(clip.start_time, getPlayhead()));
     const item: Placed = { id: `sfx_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, sound, at, volume: 1 };
     void updateEdits({ sfx: [...(clip.edits?.sfx ?? []), item] });
@@ -87,12 +126,20 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
       <span className="min-w-0 flex-1 truncate text-[13px] text-text">{label}</span>
       {dur != null && <span className="shrink-0 font-mono text-[11px] text-text-dim">{Math.max(0.1, dur).toFixed(1)}s</span>}
       {extra}
-      <button type="button" onClick={() => add(sound)} aria-label={`Add ${label} at the playhead`} className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-text hover:bg-white/15"><Plus className="h-3 w-3" /> Add</button>
+      {replacingItem
+        ? <button type="button" onClick={() => add(sound)} aria-label={`Use ${label} instead`} className="flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs font-semibold text-black"><RefreshCw className="h-3 w-3" /> Use</button>
+        : <button type="button" onClick={() => add(sound)} aria-label={`Add ${label} at the playhead`} className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs font-medium text-text hover:bg-white/15"><Plus className="h-3 w-3" /> Add</button>}
     </li>
   );
 
   return (
     <div className="space-y-2">
+      {replacingItem && (
+        <div data-testid="sfx-replacing" className="flex items-center justify-between gap-2 rounded-xl bg-accent/10 px-3 py-2 ring-1 ring-accent/50">
+          <p className="text-xs text-text">Replacing <b>{sfxLabel(replacingItem.sound)}</b>. Pick a sound below; its timing, volume and fades stay.</p>
+          <button type="button" onClick={() => setReplacing(null)} className="shrink-0 text-xs text-text-muted hover:text-text">Cancel</button>
+        </div>
+      )}
       <SoundDrop title={`In this clip (${placed.length})`} open>
         {!placed.length ? (
           <p className="text-xs leading-5 text-text-dim">Move the playhead to the moment a sound should hit, then tap Add: its hit lands right there. Sounds play in the preview and go into the export, set a little under the voice. The original audio is untouched.</p>
@@ -110,6 +157,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
                     <span className="font-mono text-xs text-text-dim">{fmt(p.at - clip.start_time)}</span>
                   </button>
                   <button type="button" onClick={() => void playSfx(p.sound, p.volume ?? 1, 0, p.fadeIn ?? 0, p.fadeOut ?? 0)} aria-label={`Hear ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-muted hover:bg-white/10 hover:text-text"><Play className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => { setReplacing(p.id); onSelect?.(p.id); }} aria-label={`Replace ${sfxLabel(p.sound)}`} title="Replace (keeps timing, volume and fades)" className="rounded-md p-1.5 text-text-muted hover:bg-white/10 hover:text-text"><RefreshCw className="h-3.5 w-3.5" /></button>
                   <button type="button" onClick={() => remove(p.id)} aria-label={`Remove ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
                 <div className="mt-1.5 grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1.5 text-[11px] text-text-muted">
@@ -134,7 +182,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
         )}
       </SoundDrop>
 
-      <SoundDrop title="Sound effects" open={!placed.length}>
+      <SoundDrop title="Sound effects" open={!placed.length || !!replacingItem} id="sfx-library">
         <label className="flex items-center gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 ring-1 ring-white/10 focus-within:ring-white/30">
           <Search className="h-3.5 w-3.5 shrink-0 text-text-dim" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${catalog?.sounds.length ?? 320} sounds: whoosh, pop, money, typing…`}
@@ -175,8 +223,18 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
         {error && <p role="alert" className="mt-1.5 text-xs text-error">{error}</p>}
       </SoundDrop>
 
-      <SoundDrop title="Music">
-        <MusicPanel onTrackSelect={() => {}} />
+      <SoundDrop title="Music" id="music">
+        {replacingMusic && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-accent/10 px-3 py-2 ring-1 ring-accent/50">
+            <p className="text-xs text-text">Replacing this clip's music. Pick a track; its timing, fades and volume stay.</p>
+            <button type="button" onClick={() => setReplacingMusic(false)} className="shrink-0 text-xs text-text-muted hover:text-text">Cancel</button>
+          </div>
+        )}
+        <MusicPanel onTrackSelect={() => {}} replaceFor={replacingMusic ? {
+          clipTrack: clip.edits?.musicTrack,
+          onPick: (path) => { void updateEdits({ musicTrack: path }); setReplacingMusic(false); },
+        } : undefined} />
+        <ClipMusicSettings clip={clip} updateEdits={updateEdits} />
         <p className="text-[11px] text-text-dim">Built-in music beds are in Templates → Layout → Sound.</p>
       </SoundDrop>
 
@@ -186,9 +244,9 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
 }
 
 /** A titled dropdown in the Sounds panel. */
-export function SoundDrop({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
+export function SoundDrop({ title, open, children, id }: { title: string; open?: boolean; children: React.ReactNode; id?: string }) {
   return (
-    <details open={open} className="group rounded-xl bg-white/[.02] ring-1 ring-white/[.07]">
+    <details open={open} data-drop={id} className="group rounded-xl bg-white/[.02] ring-1 ring-white/[.07]">
       <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text hover:bg-white/[.03] [&::-webkit-details-marker]:hidden">
         {title}<ChevronDown className="h-3.5 w-3.5 text-text-dim transition-transform group-open:rotate-180" />
       </summary>

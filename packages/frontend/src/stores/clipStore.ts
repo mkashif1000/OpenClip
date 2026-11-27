@@ -66,7 +66,7 @@ interface ClipState {
   loadJsonClips: (jsonFileId: string, srtFileId: string) => Promise<void>;
   /** Load clips from parsed JSON (e.g. pasted from a chatbot). Returns count. */
   loadClipsFromParsed: (jsonData: unknown) => Promise<number>;
-  addClip: (data: { title: string; start_time: number; end_time: number }) => Promise<void>;
+  addClip: (data: { title: string; start_time: number; end_time: number }) => Promise<string | undefined>;
   updateClip: (clipId: string, data: Partial<ClipData>) => Promise<void>;
   /** Patch clip.edits against the latest state (undefined values delete keys). */
   updateClipEdits: (clipId: string, patch: Partial<ClipEdits>) => Promise<void>;
@@ -127,8 +127,17 @@ export const useClipStore = create<ClipState>((set, get) => ({
 
     const { clips } = get();
     const clip = createManualClip(data.title, data.start_time, data.end_time, clips.length);
+    // Captions for the range come from the project's transcript.
+    const srt = useProjectStore.getState().currentProject?.srt_file?.path;
+    if (srt) {
+      try {
+        clip.entries = await extractEntriesForRange(srt, data.start_time, data.end_time);
+        clip.preview_text = clip.entries.slice(0, 3).map((e) => e.text).join(' ').slice(0, 160);
+      } catch (e) { console.warn('Could not read captions for the new clip:', e); }
+    }
     await dbAddClip(projectId, clip);
     set((s) => ({ clips: [...s.clips, clip] }));
+    return clip.clip_id;
   },
 
   updateClip: async (clipId, data) => {

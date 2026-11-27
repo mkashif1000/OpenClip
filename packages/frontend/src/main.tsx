@@ -2,6 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/globals.css'
 import App from './App.tsx'
+import { startUndoHistory } from './lib/undoHistory'
+
+// Ctrl/Cmd+Z undoes any clip or style change, anywhere in the app.
+startUndoHistory()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

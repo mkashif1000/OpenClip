@@ -35,6 +35,10 @@ export interface LibraryItem {
   addedAt: number;
   /** Used in place from a folder on this computer (not copied into the browser). */
   link?: { folderId: string; folder: string; path: string };
+  /** Starred by the user (shown first in pickers). */
+  favorite?: boolean;
+  /** The user's own grouping, e.g. "Phonk" or "Calm". */
+  category?: string;
 }
 
 const INDEX = 'broll_library_index.json';

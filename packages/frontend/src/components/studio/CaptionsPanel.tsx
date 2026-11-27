@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Search, Trash2, Bookmark, Bold, Italic } from 'lucide-react';
+import { Search, Trash2, Bookmark, Bold, Italic, Star } from 'lucide-react';
+import { useFavorites } from '@/lib/favorites';
 import { useStyleStore } from '@/stores/styleStore';
 import { CAPTION_LOOKS, LOOK_BASE, LOOK_CATEGORIES, type CaptionLook, type LookCategory } from '@/data/captionLooks';
 import { SAVED_SUBTITLE_KEY, readSubtitleLooks } from '@/data/subtitleLooks';
@@ -23,7 +24,8 @@ const POSITIONS = [
 export function CaptionsPanel({ history }: { history: StudioHistory }) {
   const sub = useStyleStore((s) => s.styles.subtitle);
   const setSubtitleStyle = useStyleStore((s) => s.setSubtitleStyle);
-  const [cat, setCat] = useState<LookCategory | 'All' | 'Saved'>('All');
+  const [cat, setCat] = useState<LookCategory | 'All' | 'Saved' | 'Favourites'>('All');
+  const [favs, toggleFav] = useFavorites('openclip:fav-caption-looks');
   const [query, setQuery] = useState('');
   const [hover, setHover] = useState<string | null>(null);
   const [saved, setSaved] = useState(readSubtitleLooks);
@@ -52,10 +54,13 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
 
   const looks: CaptionLook[] = useMemo(() => {
     const mine = saved.map((l) => ({ id: l.id, name: l.name, category: 'Saved' as unknown as LookCategory, style: l.style }));
-    const pool = cat === 'Saved' ? mine : cat === 'All' ? [...CAPTION_LOOKS, ...mine] : CAPTION_LOOKS.filter((l) => l.category === cat);
+    const all = [...CAPTION_LOOKS, ...mine];
+    const pool = cat === 'Saved' ? mine : cat === 'All' ? all : cat === 'Favourites' ? all.filter((l) => favs.has(l.id)) : CAPTION_LOOKS.filter((l) => l.category === cat);
     const q = query.trim().toLowerCase();
-    return q ? pool.filter((l) => l.name.toLowerCase().includes(q)) : pool;
-  }, [cat, query, saved]);
+    const hits = q ? pool.filter((l) => l.name.toLowerCase().includes(q)) : pool;
+    // Starred styles first, otherwise keep the gallery order.
+    return hits.map((l, i) => ({ l, i })).sort((a, b) => Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i).map((x) => x.l);
+  }, [cat, query, saved, favs]);
 
   const choose = (look: CaptionLook) => {
     history.record(`look:${look.id}`);
@@ -107,11 +112,11 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
           </form>
         )}
         <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Style categories">
-          {(['All', ...LOOK_CATEGORIES, 'Saved'] as const).map((c) => (
+          {(['All', ...(favs.size ? ['Favourites' as const] : []), ...LOOK_CATEGORIES, 'Saved'] as const).map((c) => (
             <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
               className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
                 cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>
-              {c === 'Saved' ? `Yours${saved.length ? ` ${saved.length}` : ''}` : c}
+              {c === 'Saved' ? `Yours${saved.length ? ` ${saved.length}` : ''}` : c === 'Favourites' ? `★ Favourites ${favs.size}` : c}
             </button>
           ))}
         </div>
@@ -127,6 +132,7 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
                   <LookThumb style={l.style} playing={hover === l.id} background={THUMB_BG[i % THUMB_BG.length]} />
                   <span className={cn('block truncate px-2.5 py-2 text-xs font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
                 </button>
+                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
                 {(l.category as string) === 'Saved' && (
                   <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
                     className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100">
@@ -138,7 +144,7 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
           })}
         </div>
         {!looks.length && (
-          <p className="py-6 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Adjust the captions, then choose Save style.' : 'No style by that name.'}</p>
+          <p className="py-6 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Adjust the captions, then choose Save style.' : cat === 'Favourites' ? 'Star a style to keep it here.' : 'No style by that name.'}</p>
         )}
       </div>
       </Section>
@@ -228,5 +234,17 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
         </Section>
       </div>
     </div>
+  );
+}
+
+/** Star in the corner of a style card: always shown when starred, on hover otherwise. */
+export function FavStar({ on, name, onToggle }: { on: boolean; name: string; onToggle: () => void }) {
+  return (
+    <button type="button" onClick={onToggle} aria-pressed={on} aria-label={on ? `Remove ${name} from favourites` : `Add ${name} to favourites`}
+      title={on ? 'Remove from favourites' : 'Add to favourites'}
+      className={cn('absolute left-1.5 top-1.5 rounded-md bg-black/60 p-1 transition-opacity focus:opacity-100',
+        on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-70')}>
+      <Star className={cn('h-3 w-3', on ? 'fill-accent text-accent' : 'text-white/80')} />
+    </button>
   );
 }

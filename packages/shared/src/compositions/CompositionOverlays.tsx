@@ -9,7 +9,9 @@ import { drawClipExtras, hasClipExtras, type ClipExtras } from '../rendering/car
 export function CompositionOverlays(p: ClipCompositionProps) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const titleVisible = (sec?: number) => !sec || frame / fps < sec;
+  const titleVisible = (sec?: number) => p.titleRange
+    ? frame / fps >= p.titleRange.start && frame / fps < p.titleRange.end
+    : !sec || frame / fps < sec;
   return <>
     {p.logoSrc && <LogoOverlay logoSrc={p.logoSrc} logoX={p.logoX} logoY={p.logoY} logoSize={p.logoSize} logoOpacity={p.logoOpacity} />}
     <TitleOverlay title={p.title} fontSize={p.titleFontSize} fontColor={p.titleFontColor}

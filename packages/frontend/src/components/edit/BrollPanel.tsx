@@ -42,11 +42,13 @@ interface Props {
   onSelect: (id: string | null) => void;
   onSeek: (sec: number) => void;
   onChange: (brolls: ClipBroll[] | undefined) => void;
+  /** Start replacing this piece (from the timeline's replace button). `n` changes on each request. */
+  replaceRequest?: { id: string; n: number } | null;
 }
 
 const DEFAULT_LEN = 3;
 
-export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened, selectedId, onSelect, onSeek, onChange }: Props) {
+export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened, selectedId, onSelect, onSeek, onChange, replaceRequest }: Props) {
   const pexelsKey = useSettingsStore((s) => s.pexelsKey);
   const pixabayKey = useSettingsStore((s) => s.pixabayKey);
   const format = useStyleStore((s) => s.styles.export.format);
@@ -157,6 +159,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
   const replacingRef = useRef(replacing);
   replacingRef.current = replacing;
   useEffect(() => { setReplacing(null); }, [clip.clip_id]);
+  useEffect(() => { if (replaceRequest) setReplacing(replaceRequest.id); }, [replaceRequest]);
 
   /** Put a new piece on the timeline (or swap it in when replacing). */
   const commit = async (item: ClipBroll, opts: { atMoment?: boolean } = {}) => {
@@ -285,7 +288,8 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
             <button type="button" onClick={() => void uploadOwn()} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><ImagePlus className="h-3.5 w-3.5" /> Upload a file</button>
             <button type="button" onClick={() => setReplacing(null)} className="ml-auto px-2 text-xs text-text-muted hover:text-text">Cancel</button>
           </div>
-          <p className="text-[11px] text-text-dim">Or tap something in your library or the stock search below.</p>
+          <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} />
+          <p className="text-[11px] text-text-dim">Or use the stock search below.</p>
         </div>
       ) : selected && (
         <BrollItemEditor
@@ -457,7 +461,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
 
 
       {/* 4. Your library */}
-      <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} onGoogle={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }} />
+      {!replacingItem && <LibraryPicker onPick={(it) => void addFromLibrary(it)} onManage={() => setLibOpen(true)} onGoogle={() => { const at = getPlayhead(); setCursorAt(at); setSlot({ at, query: '' }); }} />}
       <LibraryManager open={libOpen} onClose={() => setLibOpen(false)} />
 
       {error && <p role="alert" className="flex items-start gap-1.5 text-[13px] leading-4 text-error"><AlertTriangle className="mt-px h-3 w-3 shrink-0" />{error}</p>}

@@ -248,7 +248,10 @@ export function renderFrame(job: FrameRenderJob): void {
   const titleStyle = styleConfig.title;
   // On a post card the title is the post text (drawn with the frame).
   // With a hook card the title belongs to the card: it shows with it and slides away as it grows.
-  const titleTimeOk = hookOpts && layoutType === 'standard' ? !!hk : !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
+  const titleRange = clip.edits?.titleRange;
+  const titleTimeOk = hookOpts && layoutType === 'standard' ? !!hk
+    : titleRange ? currentTimeSec >= titleRange.start && currentTimeSec < titleRange.end
+    : !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
   if (clip.title && titleTimeOk && !(layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame))) {
     const ts = titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors);
     if (hk) { ts.offsetY = -hk.p * height * 0.3; ts.alpha = 1 - hk.p; }

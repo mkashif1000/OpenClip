@@ -13,6 +13,7 @@ import coreMtWasmUrl from '@ffmpeg/core-mt/wasm?url';
 import coreStWasmUrl from '@ffmpeg/core/wasm?url';
 import { opfsWriteBytes, opfsReadFile } from './opfs';
 import { getPerformanceProfile } from './performanceProfile';
+import { DUCK_FFMPEG } from '@viral-clipper/shared/rendering/musicMix';
 
 export interface VideoInfo {
   duration: number;
@@ -539,8 +540,38 @@ export interface MusicMix {
   fileId?: string;   // OPFS id of the music file (mp3/wav/m4a etc.)
   url?: string;      // or a bundled music bed
   volume: number;    // 0..1 — volume multiplier applied to the music track
-  /** Lower the music while the voice is speaking (sidechain). */
-  duck?: boolean;
+  /** Lower the music while the voice is speaking (sidechain); true = medium. */
+  duck?: boolean | 'off' | 'light' | 'medium' | 'strong';
+  /** Seconds into the exported clip where the music starts / stops (unset = whole clip). */
+  startSec?: number;
+  endSec?: number;
+  /** Fade lengths in seconds. */
+  fadeIn?: number;
+  fadeOut?: number;
+}
+
+/** ffmpeg chain from the music input to [m]: volume, range, fades. Null when it would be silent. */
+function musicChain(input: string, m: MusicMix, totalSec: number): string | null {
+  const vol = Math.max(0, Math.min(1, m.volume)).toFixed(3);
+  const start = Math.max(0, Math.min(totalSec, m.startSec ?? 0));
+  const end = Math.max(start, Math.min(totalSec, m.endSec ?? totalSec));
+  const len = end - start;
+  if (len < 0.05) return null;
+  const parts = [`volume=${vol}`];
+  const fi = Math.max(0, Math.min(m.fadeIn ?? 0, len / 2));
+  const fo = Math.max(0, Math.min(m.fadeOut ?? 0, len / 2));
+  if (start > 0 || end < totalSec - 0.01 || fi || fo) {
+    parts.push(`atrim=0:${len.toFixed(3)}`, 'asetpts=PTS-STARTPTS');
+    if (fi > 0) parts.push(`afade=t=in:st=0:d=${fi.toFixed(3)}`);
+    if (fo > 0) parts.push(`afade=t=out:st=${(len - fo).toFixed(3)}:d=${fo.toFixed(3)}`);
+    if (start > 0) parts.push(`adelay=${Math.round(start * 1000)}:all=1`);
+  }
+  return `${input}${parts.join(',')}[m]`;
+}
+
+function duckLevel(d: MusicMix['duck']): 'light' | 'medium' | 'strong' | null {
+  if (d === true) return 'medium';
+  return d === 'light' || d === 'medium' || d === 'strong' ? d : null;
 }
 
 /** The music file for ffmpeg: from browser storage, or fetched from the app. */
@@ -555,11 +586,11 @@ async function musicFileOf(m: MusicMix): Promise<File> {
  * Ducking: split the voice, use one copy to push the music down while
  * someone speaks (sidechain), and mix the other copy as usual.
  */
-function applyDuck(filterParts: string[], mixLabels: string[]): void {
+function applyDuck(filterParts: string[], mixLabels: string[], level: 'light' | 'medium' | 'strong'): void {
   const mi = mixLabels.indexOf('[m]');
   if (mi < 0) return;
   filterParts.push(`${mixLabels[0]}asplit=2[srcmix][srcsc]`);
-  filterParts.push('[m][srcsc]sidechaincompress=threshold=0.025:ratio=8:attack=20:release=450:makeup=1[md]');
+  filterParts.push(`[m][srcsc]sidechaincompress=${DUCK_FFMPEG[level]}[md]`);
   mixLabels[0] = '[srcmix]';
   mixLabels[mi] = '[md]';
 }
@@ -705,11 +736,12 @@ async function extractAudioWithExtras(
   inputs.push('source-placeholder'); // replaced with real path below
 
   let musIdx = -1;
-  if (music) {
+  const musChain = music ? musicChain(`[${nextIdx}:a]`, music, durationSec) : null;
+  if (music && !musChain) music = null; // nothing audible in range
+  if (music && musChain) {
     musIdx = nextIdx++;
     inputs.push('music-placeholder');
-    const vol = Math.max(0, Math.min(1, music.volume)).toFixed(3);
-    filterParts.push(`[${musIdx}:a]volume=${vol}[m]`);
+    filterParts.push(musChain);
   }
 
   let sfxIdx = -1;
@@ -723,7 +755,8 @@ async function extractAudioWithExtras(
   if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[${srcIdx}:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
   if (musIdx >= 0) mixLabels.push('[m]');
   if (sfxIdx >= 0) mixLabels.push(`[${sfxIdx}:a]`);
-  if (music?.duck) applyDuck(filterParts, mixLabels);
+  const duck1 = duckLevel(music?.duck);
+  if (duck1) applyDuck(filterParts, mixLabels, duck1);
   filterParts.push(
     `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0[a]`,
   );
@@ -1008,14 +1041,14 @@ async function extractConcatAudioAacImpl(
        const mixLabels = [(normalize || cleanAudio || sourceVolume < 1) ? '[srcnorm]' : '[0:a]'];
        if (normalize || cleanAudio || sourceVolume < 1) filterParts.push(`[0:a]${audioFilter(normalize, cleanAudio)}[srcnorm]`);
 
-      if (music) {
+      const musChain = music ? musicChain(`[${nextIdx}:a]`, music, totalDur) : null;
+      if (music && musChain) {
         const musicFile = await musicFileOf(music);
         try { await ff.createDir(musDir); } catch { /* exists */ }
         await ff.mount(FFFSType.WORKERFS, { blobs: [{ name: 'mus', data: musicFile }] }, musDir);
         mounted = true;
         inputs.push('-stream_loop', '-1', '-i', `${musDir}/mus`);
-        const vol = Math.max(0, Math.min(1, music.volume)).toFixed(3);
-        filterParts.push(`[${nextIdx}:a]volume=${vol}[m]`);
+        filterParts.push(musChain);
         mixLabels.push('[m]');
         nextIdx++;
       }
@@ -1025,7 +1058,8 @@ async function extractConcatAudioAacImpl(
         mixLabels.push(`[${nextIdx}:a]`);
         nextIdx++;
       }
-       if (music?.duck) applyDuck(filterParts, mixLabels);
+       const duck2 = musChain ? duckLevel(music?.duck) : null;
+       if (duck2) applyDuck(filterParts, mixLabels, duck2);
        filterParts.push(
          `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0[a]`,
        );

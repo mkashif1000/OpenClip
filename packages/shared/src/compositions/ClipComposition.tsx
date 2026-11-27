@@ -2,6 +2,7 @@ import type React from 'react';
 import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleStyle } from '../rendering/overlays';
 import { VideoGradeContext, VignetteOverlay } from './gradeContext';
 import { coverFocusPosition, speakerBand } from '../rendering/brollFx';
+import { musicGainAt, type MusicPlan } from '../rendering/musicMix';
 import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
@@ -72,6 +73,10 @@ export interface ClipCompositionProps {
   // Background music
   musicSrc?: string;
   musicVolume?: number;
+  /** When the music plays, its fades and lowering under speech (seconds from the clip start). */
+  musicPlan?: MusicPlan;
+  /** When the title shows (seconds from the clip start); overrides titleShowSeconds. */
+  titleRange?: { start: number; end: number };
 
   // Logo
   logoSrc?: string;
@@ -171,7 +176,7 @@ export function ClipComposition(props: ClipCompositionProps) {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
     }} />}
-    {musicSrc && <Audio src={musicSrc} volume={musicVolume ?? 0.1} />}
+    {musicSrc && <MusicTrack src={musicSrc} volume={musicVolume ?? 0.1} plan={props.musicPlan} />}
     {/* During the card, full-frame B-roll is fitted into it the way the export draws it (cover-fit, centred). */}
     <div style={r ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden' }
       : { position: 'absolute', left: 0, top: 0, width, height }}>
@@ -185,6 +190,7 @@ export function ClipComposition(props: ClipCompositionProps) {
     {/* On a post card the title is the post text, so the title overlay stays off. */}
     <CompositionOverlays {...props} subtitleStyle={hookSubtitle} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
       titleShowSeconds={hk ? undefined : props.titleShowSeconds}
+      titleRange={hk ? undefined : props.titleRange}
       titleEnabled={post ? false : props.hook ? !!hk && props.titleEnabled !== false : props.titleEnabled} />
   </AbsoluteFill>;
 }
@@ -219,4 +225,16 @@ function useImage(src?: string): HTMLImageElement | null {
     return () => { cancelled = true; };
   }, [src]);
   return img;
+}
+
+/** Background music: plays in its range, looping, with fades and lowered under speech. */
+function MusicTrack({ src, volume, plan }: { src: string; volume: number; plan?: MusicPlan }) {
+  const { fps, durationInFrames } = useVideoConfig();
+  if (!plan) return <Audio src={src} volume={volume} loop />;
+  const from = Math.max(0, Math.round(plan.startSec * fps));
+  const to = Math.min(durationInFrames, Math.round(plan.endSec * fps));
+  if (to <= from) return null;
+  return <Sequence from={from} durationInFrames={to - from} layout="none">
+    <Audio src={src} loop volume={(f) => volume * musicGainAt(plan.startSec + f / fps, plan)} />
+  </Sequence>;
 }

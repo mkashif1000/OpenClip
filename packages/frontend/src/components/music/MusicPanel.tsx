@@ -4,12 +4,15 @@ import { useProjectStore } from '@/stores/projectStore';
 import { opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
 import { dbDeleteFileEntry } from '@/services/db';
 import type { MusicTrack } from '@/types';
+import { LibraryMusicList } from './LibraryMusicList';
 
 interface MusicPanelProps {
   onTrackSelect?: (track: MusicTrack | null) => void;
+  /** Replace mode: picking a track swaps this clip's music (keeping its volume). */
+  replaceFor?: { clipTrack?: string; onPick: (path: string) => void };
 }
 
-export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
+export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
   const project = useProjectStore((s) => s.currentProject);
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
 
@@ -202,6 +205,8 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
   };
 
   const selectedCount = tracks.filter((t) => t.selected).length;
+  // The clip's music now: its own pick, else the project's first switched-on track.
+  const currentPath = replaceFor?.clipTrack && replaceFor.clipTrack !== 'none' ? replaceFor.clipTrack : tracks.find((t) => t.selected)?.path;
 
   return (
     <div className="space-y-3">
@@ -232,18 +237,25 @@ export function MusicPanel({ onTrackSelect }: MusicPanelProps) {
       <p className="text-xs text-text-dim">
         Added music is kept in your library for every project. Supports .mp3, .aac, .wav, .ogg
       </p>
-      {libMusic.filter((m) => !tracks.some((t) => t.path === m.fileId)).length > 0 && (
-        <div className="space-y-1">
-          <p className="text-xs text-text-muted">From your library</p>
-          {libMusic.filter((m) => !tracks.some((t) => t.path === m.fileId)).map((m) => (
-            <button key={m.id} type="button" onClick={() => void saveAndNotify([...tracks, { path: m.fileId, filename: m.name, volume: 0.1, selected: true }])}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs text-text ring-1 ring-white/10 hover:bg-white/5">
-              <span className="min-w-0 flex-1 truncate">{m.name}</span><span className="text-text-dim">Use</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <LibraryMusicList
+        items={libMusic}
+        inUse={new Set(tracks.map((t) => t.path))}
+        current={replaceFor ? currentPath : undefined}
+        replacing={!!replaceFor}
+        onUse={(m) => {
+          if (replaceFor) {
+            // Swap: the new track joins the project (not switched on for other clips) with the old one's volume.
+            const old = tracks.find((t) => t.path === currentPath);
+            if (!tracks.some((t) => t.path === m.fileId)) void saveAndNotify([...tracks, { path: m.fileId, filename: m.name, volume: old?.volume ?? 0.1, selected: false }]);
+            else if (old) void saveAndNotify(tracks.map((t) => (t.path === m.fileId ? { ...t, volume: old.volume } : t)));
+            replaceFor.onPick(m.fileId);
+            return;
+          }
+          void saveAndNotify([...tracks, { path: m.fileId, filename: m.name, volume: 0.1, selected: true }]);
+        }}
+      />
 
+      {tracks.length > 0 && <p className="text-xs text-text-muted">In this project</p>}
       {tracks.length > 0 && (
         <div className="space-y-1 max-h-64 overflow-y-auto">
           {tracks.map((track, idx) => (

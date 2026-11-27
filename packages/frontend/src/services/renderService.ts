@@ -392,9 +392,29 @@ export async function renderClip(
   // SFX into the audio when there are real cuts to punctuate.
   setPhase('audio', 'extracting');
   signal.throwIfAborted();
+  // The clip's own music timing, fades and ducking (Edit → timeline / Sounds), mapped onto the exported timeline.
+  const musicPlace = await (async () => {
+    const { musicRangeOf, musicDuckOf } = await import('@/lib/musicPlan');
+    const r = musicRangeOf(clip);
+    const toOut = (t: number): number => {
+      if (!keeps) return t - clip.start_time;
+      let acc = 0;
+      for (const k of keeps) {
+        if (t < k.start) return acc;
+        if (t <= k.end) return acc + (t - k.start);
+        acc += k.end - k.start;
+      }
+      return acc;
+    };
+    const m = clip.edits?.music;
+    return {
+      startSec: toOut(r.start), endSec: toOut(r.end), fadeIn: m?.fadeIn ?? 0, fadeOut: m?.fadeOut ?? 0,
+      duck: m?.duck ?? musicDuckOf(clip, job.musicDuck ? { music_duck: true } : {}),
+    };
+  })();
   const music = job.musicOpfsId
-    ? { fileId: job.musicOpfsId, volume: job.musicVolume ?? 0.1, duck: !!job.musicDuck }
-    : job.musicUrl ? { url: job.musicUrl, volume: job.musicVolume ?? 0.14, duck: !!job.musicDuck } : null;
+    ? { fileId: job.musicOpfsId, volume: job.musicVolume ?? 0.1, ...musicPlace }
+    : job.musicUrl ? { url: job.musicUrl, volume: job.musicVolume ?? 0.14, ...musicPlace } : null;
 
   const SFX_SR = 44100;
   let sfx: { pcm: Uint8Array; sampleRate: number } | null = null;

@@ -12,6 +12,8 @@ import { TitleLayoutPicker } from './TitleLayoutPicker';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import type { StudioHistory } from './useStudioHistory';
 import { goTo } from '@/lib/navigate';
+import { useFavorites } from '@/lib/favorites';
+import { FavStar } from './CaptionsPanel';
 
 export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
   const t = useStyleStore((s) => s.styles.title);
@@ -21,7 +23,8 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
   const postCard = (exp.frame === 'post-light' || exp.frame === 'post-dark') && clip?.edits?.layout === 'boxed';
   const updateClipEdits = useClipStore((s) => s.updateClipEdits);
   const [saved, setSaved] = useState(readTitleLooks);
-  const [cat, setCat] = useState<TitleCategory | 'All'>('All');
+  const [cat, setCat] = useState<TitleCategory | 'All' | 'Favourites'>('All');
+  const [favs, toggleFav] = useFavorites('openclip:fav-title-looks');
   const set = (patch: Partial<TitleStyle>, key = Object.keys(patch).join()) => { history.record(`title:${key}`); setTitleStyle(patch); };
   const choose = (look: TitleLook) => {
     history.record(`title-look:${look.id}`);
@@ -97,21 +100,24 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             <button type="button" onClick={saveCurrent} className="text-xs text-text-muted underline-offset-2 hover:text-text hover:underline">Save current</button>
           </div>
           <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Title style categories">
-            {(['All', ...TITLE_CATEGORIES, ...(saved.length ? ['Saved' as const] : [])] as const).map((c) => (
+            {(['All', ...(favs.size ? ['Favourites' as const] : []), ...TITLE_CATEGORIES, ...(saved.length ? ['Saved' as const] : [])] as const).map((c) => (
               <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
                 className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium', cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>
-                {c === 'Saved' ? 'Yours' : c}
+                {c === 'Saved' ? 'Yours' : c === 'Favourites' ? `★ Favourites ${favs.size}` : c}
               </button>
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
-            {[...TITLE_LOOKS, ...saved].filter((l) => cat === 'All' || l.category === cat).map((l) => (
+            {[...TITLE_LOOKS, ...saved]
+              .filter((l) => cat === 'All' || (cat === 'Favourites' ? favs.has(l.id) : l.category === cat))
+              .map((l, i) => ({ l, i })).sort((a, b) => Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i).map(({ l }) => (
               <div key={l.id} className="group relative min-w-0">
                 <button type="button" onClick={() => choose(l)} aria-label={`Use title style ${l.name}`}
                   className="block w-full overflow-hidden rounded-xl text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
                   <TitleSwatch style={l.style} />
                   <span className="block truncate px-2.5 py-2 text-xs font-medium text-text-muted">{l.name}</span>
                 </button>
+                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
                 {l.category === 'Saved' && (
                   <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
                     className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100"><Trash2 className="h-3 w-3" /></button>

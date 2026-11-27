@@ -23,9 +23,9 @@ import { sfxDurSec, sfxLabel, sfxSyncSec } from '@/lib/sfxSounds';
 import { AudioLines } from 'lucide-react';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { BROLL_TRANSITION_SEC, resolveOut, transitionSec } from '@viral-clipper/shared/rendering/brollFx';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Playhead } from '@/lib/playhead';
-import { Plus, Trash2, Music as MusicIcon, Image as ImageIcon, Type, Maximize2, Eye, EyeOff, Volume2, VolumeX, Film, Captions as CaptionsIcon, Clapperboard, HelpCircle } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, Music as MusicIcon, Image as ImageIcon, Type, Maximize2, Eye, EyeOff, Volume2, VolumeX, Film, Captions as CaptionsIcon, Clapperboard, HelpCircle } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
@@ -57,7 +57,20 @@ interface Props {
   onSelectSfx?: (id: string | null) => void;
   onSfxChange?: (sfx: NonNullable<ClipData['edits']>['sfx']) => void;
   videoDurationSec?: number;
-  /** Display only. Music track filename, when one is selected on the project. */
+  /** The title's on-screen range (absolute source seconds) and a setter: makes the title bar resizable. */
+  titleRange?: { start: number; end: number } | null;
+  onTitleRange?: (r: { start: number; end: number }) => void;
+  /** The music's range (absolute source seconds), its fades, and a setter: makes the music bar resizable. */
+  musicRange?: { start: number; end: number } | null;
+  musicFades?: { fadeIn?: number; fadeOut?: number };
+  onMusicRange?: (r: { start: number; end: number }) => void;
+  /** Replace a B-roll piece, a placed sound or the music, keeping its timing and settings. */
+  onReplace?: (kind: 'broll' | 'sfx' | 'music', id?: string) => void;
+  /** Tapping the title bar: open the tool that edits the title. */
+  onOpenTitle?: () => void;
+  /** Tapping the music bar: open the music settings. */
+  onOpenMusic?: () => void;
+  /** Music track filename, when one is selected on the project. */
   musicLabel?: string | null;
   /** Display only. Logo filename, when one is configured on the project. */
   logoLabel?: string | null;
@@ -83,7 +96,8 @@ const MIN_CLIP_LEN = 1.0;
 export const ClipTimeline = memo(function ClipTimeline({
   clip, playhead, cutRanges, selectedBrollId, onSelectBroll, selectedSfxId, onSelectSfx, onSfxChange,
   onSeek, onTrim, onBrollChange, onBrollAdd, videoDurationSec, onLanesChange, brollUrls, audioPeaks,
-  musicLabel, logoLabel, titleLabel, transcriptWords,
+  musicLabel, logoLabel, titleLabel, transcriptWords, onOpenTitle, onOpenMusic,
+  titleRange, onTitleRange, musicRange, musicFades, onMusicRange, onReplace,
 }: Props) {
   const railRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragKind>(null);
@@ -337,7 +351,7 @@ export const ClipTimeline = memo(function ClipTimeline({
   const hookOpts = hookOptionsFrom(exp);
   const markers: Array<{ t: number; label: string }> = [];
   if (hookOpts) markers.push({ t: clip.start_time + hookEndSec(clip.entries ?? [], clip.start_time, hookOpts), label: 'Card ends' });
-  if (titleShow && !hookOpts) markers.push({ t: clip.start_time + titleShow, label: 'Title ends' });
+  if (titleShow && !hookOpts && !clip.edits?.titleRange) markers.push({ t: clip.start_time + titleShow, label: 'Title ends' });
   const markersRef = useRef(markers); markersRef.current = markers;
   // Snapping: playhead, clip edges, other pieces, word starts and markers.
   const [snapPct, setSnapPct] = useState<number | null>(null);
@@ -352,7 +366,20 @@ export const ClipTimeline = memo(function ClipTimeline({
   // Rows in use, plus one empty row to drag into (up to MAX_BROLL_TRACKS).
   const [dropHint, setDropHint] = useState(false);
   // An empty row on top (to stack a piece above) appears only while a piece is being dragged.
-  const stacking = drag?.type === 'broll-move' || dropHint;
+  // Only once the piece is held (a moment) or actually moved, so a plain click doesn't add a row.
+  const [lifted, setLifted] = useState(false);
+  useEffect(() => {
+    if (drag?.type !== 'broll-move') { setLifted(false); return; }
+    const t = window.setTimeout(() => setLifted(true), 300);
+    let x0: number | null = null, y0 = 0;
+    const onMove = (e: PointerEvent) => {
+      if (x0 == null) { x0 = e.clientX; y0 = e.clientY; return; }
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) > 4) setLifted(true);
+    };
+    window.addEventListener('pointermove', onMove);
+    return () => { window.clearTimeout(t); window.removeEventListener('pointermove', onMove); };
+  }, [drag?.type]);
+  const stacking = (drag?.type === 'broll-move' && lifted) || dropHint;
   const laneCount = Math.min(MAX_BROLL_TRACKS, Math.max(1, Math.max(-1, ...brolls.map((b) => b.track ?? 0)) + (stacking ? 2 : 1)));
   const laneCountRef = useRef(laneCount); laneCountRef.current = laneCount;
   const lanesRef = useRef<HTMLDivElement>(null);
@@ -516,6 +543,45 @@ export const ClipTimeline = memo(function ClipTimeline({
     onSeek(pxToSec(e.clientX - rect.left));
   };
 
+  // Drag a title/music bar: ends change its length, the middle moves it, a tap opens its tool.
+  const [liveRange, setLiveRange] = useState<{ lane: 'title' | 'music'; start: number; end: number } | null>(null);
+  const startRangeDrag = (
+    lane: 'title' | 'music', part: 'l' | 'r' | 'body', e: React.PointerEvent,
+    r: { start: number; end: number }, commit: (r: { start: number; end: number }) => void, onTap?: () => void,
+  ) => {
+    e.preventDefault();
+    const rect = railRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x0 = e.clientX;
+    const MIN = Math.min(0.3, clip.duration);
+    let moved = false, next = r;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) <= 3) return;
+      moved = true;
+      const dD = ((ev.clientX - x0) / rect.width) * railSpan;
+      const snapTo = (t: number) => {
+        // Snap to the clip ends and the playhead when close (8px).
+        const tol = (8 / rect.width) * railSpan;
+        for (const c of [clip.start_time, clip.end_time, playhead.get()]) if (Math.abs(W(c) - W(t)) < tol) return c;
+        return t;
+      };
+      if (part === 'l') next = { start: Math.min(r.end - MIN, Math.max(clip.start_time, snapTo(Winv(W(r.start) + dD)))), end: r.end };
+      else if (part === 'r') next = { start: r.start, end: Math.max(r.start + MIN, Math.min(clip.end_time, snapTo(Winv(W(r.end) + dD)))) };
+      else {
+        const len = r.end - r.start;
+        const s0 = Math.max(clip.start_time, Math.min(clip.end_time - len, Winv(W(r.start) + dD)));
+        next = { start: s0, end: s0 + len };
+      }
+      setLiveRange({ lane, ...next });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+      setLiveRange(null);
+      if (moved) commit(next); else onTap?.();
+    };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+
   const removeBroll = (id: string) => {
     onBrollChange(brolls.filter((b) => b.id !== id));
     if (selectedBrollId === id) onSelectBroll(null);
@@ -526,6 +592,11 @@ export const ClipTimeline = memo(function ClipTimeline({
   const stripWidth = secToPct(clipEnd) - stripLeft;
   // Clamped variant for chips/lanes so nothing ever renders outside the rail.
   const stripClamped = clampRange(stripLeft, stripLeft + stripWidth);
+  // Title and music bars: their own ranges (live while dragging).
+  const titleR = liveRange?.lane === 'title' ? liveRange : titleRange ?? null;
+  const musicR = liveRange?.lane === 'music' ? liveRange : musicRange ?? null;
+  const titleBar = titleR ? clampRange(secToPct(titleR.start), secToPct(titleR.end)) : stripClamped;
+  const musicBar = musicR ? clampRange(secToPct(musicR.start), secToPct(musicR.end)) : stripClamped;
   // Trim-handle positions, clamped into view. When a handle's true position is
   // off-screen it pins to the edge at reduced opacity (drag still works).
   const startHandlePct = Math.max(0, Math.min(100, stripLeft));
@@ -575,7 +646,14 @@ export const ClipTimeline = memo(function ClipTimeline({
         </div>
       </div>
 
-      <div ref={railRef} className="relative select-none sm:ml-[86px]">
+      <div ref={railRef} className="relative select-none sm:ml-[86px]"
+        onPointerDownCapture={(e) => {
+          // A click on empty timeline space clears the selected B-roll piece or sound.
+          const t = e.target as HTMLElement;
+          if (t.closest('[data-item],button,[role=button],input,[data-role=resize]')) return;
+          if (selectedBrollId) onSelectBroll(null);
+          if (selectedSfxId) onSelectSfx?.(null);
+        }}>
         {/* ─── Time ruler (click/drag to seek) ─────────────────────── */}
            <div
           className="relative h-5 mb-1 cursor-pointer"
@@ -638,6 +716,7 @@ export const ClipTimeline = memo(function ClipTimeline({
             return (
               <div
                 key={b.id}
+                data-item="broll"
                 className={cn(
                   'absolute top-0 bottom-0 group/chip rounded-md border cursor-grab active:cursor-grabbing transition-colors',
                   selected
@@ -671,6 +750,16 @@ export const ClipTimeline = memo(function ClipTimeline({
                   <span className="text-xs text-text font-medium truncate">{b.label || 'B-roll'}</span>
                   <span className="text-xs text-text-muted font-mono ml-auto">{(b.endSec - b.startSec).toFixed(1)}s</span>
                 </div>
+                {selected && onReplace && (
+                  <button type="button" data-role="resize"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); onReplace('broll', b.id); }}
+                    className="absolute -top-1.5 right-4 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-white text-black shadow ring-1 ring-black/30 hover:bg-accent"
+                    title="Replace (keeps timing and settings)" aria-label={`Replace ${b.label || 'B-roll'}`}
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                  </button>
+                )}
                 {selected && (
                   <button
                     onClick={(e) => { e.stopPropagation(); removeBroll(b.id); }}
@@ -707,7 +796,8 @@ export const ClipTimeline = memo(function ClipTimeline({
               const fi = Math.min(1, (s.fadeIn ?? 0) / dur) * 100, fo = Math.min(1, (s.fadeOut ?? 0) / dur) * 100;
               const on = selectedSfxId === s.id;
               return (
-                <div key={s.id} role="button" tabIndex={0} title={`${sfxLabel(s.sound)}${s.brollId ? ' · moves with its B-roll' : ''} · drag to move, tap to edit`}
+                <Fragment key={s.id}>
+                <div role="button" tabIndex={0} title={`${sfxLabel(s.sound)}${s.brollId ? ' · moves with its B-roll' : ''} · drag to move, tap to edit`}
                   className={cn('absolute top-0.5 bottom-0.5 cursor-grab overflow-hidden rounded-md border text-[10px] active:cursor-grabbing',
                     on ? 'border-accent bg-amber-500/35 text-white' : 'border-amber-400/40 bg-amber-500/20 text-amber-100 hover:bg-amber-500/30')}
                   style={{ left: `${Math.max(0, left)}%`, width: `${w}%`, touchAction: 'none' }}
@@ -739,6 +829,15 @@ export const ClipTimeline = memo(function ClipTimeline({
                     <AudioLines className="h-3 w-3 shrink-0" />{sfxLabel(s.sound)}
                   </span>
                 </div>
+                {on && onReplace && (
+                  <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onReplace('sfx', s.id); }}
+                    className="absolute -top-1.5 z-20 flex h-4 w-4 -translate-x-1/2 items-center justify-center rounded-full bg-white text-black shadow ring-1 ring-black/30 hover:bg-accent"
+                    style={{ left: `${Math.min(100, Math.max(0, left) + w)}%` }}
+                    title="Replace (keeps timing, volume and fades)" aria-label={`Replace ${sfxLabel(s.sound)}`}>
+                    <RefreshCw className="h-2.5 w-2.5" />
+                  </button>
+                )}
+                </Fragment>
               );
             })}
           </div>
@@ -765,24 +864,35 @@ export const ClipTimeline = memo(function ClipTimeline({
         <DisplayLane
           icon={Type}
           label={titleLabel || 'Title'}
-          leftPct={stripClamped?.left ?? 0}
-          widthPct={stripClamped?.width ?? 0}
+          leftPct={titleBar?.left ?? 0}
+          widthPct={titleBar?.width ?? 0}
           tone="bg-white/8 border-white/15 text-text"
-          empty={!titleLabel || !stripClamped}
+          empty={!titleLabel || !titleBar}
+          sub={titleR && onTitleRange ? `${(titleR.end - titleR.start).toFixed(1)}s` : undefined}
+          onPartDown={titleR && onTitleRange ? (part, e) => startRangeDrag('title', part, e, titleR, onTitleRange, onOpenTitle) : undefined}
           lane={<LaneLabel icon={Type} name="Title" off={!!lanesOff.title} onToggle={toggleLane ? () => toggleLane('title') : undefined} />}
           off={!!lanesOff.title}
+          onOpen={onOpenTitle}
+          openLabel="Edit the title"
         />
         {/* Music and logo lanes only appear once they're set (Templates → Brand),
             so a new user isn't greeted by empty "no music" rows. */}
         {musicLabel && <DisplayLane
           icon={MusicIcon}
           label={musicLabel}
-          leftPct={stripClamped?.left ?? 0}
-          widthPct={stripClamped?.width ?? 0}
+          leftPct={musicBar?.left ?? 0}
+          widthPct={musicBar?.width ?? 0}
           tone="bg-white/6 border-white/12 text-text-muted"
-          empty={!stripClamped}
+          empty={!musicBar}
+          sub={musicR && onMusicRange ? `${(musicR.end - musicR.start).toFixed(1)}s` : undefined}
+          fadeInPct={musicR && musicFades?.fadeIn ? Math.min(50, (musicFades.fadeIn / Math.max(0.1, musicR.end - musicR.start)) * 100) : undefined}
+          fadeOutPct={musicR && musicFades?.fadeOut ? Math.min(50, (musicFades.fadeOut / Math.max(0.1, musicR.end - musicR.start)) * 100) : undefined}
+          onPartDown={musicR && onMusicRange ? (part, e) => startRangeDrag('music', part, e, musicR, onMusicRange, onOpenMusic) : undefined}
+          onReplace={onReplace ? () => onReplace('music') : undefined}
           lane={<LaneLabel icon={MusicIcon} name="Music" kind="mute" off={!!lanesOff.music} onToggle={toggleLane ? () => toggleLane('music') : undefined} />}
           off={!!lanesOff.music}
+          onOpen={onOpenMusic}
+          openLabel="Change the music"
         />}
         {logoLabel && <DisplayLane
           icon={ImageIcon}
@@ -931,8 +1041,20 @@ export const ClipTimeline = memo(function ClipTimeline({
 
 /** Compact display lane — a single chip spanning the clip range. */
 function DisplayLane({
-  icon: Icon, label, leftPct, widthPct, tone, empty, lane, off,
+  icon: Icon, label, leftPct, widthPct, tone, empty, lane, off, onOpen, openLabel, onPartDown, fadeInPct, fadeOutPct, sub, onReplace,
 }: {
+  /** Drag the ends to change the length, the middle to move it (a tap still opens). */
+  onPartDown?: (part: 'l' | 'r' | 'body', e: React.PointerEvent) => void;
+  /** Fade ramps drawn on the bar, as % of the bar. */
+  fadeInPct?: number;
+  fadeOutPct?: number;
+  /** Small text after the label (e.g. the length). */
+  sub?: string;
+  /** A small replace button on the bar. */
+  onReplace?: () => void;
+  /** Tapping the bar opens the tool that edits it. */
+  onOpen?: () => void;
+  openLabel?: string;
   lane?: React.ReactNode;
   off?: boolean;
   icon: React.ElementType;
@@ -948,15 +1070,45 @@ function DisplayLane({
     <div className="relative h-full rounded-md bg-white/2 border border-white/6 overflow-hidden">
       {!empty && (
         <div
-          className={cn('absolute top-0 bottom-0 rounded border flex items-center gap-1.5 px-2', tone)}
-          style={{ left: `${leftPct}%`, width: `${Math.max(0.5, widthPct)}%` }}
+          role={onOpen ? 'button' : undefined}
+          tabIndex={onOpen ? 0 : undefined}
+          title={openLabel}
+          aria-label={openLabel ? `${openLabel}: ${label}` : undefined}
+          onClick={onPartDown ? undefined : onOpen}
+          onPointerDown={onPartDown ? (e) => onPartDown('body', e) : undefined}
+          onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}
+          className={cn('absolute top-0 bottom-0 overflow-hidden rounded border flex items-center gap-1.5 px-2', tone, onPartDown && 'px-3 cursor-grab active:cursor-grabbing', onOpen && !onPartDown && 'cursor-pointer', onOpen && 'hover:brightness-125 hover:border-white/40 focus-visible:outline focus-visible:outline-accent')}
+          style={{ left: `${leftPct}%`, width: `${Math.max(0.5, widthPct)}%`, touchAction: onPartDown ? 'none' : undefined }}
         >
-          <Icon className="w-2.5 h-2.5 shrink-0" strokeWidth={2} />
-          <span className="text-xs font-medium truncate">{label}</span>
+          {!!fadeInPct && <span className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-black/55 to-transparent" style={{ width: `${fadeInPct}%` }} />}
+          {!!fadeOutPct && <span className="pointer-events-none absolute inset-y-0 right-0 bg-gradient-to-l from-black/55 to-transparent" style={{ width: `${fadeOutPct}%` }} />}
+          <Icon className="relative w-2.5 h-2.5 shrink-0" strokeWidth={2} />
+          <span className="relative text-xs font-medium truncate">{label}</span>
+          {sub && <span className="relative ml-auto shrink-0 font-mono text-[10px] opacity-70">{sub}</span>}
+          {onReplace && (
+            <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onReplace(); }}
+              className={cn('relative shrink-0 rounded p-0.5 text-text-muted hover:bg-white/15 hover:text-text', !sub && 'ml-auto')}
+              title="Replace (keeps timing, fades and volume)" aria-label={`Replace ${label}`}>
+              <RefreshCw className="h-3 w-3" />
+            </button>
+          )}
+          {onPartDown && <>
+            <div data-role="resize" aria-hidden onPointerDown={(e) => { e.stopPropagation(); onPartDown('l', e); }}
+              className="absolute left-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/25 hover:bg-white/60" />
+            <div data-role="resize" aria-hidden onPointerDown={(e) => { e.stopPropagation(); onPartDown('r', e); }}
+              className="absolute right-0 top-0 bottom-0 w-3 sm:w-1.5 cursor-ew-resize bg-white/25 hover:bg-white/60" />
+          </>}
         </div>
       )}
       {empty && (
-        <div className="absolute inset-0 flex items-center pl-2">
+        <div
+          role={onOpen ? 'button' : undefined}
+          tabIndex={onOpen ? 0 : undefined}
+          title={openLabel}
+          onClick={onOpen}
+          onKeyDown={onOpen ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}
+          className={cn('absolute inset-0 flex items-center pl-2', onOpen && 'cursor-pointer hover:bg-white/5')}
+        >
           <Icon className="w-2.5 h-2.5 text-text-dim mr-1.5 shrink-0" strokeWidth={1.5} />
           <span className="text-xs text-text-dim italic">{label}</span>
         </div>

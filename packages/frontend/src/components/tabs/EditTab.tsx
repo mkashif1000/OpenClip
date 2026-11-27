@@ -47,6 +47,7 @@ import type { WordSource } from '@/services/wordTimeline';
 import { cn } from '@/lib/cn';
 import { useCustomFonts } from '@/lib/useCustomFonts';
 import { createPlayhead, LivePlayhead } from '@/lib/playhead';
+import { musicRangeOf, titleRangeOf } from '@/lib/musicPlan';
 import { wordTimesForEntries } from '@viral-clipper/shared/rendering/wordTimes';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { computeOutputDims } from '@/lib/outputDims';
@@ -116,6 +117,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const updateClipEdits = useClipStore((s) => s.updateClipEdits);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const exportStyles = useStyleStore((s) => s.styles.export);
+  const titleShowSeconds = useStyleStore((s) => s.styles.title.show_seconds);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
 
   // Default-select the first clip when one isn't picked.
@@ -266,6 +268,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const setPlayheadSec = playhead.set;
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedBrollId, setSelectedBrollId] = useState<string | null>(null);
+  // Timeline replace buttons: which item the B-roll or Sounds tool should swap.
+  const [replaceReq, setReplaceReq] = useState<{ kind: 'broll' | 'sfx' | 'music' | 'music-open'; id?: string; n: number } | null>(null);
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
   const [thumbOpen, setThumbOpen] = useState(false);
   // Side panel width: drag its left edge. Remembered on this computer.
@@ -521,6 +525,19 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
         onSfxChange={(sfx) => void updateEdits({ sfx: sfx?.length ? sfx : undefined })}
         videoDurationSec={videoDuration}
         titleLabel={clip.edits?.customTitle ?? clip.title}
+        onReplace={(kind, id) => {
+          setReplaceReq({ kind, id, n: Date.now() });
+          if (kind === 'broll') { if (id) setSelectedBrollId(id); setTool('broll'); }
+          else { if (kind === 'sfx' && id) setSelectedSfxId(id); setTool('sounds'); }
+        }}
+        onOpenTitle={() => setTool('text')}
+        titleRange={titleRangeOf(clip, titleShowSeconds)}
+        onTitleRange={(r) => void updateEdits({ titleRange: r })}
+        musicRange={musicRangeOf(clip)}
+        musicFades={clip.edits?.music}
+        onMusicRange={(r) => void updateEdits({ music: { ...clip.edits?.music,
+          start: r.start <= clip.start_time + 0.01 ? undefined : r.start, end: r.end >= clip.end_time - 0.01 ? undefined : r.end } })}
+        onOpenMusic={() => { setTool('sounds'); setReplaceReq({ kind: 'music-open', n: Date.now() }); }}
         musicLabel={selectedTrack?.filename ?? (exportStyles.music_bed && clip.edits?.musicTrack !== 'none' ? `${MUSIC_BEDS.find((b) => b.id === exportStyles.music_bed)?.name ?? 'Music'} (template music)` : null)}
         logoLabel={project.logo_config?.filename ?? null}
         transcriptWords={words}
@@ -802,6 +819,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 openSlot={pendingSlot}
                 onSlotOpened={() => setPendingSlot(null)}
                 selectedId={selectedBrollId}
+                replaceRequest={replaceReq?.kind === 'broll' && replaceReq.id ? { id: replaceReq.id, n: replaceReq.n } : null}
                 onSelect={setSelectedBrollId}
                 onSeek={seekToSrcSec}
                 onChange={(brolls) => void updateEdits({ brolls })}
@@ -809,6 +827,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             )}
             {tool === 'color' && <ColorPanel history={colorHistory} />}
             {tool === 'sounds' && <SfxPanel clip={clip} getPlayhead={playhead.get} onSeek={seekToSrcSec} updateEdits={updateEdits} selectedId={selectedSfxId} onSelect={setSelectedSfxId}
+              replaceRequest={replaceReq && replaceReq.kind !== 'broll' ? replaceReq as { kind: 'sfx' | 'music' | 'music-open'; id?: string; n: number } : null}
               extra={<SoundDrop title="Voice-over"><VoiceOverTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} /></SoundDrop>} />}
             {tool === 'cleanup' && (
               <CleanupTool
@@ -1042,6 +1061,22 @@ function TitleTool({
           )}
         </div>
       </div>
+      {!hidden && (() => {
+        const r = titleRangeOf(clip, tStyle.show_seconds);
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2 ring-1 ring-white/[0.07]" data-testid="title-timing">
+            <p className="text-[11px] text-text-muted">
+              On screen {(r.start - clip.start_time).toFixed(1)}s – {(r.end - clip.start_time).toFixed(1)}s
+              <span className="text-text-dim"> · drag the title bar's ends on the timeline</span>
+            </p>
+            {clip.edits?.titleRange && (
+              <button type="button" onClick={() => void updateEdits({ titleRange: undefined })} className="text-[11px] text-text-muted underline-offset-2 hover:text-text hover:underline">
+                Use the template's timing
+              </button>
+            )}
+          </div>
+        );
+      })()}
       <div>
         <label htmlFor="clip-title-font" className="mb-1.5 block text-xs font-medium text-text-muted">Title font</label>
         <Select id="clip-title-font" ariaLabel="Title font" className="w-full" value={clip.edits?.titleFont ?? ''}

@@ -24,6 +24,7 @@ import {
 } from '@/components/import/AdvancedImportSource';
 import type { ClipData } from '@/types';
 import '@/components/import/advanced-import.css';
+import { ManualClip } from '@/components/import/ManualClip';
 
 type Step = 'video' | 'srt' | 'json' | 'ready';
 
@@ -149,6 +150,7 @@ export function ImportTab() {
                   />
                 </div>
               </details>
+              <ManualClip />
               {clipNotice && (
                 <p role="alert" className="advanced-import-notice text-warning">{clipNotice}</p>
               )}

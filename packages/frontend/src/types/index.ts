@@ -74,6 +74,18 @@ export interface BrollCue {
 }
 
 /** Per-clip user edits made in the Edit tab. Stored on the clip itself. */
+export type MusicDuck = 'off' | 'light' | 'medium' | 'strong';
+export interface MusicClipSettings {
+  /** Absolute source seconds; unset = from the clip start / to the clip end. */
+  start?: number;
+  end?: number;
+  /** Seconds. */
+  fadeIn?: number;
+  fadeOut?: number;
+  /** Lower the music while someone talks. Unset = the template's setting. */
+  duck?: MusicDuck;
+}
+
 export interface ClipEdits {
   /**
    * Absolute source-time ranges to cut from the final render — produced when
@@ -119,6 +131,10 @@ export interface ClipEdits {
   textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
   /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
   musicTrack?: string;
+  /** When the title is on screen (absolute source seconds). Unset = the template's timing. */
+  titleRange?: { start: number; end: number };
+  /** How the music plays in this clip: when (absolute source seconds), fades, and lowering under speech. */
+  music?: MusicClipSettings;
   /** Timeline lanes switched off for this clip (kept, just not shown or exported). */
   lanesOff?: Partial<Record<'broll' | 'sfx' | 'captions' | 'title' | 'music', boolean>>;
   /** The clip's range before a different take was picked (so you can go back). */

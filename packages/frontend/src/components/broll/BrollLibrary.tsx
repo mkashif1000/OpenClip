@@ -46,9 +46,11 @@ function Thumb({ item, className, natural }: { item: LibraryItem; className?: st
 
 /** Compact grid inside the Edit tab's B-roll tool: search and tap to add. */
 export function LibraryPicker({ onPick, onManage, onGoogle }: { onPick: (item: LibraryItem) => void; onManage: () => void; onGoogle?: () => void }) {
-  const items = useLibrary();
+  const all = useLibrary();
+  // Pictures and videos only (sounds and music live in the Sounds tool).
+  const items = useMemo(() => all?.filter((x) => x.kind !== 'audio'), [all]);
   const [q, setQ] = useState('');
-  const shown = useMemo(() => filtered((items ?? []).filter((x) => x.kind !== 'audio'), q).slice(0, 24), [items, q]);
+  const shown = useMemo(() => filtered(items ?? [], q).slice(0, 24), [items, q]);
   return (
     <div className="rounded-xl border border-white/10 bg-white/[.03] p-3.5">
       <div className="flex items-center justify-between gap-2">

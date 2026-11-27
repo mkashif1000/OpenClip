@@ -11,6 +11,7 @@ import { hookOptionsFrom } from '@/lib/hookOptions';
 import { cameraFrom, zoomOn } from '@/lib/camera';
 import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
 import { censorText } from '@viral-clipper/shared/rendering/captionExtras';
+import { musicPlanFor, titleRangeOf } from '@/lib/musicPlan';
 import { Player, type PlayerRef } from '@remotion/player';
 import {
   ClipComposition, PIPComposition, HybridComposition, MultiSplitComposition,
@@ -179,6 +180,7 @@ export function RemotionPreview({
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
     titleEnabled: title.enabled,
     titleShowSeconds: title.show_seconds,
+    ...(clip?.edits?.titleRange ? { titleRange: (() => { const r = titleRangeOf(clip, title.show_seconds); return { start: r.start - clip.start_time, end: r.end - clip.start_time }; })() } : {}),
     titleFontSize: title.font_size ?? undefined,
     titleFontColor: title.font_color,
     titleBgColor: title.bg_color,
@@ -229,7 +231,7 @@ export function RemotionPreview({
     ...(subtitle.max_width != null ? { subtitleMaxWidthPct: subtitle.max_width } : {}),
     subtitlePreset: subtitle.preset ?? 'karaoke',
     // Background music
-    ...(musicSrc ? { musicSrc, musicVolume: musicVolume ?? 0.1 } : {}),
+    ...(musicSrc ? { musicSrc, musicVolume: musicVolume ?? 0.1, musicPlan: musicPlanFor(clip, exp) } : {}),
     // Logo overlay
     ...(logoSrc ? { logoSrc, logoX, logoY, logoSize, logoOpacity } : {}),
   };
