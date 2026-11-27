@@ -25,7 +25,8 @@ export function withLinkedSfx(before: ClipEdits | undefined, after: ClipEdits, l
   const sound = look.sfx_broll && look.sfx_broll !== 'none' ? look.sfx_broll : null;
   if (sound) {
     for (const b of brolls) {
-      if (old.has(b.id) || b.kind === 'scene' && !b.scene) continue;
+      // A piece split off another (it continues on a cut) gets no new sound.
+      if (old.has(b.id) || (b.kind === 'scene' && !b.scene) || b.transition === 'cut') continue;
       const stamp = Date.now().toString(36);
       sfx = [...sfx, { id: `sfx_${stamp}_${b.id.slice(-4)}_in`, sound, at: b.startSec, volume: 0.8, brollId: b.id, edge: 'in' }];
       const out = b.transitionOut ?? null;

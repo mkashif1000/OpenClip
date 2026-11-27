@@ -1,3 +1,4 @@
+import { withLanes } from '@/lib/laneToggles';
 import { musicBedUrl } from '@/data/musicBeds';
 import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { create } from 'zustand';
@@ -109,7 +110,9 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       for (const t of await dbGetTemplates()) templateMap.set(t.template_id, t);
     } catch { /* no templates available */ }
 
-    for (const clip of targetClips) {
+    for (const rawClip of targetClips) {
+      // Lanes switched off on the timeline (B-roll, sounds, captions, title, music) stay out of the export.
+      const clip = withLanes(rawClip);
       if (!get().isProcessing) break; // cancelled
       // Keep the editor responsive between expensive analysis/render phases.
       // Low-tier devices intentionally render sequentially and yield more often.
@@ -379,7 +382,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
               items.push({
                 startSec: b.startSec, endSec: b.endSec, file,
                 clipDurationSec: Math.max(dur, b.endSec - b.startSec, 0.5),
-                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', transitionOut: b.transitionOut, placement: b.placement ?? null, crop: b.crop ?? null,
+                kind: b.kind ?? 'video', transition: b.transition ?? 'fade', transitionOut: b.transitionOut, mediaOffsetSec: b.mediaOffsetSec, placement: b.placement ?? null, crop: b.crop ?? null,
                 grade: b.grade, fit: b.fit, hud: b.hud, seed: seedFrom(b.id),
                 scene: b.scene, bigWord: b.bigWord, mask,
               });

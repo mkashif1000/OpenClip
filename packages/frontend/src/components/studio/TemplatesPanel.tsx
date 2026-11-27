@@ -1,4 +1,5 @@
-import { TemplateDetailsModal } from '@/components/templates/TemplateDetails';
+import { AboutTemplate } from '@/components/templates/AboutTemplate';
+import { getPodcastStyleConfig } from '@/data/premadeTemplates';
 import { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal, Upload, ClipboardPaste, RotateCcw, Check, Plus } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
@@ -21,13 +22,15 @@ function asCard(t: Template): PodcastTemplate {
   };
 }
 
-export function TemplatesPanel({ history, onNew }: { history: StudioHistory; onNew?: () => void }) {
+export function TemplatesPanel({ history, onNew, onCustomize }: { history: StudioHistory; onNew?: () => void;
+  /** Opens the Customize panel (after the template is applied). */
+  onCustomize?: () => void }) {
   const styles = useStyleStore((s) => s.styles);
   const resetToDefaults = useStyleStore((s) => s.resetToDefaults);
   const [saved, setSaved] = useState<Template[]>([]);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const [settingsFor, setSettingsFor] = useState<string | null>(null);
+  const [about, setAbout] = useState<{ id: string; name: string; blurb?: string; styles: StyleConfig; layout?: string; apply: () => unknown } | null>(null);
 
   useEffect(() => {
     const load = () => { dbGetTemplates().then(setSaved).catch(() => {}); };
@@ -63,7 +66,7 @@ export function TemplatesPanel({ history, onNew }: { history: StudioHistory; onN
   const current = styles.export.applied_template;
   const [filter, setFilter] = useState<'all' | 'yours' | 'podcast' | 'creator' | 'gaming' | 'any'>('all');
   const FILTERS: Array<[typeof filter, string]> = [['all', 'All'], ...(saved.length ? [['yours', 'Yours'] as [typeof filter, string]] : []), ['podcast', 'Podcast'], ['creator', 'Talking head'], ['gaming', 'Gaming'], ['any', 'Story and more']];
-  const details = async (id: string, name: string, apply: () => unknown) => { if (current !== id) await apply(); setSettingsFor(name); };
+  const customize = async (id: string, apply: () => unknown) => { if (current !== id) await apply(); onCustomize?.(); };
   const update = async (name: string) => {
     if (!window.confirm(`Save the current look into “${name}”? Every project that uses it gets the new look.`)) return;
     flash((await updateAppliedTemplate().catch(() => null)) ? `Updated “${name}”.` : 'Couldn’t update the template.', false);
@@ -76,7 +79,8 @@ export function TemplatesPanel({ history, onNew }: { history: StudioHistory; onN
 
   return (
     <div className="space-y-4">
-      <TemplateDetailsModal open={!!settingsFor} onClose={() => setSettingsFor(null)} title={`${settingsFor}: settings and what it needs`} withSettings />
+      {about && <AboutTemplate name={about.name} blurb={about.blurb} styles={about.styles} layout={about.layout} onClose={() => setAbout(null)}
+        onCustomize={onCustomize ? () => { const a = about; setAbout(null); void customize(a.id, a.apply); } : undefined} />}
       <div role="radiogroup" aria-label="Show templates for" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
         {FILTERS.map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={filter === k} onClick={() => setFilter(k)}
@@ -106,7 +110,8 @@ export function TemplatesPanel({ history, onNew }: { history: StudioHistory; onN
                 <div key={t.template_id} className="relative min-w-0">
                   <TemplateGalleryCard template={asCard(t)} onClick={() => applySaved(t)} selected={current === id} label={`Use ${t.name}`} />
                   <CardMenu name={t.name} items={[
-                    ['Settings and what it needs', () => void details(id, t.name, () => applySaved(t))],
+                    ...(onCustomize ? [['Customize', () => void customize(id, () => applySaved(t))] as MenuItem] : []),
+                    ['About this template', () => setAbout({ id, name: t.name, blurb: t.description || undefined, styles: t.styles, layout: t.layout, apply: () => applySaved(t) })],
                     ...(current === id ? [['Update with the current look', () => void update(t.name)] as MenuItem] : []),
                     ['Rename', async () => {
                       const n = window.prompt('Template name', t.name)?.trim();
@@ -145,7 +150,8 @@ export function TemplatesPanel({ history, onNew }: { history: StudioHistory; onN
               <div key={t.id} className="relative min-w-0">
                 <TemplateGalleryCard template={t} onClick={() => applyPremade(t)} selected={current === t.id} />
                 <CardMenu name={t.name} items={[
-                  ['Settings and what it needs', () => void details(t.id, t.name, () => applyPremade(t))],
+                  ...(onCustomize ? [['Customize', () => void customize(t.id, () => applyPremade(t))] as MenuItem] : []),
+                  ['About this template', () => setAbout({ id: t.id, name: t.name, blurb: t.blurb, styles: getPodcastStyleConfig(t.id) ?? t.styles(), layout: t.layout, apply: () => applyPremade(t) })],
                   ...(current === t.id ? [['Update with the current look', () => void update(t.name)] as MenuItem] : []),
                   ...(current === t.id && loadTemplateOverride(t.id) ? [['Reset to the original', () => void reset(t.name)] as MenuItem] : []),
                 ]} />

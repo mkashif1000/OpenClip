@@ -37,6 +37,9 @@ import { useProcessingStore } from '@/stores/processingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { autoTitleColors } from '@/lib/titleColors';
+import type { ClipBroll } from '@/types';
+import { withLanes } from '@/lib/laneToggles';
+import { useClipPeaks } from '@/lib/useClipPeaks';
 import type { ClipData, ClipEdits } from '@/types';
 import { formatAspect } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
@@ -101,6 +104,9 @@ const EDIT_TIPS: Partial<Record<ToolTab, string>> = {
   color: 'Filters and brightness, contrast, warmth for the whole video and its B-roll. The export matches the preview.',
 };
 
+/** Copied B-roll piece or sound (Ctrl+C), pasted at the playhead with Ctrl+V. */
+let editClipboard: { kind: 'broll'; item: ClipBroll } | { kind: 'sfx'; item: NonNullable<ClipEdits['sfx']>[number] } | null = null;
+
 export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const project = useProjectStore((s) => s.currentProject);
   const clips = useClipStore((s) => s.clips);
@@ -125,6 +131,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   // jumps over cuts don't stall on a big original; exports use the original.
   const previewSrc = usePreviewSource(clip);
   const colorHistory = useStudioHistory();
+  const clipPeaks = useClipPeaks(clip);
   const screen = useEditLayout();
   // Library → "Add at playhead": B-roll for pictures, a sound effect for short sounds.
   const clipRef = useRef(clip);
@@ -378,9 +385,57 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   };
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement;
-    if (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(target.tagName)) return;
+    if (e.defaultPrevented || target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'A'].includes(target.tagName)) return;
+    if (!clip) return;
+    const brolls = clip.edits?.brolls ?? [];
+    const sfx = clip.edits?.sfx ?? [];
+    const selB = brolls.find((b) => b.id === selectedBrollId);
+    const selS = sfx.find((x) => x.id === selectedSfxId);
+    const newId = (p: string) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    // Copy / paste a B-roll piece or a sound (pasted at the playhead).
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'c' && (selB || selS)) { e.preventDefault(); editClipboard = selB ? { kind: 'broll', item: selB } : { kind: 'sfx', item: selS! }; return; }
+      if (k === 'v' && editClipboard) {
+        e.preventDefault();
+        const at = Math.min(clip.end_time - 0.2, Math.max(clip.start_time, playhead.get()));
+        if (editClipboard.kind === 'broll') {
+          const b = editClipboard.item as ClipBroll, len = Math.min(b.endSec - b.startSec, clip.end_time - at);
+          const copy = { ...b, id: newId('broll'), startSec: at, endSec: at + len };
+          void import('@/lib/brollTimeline').then(({ placeBroll }) => updateEdits({ brolls: placeBroll(brolls, copy) }));
+          setSelectedBrollId(copy.id);
+        } else {
+          const x = editClipboard.item as NonNullable<ClipEdits['sfx']>[number];
+          const copy = { ...x, id: newId('sfx'), at, brollId: undefined, edge: undefined };
+          void updateEdits({ sfx: [...sfx, copy] });
+          setSelectedSfxId(copy.id);
+        }
+        return;
+      }
+      return;
+    }
+    if (e.altKey) return;
+    // S: split the selected B-roll piece at the playhead.
+    if ((e.key === 's' || e.key === 'S') && selB) {
+      const t = playhead.get();
+      if (t > selB.startSec + 0.2 && t < selB.endSec - 0.2) {
+        e.preventDefault();
+        const first = { ...selB, endSec: t };
+        const second = { ...selB, id: newId('broll'), startSec: t, transition: 'cut' as const, mediaOffsetSec: (selB.mediaOffsetSec ?? 0) + (t - selB.startSec) };
+        void updateEdits({ brolls: brolls.flatMap((b) => (b.id === selB.id ? [first, second] : [b])) });
+        setSelectedBrollId(second.id);
+      }
+      return;
+    }
+    // Delete: remove the selected piece or sound.
+    if ((e.key === 'Delete' || e.key === 'Backspace') && (selB || selS) && target.tagName !== 'BUTTON') {
+      e.preventDefault();
+      if (selB) { const next = brolls.filter((b) => b.id !== selB.id); void updateEdits({ brolls: next.length ? next : undefined }); setSelectedBrollId(null); }
+      else if (selS) { const next = sfx.filter((x) => x.id !== selS.id); void updateEdits({ sfx: next.length ? next : undefined }); setSelectedSfxId(null); }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || target.tagName === 'BUTTON') return;
     if (!player) return;
     switch (e.key) {
       case ' ': case 'Spacebar': case 'k': case 'K':
@@ -417,10 +472,14 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
     return <EmptyEdit icon={Scissors} title="No clips yet" body="Find clips first — then every clip can be trimmed, re-titled and polished here." cta={onExport ? undefined : { label: 'Find clips', onClick: () => goImport() }} />;
   }
   if (!clip) return null;
+  const laneClip = withLanes(clip);
   // The timeline, with a drag handle on top to make it taller or shorter.
   const timelineEl = (
     <div className="relative flex shrink-0 flex-col"
-      style={screen.timelineH ? { height: screen.timelineH, maxHeight: screen.timelineFull ? '70vh' : 'calc(100% - 180px)' } : { maxHeight: screen.timelineFull ? '42vh' : '46vh' }}>
+      style={screen.timelineH
+        // A saved height never exceeds the window: it shrinks with it (and grows back).
+        ? { height: `min(${screen.timelineH}px, ${screen.timelineFull ? '55dvh' : '44dvh'})` }
+        : { maxHeight: screen.timelineFull ? '42dvh' : '46dvh' }}>
       {/* Grip: drag up for a taller timeline, down for a bigger preview. */}
       <div role="separator" aria-orientation="horizontal" aria-label="Drag to resize the timeline" title="Drag to resize the timeline · double-click to reset"
         onPointerDown={(e) => {
@@ -465,6 +524,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
         musicLabel={selectedTrack?.filename ?? (exportStyles.music_bed && clip.edits?.musicTrack !== 'none' ? `${MUSIC_BEDS.find((b) => b.id === exportStyles.music_bed)?.name ?? 'Music'} (template music)` : null)}
         logoLabel={project.logo_config?.filename ?? null}
         transcriptWords={words}
+        brollUrls={brollUrls}
+        audioPeaks={clipPeaks}
+        onLanesChange={(lanesOff) => void updateEdits({ lanesOff: Object.values(lanesOff).some(Boolean) ? lanesOff : undefined })}
       />
       </div>
     </div>
@@ -526,7 +588,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       <div className={cn('flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:gap-4', screen.toolsLeft ? 'lg:grid-cols-[var(--side-w)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_var(--side-w)]')}
         style={{ '--side-w': `${sideW}px` } as React.CSSProperties}>
         {/* Preview column */}
-        <div className="flex min-w-0 flex-col gap-2.5 lg:min-h-0">
+        <div className="flex min-w-0 flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden">
           <div className="flex items-center justify-center rounded-2xl glass p-2 sm:p-3 lg:min-h-0 lg:flex-1">
             {videoUrl ? (
               <div
@@ -536,11 +598,11 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 <EditPreview
                   keeps={previewKeeps}
                   videoOffsetSec={previewMedia.offsetSec}
-                  clip={clip}
+                  clip={laneClip}
                   videoUrl={videoUrl}
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
-                  musicSrc={musicBlobUrl ?? (clip.edits?.musicTrack === 'none' ? null : musicBedUrl(exportStyles.music_bed))}
+                  musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (clip.edits?.musicTrack === 'none' ? null : musicBedUrl(exportStyles.music_bed))}
                   musicVolume={selectedTrack?.volume ?? (exportStyles.music_bed ? exportStyles.music_bed_volume ?? 0.14 : undefined)}
                   logoSrc={logoBlobUrl}
                   logo={project.logo_config}
@@ -617,7 +679,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 
           {screen.showChecklist && <ClipReadiness clip={clip} wordsExact={wordSource === 'words'} cutSec={clip.duration - exportedLen}
             hasMusic={!!musicBlobUrl || (!!exportStyles.music_bed && clip.edits?.musicTrack !== 'none')} />}
-          <SfxPreviewPlayer sfx={clip.edits?.sfx} playhead={playhead} />
+          <SfxPreviewPlayer sfx={laneClip.edits?.sfx} playhead={playhead} />
           {screen.showHook && (
           <ClipCheckup
             clip={clip}
@@ -827,7 +889,7 @@ const EditPreview = memo(function EditPreview({
         src,
         startFrame: Math.max(0, Math.round((b.startSec - clip.start_time) * PREVIEW_FPS)),
         durationInFrames: Math.max(1, Math.round((b.endSec - b.startSec) * PREVIEW_FPS)),
-        kind: b.kind, transition: b.transition, transitionOut: b.transitionOut, placement: b.placement ?? null, crop: b.crop ?? null,
+        kind: b.kind, transition: b.transition, transitionOut: b.transitionOut, mediaOffsetSec: b.mediaOffsetSec, placement: b.placement ?? null, crop: b.crop ?? null,
         grade: b.grade, fit: b.fit, hud: b.hud, seed: seedFrom(b.id.split('@')[0]),
         scene: b.scene, bigWord: b.bigWord, maskSrc: brollUrls[`${b.id}#mask`],
       };

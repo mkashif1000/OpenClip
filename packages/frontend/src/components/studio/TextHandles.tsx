@@ -3,6 +3,7 @@ import { useStyleStore } from '@/stores/styleStore';
 import type { StudioHistory } from './useStudioHistory';
 import { cn } from '@/lib/cn';
 import { goTo } from '@/lib/navigate';
+import { drawnBox } from '@viral-clipper/shared/rendering/drawnBounds';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared/rendering/hook';
 
@@ -26,15 +27,40 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
   const setExp = useStyleStore((s) => s.setExportSettings);
   const ref = useRef<HTMLDivElement>(null);
   const [sel, setSel] = useState<string | null>(null);
-  const drag = useRef<{ key: string; mode: 'move' | 'size'; x: number; y: number; box: Box; start: unknown } | null>(null);
+  const drag = useRef<{ key: string; mode: 'move' | 'size'; x: number; y: number; box: Box; start: unknown; pos: { x: number; y: number } } | null>(null);
+  const [guides, setGuides] = useState({ v: false, h: false });
   const t = styles.title, s = styles.subtitle, e = styles.export;
+
+  // Where the preview actually drew the title and captions (exact), read from its canvases.
+  const [, bump] = useState(0);
+  const measured = (kind: 'title' | 'captions') => {
+    const host = ref.current?.parentElement;
+    if (!host) return null;
+    for (const c of host.querySelectorAll('canvas')) { const b = drawnBox(c, kind); if (b && b.w > 0 && b.h > 0) return b; }
+    return null;
+  };
+  // Re-read after each paint (drawing happens after this renders) and while fonts load.
+  const lastKey = useRef('');
+  useEffect(() => {
+    const check = () => {
+      const k = JSON.stringify([measured('title'), measured('captions')]);
+      if (k !== lastKey.current) { lastKey.current = k; bump((n) => n + 1); }
+    };
+    const raf = requestAnimationFrame(() => requestAnimationFrame(check));
+    const iv = window.setInterval(check, 400);
+    return () => { cancelAnimationFrame(raf); window.clearInterval(iv); };
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  const pad = 0.01;
+  const exact = (b: { x: number; y: number; w: number; h: number }) => ({ cx: b.x + b.w / 2, cy: b.y + b.h / 2, w: b.w + pad * 2, h: b.h + pad * 2 });
 
   // Boxes in fractions of the frame (width 1 = frame width, height 1 = frame height).
   const boxes: Box[] = [];
   if (hasTitle && t.enabled !== false) {
     const fs = (t.font_size ?? 32) / REF_H;
     const lines = t.line2_color ? 2.4 : 1.6;
-    boxes.push({ target: { kind: 'title' }, label: 'Title', cx: (t.position_x ?? 50) / 100, cy: (t.position_y ?? 20) / 100, w: (t.max_width ?? 86) / 100, h: fs * lines * 1.25 });
+    const m = measured('title');
+    boxes.push(m ? { target: { kind: 'title' }, label: 'Title', ...exact(m) }
+      : { target: { kind: 'title' }, label: 'Title', cx: (t.position_x ?? 50) / 100, cy: (t.position_y ?? 20) / 100, w: (t.max_width ?? 86) / 100, h: fs * lines * 1.25 });
   }
   if (s.enabled !== false) {
     const fs = (s.font_size ?? 46) / REF_H;
@@ -45,7 +71,9 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
       const hk = hookRectAt(relTime, hookEndSec(clip.entries ?? [], clip.start_time, hookOpts), W, H, hookOpts);
       if (hk) cy = hookCaptionCenter(hk.rect, hk.p, cy * H) / H;
     }
-    boxes.push({ target: { kind: 'captions' }, label: 'Captions', cx: (s.position_x ?? 50) / 100, cy, w: Math.min(0.9, (s.max_width ?? 80) / 100), h: fs * 1.6 });
+    const m = measured('captions');
+    boxes.push(m ? { target: { kind: 'captions' }, label: 'Captions', ...exact(m) }
+      : { target: { kind: 'captions' }, label: 'Captions', cx: (s.position_x ?? 50) / 100, cy, w: Math.min(0.9, (s.max_width ?? 80) / 100), h: fs * 1.6 });
   }
   for (const l of e.text_labels ?? []) {
     const fh = l.size / 1080 * Math.min(1, aspect) ; // labels scale with the frame's short side
@@ -63,14 +91,19 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
       const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
       const st = useStyleStore.getState().styles;
       if (d.mode === 'move') {
-        const cx = clamp(d.box.cx + dx, 0.05, 0.95), cy = clamp(d.box.cy + dy, 0.03, 0.97);
-        if (d.box.target.kind === 'title') setTitle({ position_x: Math.round(cx * 1000) / 10, position_y: Math.round(cy * 1000) / 10 });
-        else if (d.box.target.kind === 'captions') {
-          const fs = (st.subtitle.font_size ?? 46) / REF_H;
-          setSub({ position_x: Math.round(cx * 1000) / 10, margin_v: Math.round(clamp((1 - cy - fs * 0.35) * REF_H, 0, REF_H)) });
-        } else {
+        // Snap the item's centre to the frame's centre lines (like CapCut) and show a guide.
+        let mx = dx, my = dy;
+        const snapX = Math.abs(d.box.cx + dx - 0.5) < 0.015, snapY = Math.abs(d.box.cy + dy - 0.5) < 0.012;
+        if (snapX) mx = 0.5 - d.box.cx;
+        if (snapY) my = 0.5 - d.box.cy;
+        setGuides((g) => (g.v === snapX && g.h === snapY ? g : { v: snapX, h: snapY }));
+        const p = d.pos;
+        const px = Math.round(clamp(p.x + mx * 100, 3, 97) * 10) / 10;
+        if (d.box.target.kind === 'title') setTitle({ position_x: px, position_y: Math.round(clamp(p.y + my * 100, 2, 98) * 10) / 10 });
+        else if (d.box.target.kind === 'captions') setSub({ position_x: px, margin_v: Math.round(clamp(p.y - my * REF_H, 0, REF_H)) });
+        else {
           const id = d.box.target.id;
-          setExp({ text_labels: (st.export.text_labels ?? []).map((l) => (l.id === id ? { ...l, x: Math.round(cx * 1000) / 10, y: Math.round(cy * 1000) / 10 } : l)) });
+          setExp({ text_labels: (st.export.text_labels ?? []).map((l) => (l.id === id ? { ...l, x: px, y: Math.round(clamp(p.y + my * 100, 2, 98) * 10) / 10 } : l)) });
         }
       } else {
         // Corner drag: the new height over the old one scales the text.
@@ -82,7 +115,7 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
         else { const id = d.box.target.id; setExp({ text_labels: (st.export.text_labels ?? []).map((l) => (l.id === id ? { ...l, size } : l)) }); }
       }
     };
-    const up = () => { drag.current = null; };
+    const up = () => { drag.current = null; setGuides({ v: false, h: false }); };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
@@ -97,11 +130,18 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
     const st = useStyleStore.getState().styles;
     const start = b.target.kind === 'title' ? st.title.font_size ?? 32 : b.target.kind === 'captions' ? st.subtitle.font_size ?? 46
       : (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id)?.size ?? 30;
-    drag.current = { key, mode, x: ev.clientX, y: ev.clientY, box: b, start };
+    // Where the item is now, in its own units: moves are added to this.
+    const lbl = b.target.kind === 'label' ? (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id) : null;
+    const pos = b.target.kind === 'title' ? { x: st.title.position_x ?? 50, y: st.title.position_y ?? 20 }
+      : b.target.kind === 'captions' ? { x: st.subtitle.position_x ?? 50, y: st.subtitle.margin_v ?? 380 }
+      : { x: lbl?.x ?? 50, y: lbl?.y ?? 50 };
+    drag.current = { key, mode, x: ev.clientX, y: ev.clientY, box: b, start, pos };
   };
 
   return (
     <div ref={ref} className="pointer-events-none absolute inset-0 z-20" onPointerDown={() => setSel(null)}>
+      {guides.v && <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,0.9)]" />}
+      {guides.h && <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-fuchsia-400 shadow-[0_0_6px_rgba(232,121,249,0.9)]" />}
       {boxes.map((b) => {
         const key = keyOf(b);
         const on = sel === key;

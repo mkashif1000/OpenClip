@@ -79,7 +79,7 @@ export const PODCAST_TEMPLATES: PodcastTemplate[] = [
   }),
   template({
     id: 'pod_shorts_hook', name: 'Podcast Shorts', category: 'podcast', layout: 'standard',
-    blurb: 'Opens on a headline over a card that grows to full screen, karaoke captions with your name under them, fast B-roll.',
+    blurb: 'Opens on a two-line headline over a card that grows to full screen, punchy karaoke captions and fast B-roll.',
     subtitle: {
       ...DEFAULT_SUBTITLE_STYLE, preset: 'look', font_name: 'Anton', font_size: 40, bold: false,
       primary_color: '#FFFFFF', highlight_color: '#FF1F1F', outline_color: '#000000', outline_width: 0,

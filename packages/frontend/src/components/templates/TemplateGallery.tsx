@@ -5,7 +5,7 @@ import { PODCAST_TEMPLATES, type PodcastTemplate } from '@/data/premadeTemplates
 import { TemplateGalleryCard } from '@/components/styles/TemplateGalleryCard';
 import { applyTemplate, applyTemplateToClip } from '@/lib/applyTemplate';
 import { useClipStore } from '@/stores/clipStore';
-import { TemplateDetailsModal } from '@/components/templates/TemplateDetails';
+import { goTo } from '@/lib/navigate';
 import { dbGetTemplates } from '@/services/db';
 import { useStyleStore } from '@/stores/styleStore';
 import type { StyleConfig, Template } from '@/types';
@@ -40,7 +40,6 @@ export function TemplateGallery({ onPicked, cardWidth = 120, clipId }: { onPicke
   const [saved, setSaved] = useState<Template[]>([]);
   const [group, setGroup] = useState<(typeof GROUPS)[number]['key']>('all');
   const [busy, setBusy] = useState<string | null>(null);
-  const [settingsFor, setSettingsFor] = useState<string | null>(null);
   useEffect(() => {
     const load = () => { dbGetTemplates().then(setSaved).catch(() => {}); };
     load();
@@ -68,7 +67,6 @@ export function TemplateGallery({ onPicked, cardWidth = 120, clipId }: { onPicke
 
   return (
     <div className="space-y-3">
-      <TemplateDetailsModal open={!!settingsFor} onClose={() => setSettingsFor(null)} title={`${settingsFor} settings`} withSettings />
       {clipId && (
         <button type="button" onClick={() => void resetToProject()} disabled={!!busy} aria-pressed={!current}
           className={cn('flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm ring-1 transition-colors',
@@ -87,7 +85,7 @@ export function TemplateGallery({ onPicked, cardWidth = 120, clipId }: { onPicke
         {cards.map((t) => (
           <div key={t.id} className="relative min-w-0">
             <TemplateGalleryCard template={t} selected={current === t.id} disabled={!!busy} onClick={() => void pick(t.id)} label={`Use ${t.name}`}
-              onSettings={clipId ? undefined : () => void (async () => { if (current !== t.id) await applyTemplate(t.id, saved); setSettingsFor(t.name); })()} />
+              onSettings={clipId ? undefined : () => void (async () => { if (current !== t.id) await applyTemplate(t.id, saved); onPicked?.(t.id); goTo({ tab: 'style', studio: 'captions' }); })()} />
             {busy === t.id && <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/50"><Loader2 className="h-5 w-5 animate-spin text-white" /></span>}
           </div>
         ))}

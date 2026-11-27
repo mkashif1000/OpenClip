@@ -13,7 +13,7 @@ import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Wand2, Loader2 } from 'lucide-react';
 import { saveCurrentAsTemplate, appliedTemplateInfo } from '@/lib/applyTemplate';
-import { TemplateDetailsModal, checkNeeds } from '@/components/templates/TemplateDetails';
+import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -77,16 +77,17 @@ export function StyleTab() {
         style={{ '--side-w': `${side.width}px` } as React.CSSProperties}>
         {side.handle}
         {mode === 'gallery' ? (
-          <div className="border-b border-white/[0.07] px-4 py-3">
-            <h2 className="text-base font-semibold text-text">Pick a look</h2>
+          <div className="relative border-b border-white/[0.07] px-4 py-3">
+            <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-text">Pick a look</h2><SetupPill /></div>
             <p className="text-xs text-text-dim">Hover a card to see it move, click to use it on every clip. You can customize it afterwards.</p>
           </div>
         ) : (
-          <div className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-2.5">
+          <div className="relative flex items-center gap-2 border-b border-white/[0.07] px-3 py-2.5">
             <button type="button" onClick={() => setMode('gallery')} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text">
               <ArrowLeft className="h-3.5 w-3.5" /> All templates
             </button>
             <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{creating ? 'New template' : <AppliedName prefix="Customize: " />}</h2>
+            <SetupPill />
           </div>
         )}
         {creating && mode === 'customize' && (
@@ -94,9 +95,8 @@ export function StyleTab() {
             You’re making a new template from a plain look. Style each group below, then <span className="font-medium text-text">Save as my template</span> at the bottom. Undo brings back your previous look.
           </p>
         )}
-        <SetupNotice />
         <div className="min-h-0 flex-1 p-4 lg:overflow-y-auto">
-          {mode === 'gallery' ? <TemplatesPanel history={history} onNew={() => {
+          {mode === 'gallery' ? <TemplatesPanel history={history} onCustomize={() => setMode('customize')} onNew={() => {
             // A new template starts from the plain look; the current one stays saved as it was.
             history.record('new-template');
             useStyleStore.getState().resetToDefaults();
@@ -198,44 +198,65 @@ function AppliedName({ prefix }: { prefix: string }) {
 }
 
 /**
- * Only when the chosen look needs something this project doesn't have yet:
- * says what, in plain words, with the fix. Nothing shows when all is set.
+ * What the chosen look needs that this project doesn't have yet, as a small
+ * pill ("2 to set up"). Clicking it lists each item in plain words with its
+ * fix. Nothing shows when everything is set.
  */
-function SetupNotice() {
+function SetupPill() {
   const styles = useStyleStore((s) => s.styles);
   const [need, setNeed] = useState<Awaited<ReturnType<typeof checkNeeds>> | null>(null);
-  const [details, setDetails] = useState(false);
+  const [open, setOpen] = useState(false);
   const [filling, setFilling] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
     const t = window.setTimeout(() => { void checkNeeds(styles).then((n) => { if (live) setNeed(n.filter((x) => x.status === 'missing' || x.status === 'warn')); }).catch(() => {}); }, 700);
     return () => { live = false; window.clearTimeout(t); };
-  }, [styles]);
-  if (!need?.length) return details ? <TemplateDetailsModal open onClose={() => setDetails(false)} withSettings /> : null;
-  const first = need[0];
+  }, [styles, tick]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [open]);
   const fill = async () => {
     setFilling('Filling in…');
     try {
       const { fillTemplate } = await import('@/lib/templateFill');
       const r = await fillTemplate(setFilling);
       setFilling(r.settings || r.brollItems ? 'Done.' : 'Nothing more can be done automatically.');
+      setTick((t) => t + 1);
       window.setTimeout(() => setFilling(null), 2500);
     } catch { setFilling(null); }
   };
+  if (!need?.length) return null;
   return (
-    <div className="flex items-start gap-2.5 border-b border-white/[0.07] bg-warning/[.06] px-4 py-2.5">
-      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-      <div className="min-w-0 flex-1 text-xs leading-5">
-        <p className="text-text">This look needs: <span className="font-medium">{first.label}</span>{need.length > 1 ? <span className="text-text-dim"> (and {need.length - 1} more)</span> : null}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {first.fix && <button type="button" onClick={first.fix.run} className="font-medium text-accent hover:underline">{first.fix.label}</button>}
-          <button type="button" onClick={() => void fill()} disabled={!!filling} className="flex items-center gap-1 text-text-muted hover:text-text disabled:opacity-60">
-            {filling?.endsWith('…') ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}{filling ?? 'Fill in automatically'}</button>
-          <button type="button" onClick={() => setDetails(true)} className="text-text-muted underline-offset-2 hover:text-text hover:underline">See everything</button>
+    <>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        title="Things this look uses that this project doesn’t have yet"
+        className="flex shrink-0 items-center gap-1.5 rounded-full bg-warning/12 px-2.5 py-1 text-[11px] font-medium text-warning ring-1 ring-warning/30 hover:bg-warning/20">
+        <AlertTriangle className="h-3 w-3" /> {need.length} to set up
+      </button>
+      {open && (
+        <div className="absolute inset-x-3 top-full z-30 mt-1 rounded-xl bg-panel p-3 shadow-2xl ring-1 ring-white/10">
+          <p className="mb-2 text-xs text-text-muted">This look works best with these. Everything still exports without them.</p>
+          <ul className="space-y-2">
+            {need.map((n) => (
+              <li key={n.id} className="flex items-start gap-2 text-xs">
+                <span className={cn('mt-1 h-1.5 w-1.5 shrink-0 rounded-full', n.status === 'missing' ? 'bg-error' : 'bg-warning')} />
+                <span className="min-w-0 flex-1"><span className="block font-medium text-text">{n.label}</span><span className="block leading-4 text-text-dim">{n.why}</span></span>
+                {n.fix && <button type="button" onClick={() => { n.fix!.run(); setTick((t) => t + 1); }} className="shrink-0 rounded-md bg-white/10 px-2 py-1 font-medium text-text hover:bg-white/15">{n.fix.label}</button>}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/[0.07] pt-2.5 text-xs">
+            <button type="button" onClick={() => void fill()} disabled={!!filling} className="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 font-semibold text-black disabled:opacity-60">
+              {filling?.endsWith('…') ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}{filling ?? 'Fill in automatically'}</button>
+            <button type="button" onClick={() => setOpen(false)} className="ml-auto text-text-dim hover:text-text">Close</button>
+          </div>
         </div>
-      </div>
-      {details && <TemplateDetailsModal open onClose={() => setDetails(false)} withSettings />}
-    </div>
+      )}
+    </>
   );
 }
 

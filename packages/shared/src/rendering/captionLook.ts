@@ -1,3 +1,4 @@
+import { recordDrawn } from './drawnBounds';
 /**
  * Caption "looks": the animated, short-burst caption styles people know from
  * CapCut and TikTok. Selected with `preset: 'look'`; the classic presets in
@@ -201,6 +202,11 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
     bottom = s.visualCenterY + (lines.length - 1) * lh / 2 + s.fontSize * 0.35;
   }
   const blockCenterY = bottom - (lines.length - 1) * lh / 2 - s.fontSize * 0.35;
+  {
+    const maxW = Math.max(0, ...lines.map((l) => l.width));
+    const top = bottom - (lines.length - 1) * lh - s.fontSize * 1.0;
+    recordDrawn(ctx.canvas, 'captions', { x: (cx - maxW / 2) / width, y: top / height, w: maxW / width, h: (bottom + s.fontSize * 0.3 - top) / height });
+  }
 
   // Whole-page rotation (fixed) and tilt (alternates per page).
   const tilt = (s.tilt ?? 0) * (pi % 2 ? -1 : 1) + (s.rotation ?? 0);

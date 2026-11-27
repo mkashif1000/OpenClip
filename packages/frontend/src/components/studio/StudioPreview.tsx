@@ -16,6 +16,7 @@ import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl } from '@/services/opfs';
 import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
+import { useStudioMedia } from '@/stores/studioMediaStore';
 import { computeOutputDims } from '@/lib/outputDims';
 import { cn } from '@/lib/cn';
 import type { ClipData, Template } from '@/types';
@@ -49,6 +50,12 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
   const music = project?.music_tracks?.find((t) => t.selected);
   const musicUrl = useMediaUrl(music?.path);
   const dims = computeOutputDims(styles.export, project?.video_file?.width, project?.video_file?.height);
+  // Template cards play this same clip when hovered.
+  useEffect(() => {
+    useStudioMedia.setState({ clip, url: videoUrl, offsetSec: previewMedia.offsetSec, width: dims.width, height: dims.height,
+      sourceAspect: project?.video_file?.width && project?.video_file?.height ? project.video_file.width / project.video_file.height : undefined });
+  }, [clip, videoUrl, previewMedia.offsetSec, dims.width, dims.height, project?.video_file?.width, project?.video_file?.height]);
+  useEffect(() => () => useStudioMedia.setState({ clip: null, url: null }), []);
   const idx = clip ? clips.findIndex((c) => c.clip_id === clip.clip_id) : -1;
   const [player, setPlayer] = useState<PlayerRef | null>(null);
   const [playing, setPlaying] = useState(false);

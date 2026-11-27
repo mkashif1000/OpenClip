@@ -17,7 +17,6 @@ import { FORMAT_PRESETS, formatAspect } from '@/types';
 import { AspectGlyph } from '@/components/styles/ExportFormatPanel';
 import { TranslatePanel } from './TranslatePanel';
 import { dubVoiceFor } from '@/lib/dubVoice';
-import { ExportFormatPanel } from '@/components/styles/ExportFormatPanel';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { FACE_MODEL, OBJECT_MODEL } from '@/services/modelManager';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -830,8 +829,6 @@ function QualityBlock({ disabled }: { disabled: boolean }) {
         </div>
         <p className="text-[11px] text-text-dim">H.264 MP4, plays everywhere. Higher quality means bigger files; uploads re-compress anyway.</p>
       </div>
-      <details className="text-xs text-text-muted"><summary className="cursor-pointer">Backup encoder (only used if the fast one fails)</summary>
-        <div className="pt-2"><ExportFormatPanel hideFormats /></div></details>
     </div>
   );
 }

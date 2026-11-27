@@ -25,7 +25,11 @@ import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { BROLL_TRANSITION_SEC, resolveOut, transitionSec } from '@viral-clipper/shared/rendering/brollFx';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Playhead } from '@/lib/playhead';
-import { Plus, Trash2, Music as MusicIcon, Image as ImageIcon, Type, ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+import { Plus, Trash2, Music as MusicIcon, Image as ImageIcon, Type, Maximize2, Eye, EyeOff, Volume2, VolumeX, Film, Captions as CaptionsIcon, Clapperboard, HelpCircle } from 'lucide-react';
+import { useStyleStore } from '@/stores/styleStore';
+import { hookOptionsFrom } from '@/lib/hookOptions';
+import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
+import type { LaneId } from '@/lib/laneToggles';
 import type { ClipData, ClipBroll } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
 import { cn } from '@/lib/cn';
@@ -42,6 +46,12 @@ interface Props {
   onTrim: (start: number, end: number) => void;
   onBrollChange: (brolls: ClipBroll[]) => void;
   onBrollAdd: () => void;
+  /** Switch whole lanes off/on for this clip (kept, just not shown or exported). */
+  onLanesChange?: (off: NonNullable<NonNullable<ClipData['edits']>['lanesOff']>) => void;
+  /** Blob URLs of B-roll files by fileId, for thumbnails on the pieces. */
+  brollUrls?: Record<string, string>;
+  /** Real loudness of the clip's audio (0–1 bins), when known. */
+  audioPeaks?: number[] | null;
   /** Sound effects lane: select (opens Sounds) and move by dragging. */
   selectedSfxId?: string | null;
   onSelectSfx?: (id: string | null) => void;
@@ -72,7 +82,7 @@ const MIN_CLIP_LEN = 1.0;
 
 export const ClipTimeline = memo(function ClipTimeline({
   clip, playhead, cutRanges, selectedBrollId, onSelectBroll, selectedSfxId, onSelectSfx, onSfxChange,
-  onSeek, onTrim, onBrollChange, onBrollAdd, videoDurationSec,
+  onSeek, onTrim, onBrollChange, onBrollAdd, videoDurationSec, onLanesChange, brollUrls, audioPeaks,
   musicLabel, logoLabel, titleLabel, transcriptWords,
 }: Props) {
   const railRef = useRef<HTMLDivElement>(null);
@@ -200,9 +210,6 @@ export const ClipTimeline = memo(function ClipTimeline({
     setZoom(z);
     setFocalSec(clampCenterRef.current(anchorD - anchorFrac * ns + ns / 2, ns));
   }, []);
-  const zoomBy = useCallback((factor: number) => {
-    zoomAround(zoomRef.current * factor, railStartRef.current, 0);
-  }, [zoomAround]);
   const fitTimeline = useCallback(() => {
     setZoom(1);
     setFocalSec(null);
@@ -322,11 +329,33 @@ export const ClipTimeline = memo(function ClipTimeline({
   // events → the erratic edge behavior). The opposite trim edge / b-roll clamps
   // use the COMMITTED clip bounds, which are stable across a single drag.
   const brollsRef = useRef(brolls); brollsRef.current = brolls;
+  const lanesOff = clip.edits?.lanesOff ?? {};
+  const toggleLane = onLanesChange ? (id: LaneId) => onLanesChange({ ...lanesOff, [id]: !lanesOff[id] || undefined }) : undefined;
+  // Markers on the ruler: where the opening card ends and when the title goes away.
+  const exp = useStyleStore((st) => st.styles.export);
+  const titleShow = useStyleStore((st) => st.styles.title.show_seconds);
+  const hookOpts = hookOptionsFrom(exp);
+  const markers: Array<{ t: number; label: string }> = [];
+  if (hookOpts) markers.push({ t: clip.start_time + hookEndSec(clip.entries ?? [], clip.start_time, hookOpts), label: 'Card ends' });
+  if (titleShow && !hookOpts) markers.push({ t: clip.start_time + titleShow, label: 'Title ends' });
+  const markersRef = useRef(markers); markersRef.current = markers;
+  // Snapping: playhead, clip edges, other pieces, word starts and markers.
+  const [snapPct, setSnapPct] = useState<number | null>(null);
+  const wordsRef = useRef(transcriptWords); wordsRef.current = transcriptWords;
+  const snapTargets = (exclude?: string): number[] => {
+    const out = [playhead.get(), clipStartRef.current, clip.end_time, ...markersRef.current.map((m) => m.t)];
+    for (const b of brollsRef.current) if (b.id !== exclude) out.push(b.startSec, b.endSec);
+    for (const w of wordsRef.current ?? []) if (w.t0 >= clip.start_time && w.t0 <= clip.end_time) out.push(w.t0);
+    return out;
+  };
+  const snapRef = useRef(snapTargets); snapRef.current = snapTargets;
   // Rows in use, plus one empty row to drag into (up to MAX_BROLL_TRACKS).
-  const laneCount = Math.min(MAX_BROLL_TRACKS, Math.max(1, Math.max(-1, ...brolls.map((b) => b.track ?? 0)) + 2));
+  const [dropHint, setDropHint] = useState(false);
+  // An empty row on top (to stack a piece above) appears only while a piece is being dragged.
+  const stacking = drag?.type === 'broll-move' || dropHint;
+  const laneCount = Math.min(MAX_BROLL_TRACKS, Math.max(1, Math.max(-1, ...brolls.map((b) => b.track ?? 0)) + (stacking ? 2 : 1)));
   const laneCountRef = useRef(laneCount); laneCountRef.current = laneCount;
   const lanesRef = useRef<HTMLDivElement>(null);
-  const [dropHint, setDropHint] = useState(false);
   const committedRef = useRef({ s: clip.start_time, e: clip.end_time });
   committedRef.current = { s: clip.start_time, e: clip.end_time };
   const videoDurRef = useRef(videoDurationSec); videoDurRef.current = videoDurationSec;
@@ -343,7 +372,17 @@ export const ClipTimeline = memo(function ClipTimeline({
       const rSpan = railSpanRef.current;
       const rawX = e.clientX - rect.left;
       const x = Math.max(0, Math.min(rect.width, rawX));
-      const tNow = warpRef.current.Winv(rStart + (x / rect.width) * rSpan);
+      const tNowRaw = warpRef.current.Winv(rStart + (x / rect.width) * rSpan);
+      const thr = (8 / Math.max(1, rect.width)) * rSpan;
+      const snap = (t: number, exclude?: string): number => {
+        const { W: w } = warpRef.current;
+        let best = t, bd = thr;
+        for (const c of snapRef.current(exclude)) { const d = Math.abs(w(c) - w(t)); if (d < bd) { bd = d; best = c; } }
+        setSnapPct(best !== t ? ((w(best) - rStart) / rSpan) * 100 : null);
+        return best;
+      };
+      const tNow = drag.type === 'scrub' || drag.type === 'pan' || drag.type === 'broll-move' ? tNowRaw
+        : drag.type === 'broll-resize-l' || drag.type === 'broll-resize-r' ? snap(tNowRaw, drag.id) : snap(tNowRaw);
 
       // Edge auto-pan: dragging past the rail edge scrolls the window.
       if (drag.type !== 'pan' && (rawX < 0 || rawX > rect.width)) {
@@ -390,7 +429,9 @@ export const ClipTimeline = memo(function ClipTimeline({
           const idx = Math.max(0, Math.min(n - 1, Math.floor(((e.clientY - r.top) / Math.max(1, r.height)) * n)));
           track = n - 1 - idx;
         }
-        const want = tNow - drag.grabOffset;
+        let want = tNow - drag.grabOffset;
+        const s1 = snap(want, b.id);
+        if (s1 !== want) want = s1; else want = snap(want + len, b.id) - len;
         let at = nearestGap(list, b.id, track, want, len, cm.s, cm.e);
         if (at == null) { track = b.track ?? 0; at = nearestGap(list, b.id, track, want, len, cm.s, cm.e) ?? b.startSec; }
         nextStart = at;
@@ -412,6 +453,7 @@ export const ClipTimeline = memo(function ClipTimeline({
         setPending(null);
       }
       setDrag(null);
+      setSnapPct(null);
       trimmingStartRef.current = false;
     };
     window.addEventListener('pointermove', onMove);
@@ -438,6 +480,7 @@ export const ClipTimeline = memo(function ClipTimeline({
   // track each time is what made the editor stutter on slow laptops.
   const needleRef = useRef<HTMLDivElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
+  const needleTimeRef = useRef<HTMLSpanElement>(null);
   const dragRef = useRef(drag);
   dragRef.current = drag;
   useEffect(() => {
@@ -450,7 +493,9 @@ export const ClipTimeline = memo(function ClipTimeline({
         el.style.display = pct >= -0.5 && pct <= 100.5 ? '' : 'none';
         el.style.left = `${Math.max(0, Math.min(100, pct))}%`;
       }
-      if (readoutRef.current) readoutRef.current.textContent = `▶ ${Math.max(0, dt - warpRef.current.W(clipStartRef.current)).toFixed(2)}s`;
+      const rel = Math.max(0, dt - warpRef.current.W(clipStartRef.current));
+      if (readoutRef.current) readoutRef.current.textContent = `▶ ${rel.toFixed(2)}s`;
+      if (needleTimeRef.current) needleTimeRef.current.textContent = `${Math.floor(rel / 60)}:${(rel % 60).toFixed(1).padStart(4, '0')}`;
       // Auto-follow: when the playhead leaves the zoomed view, pan so it
       // re-enters at 25% from the edge, like every desktop editor.
       if (!dragRef.current) {
@@ -509,28 +554,15 @@ export const ClipTimeline = memo(function ClipTimeline({
               {showCuts ? 'Showing cuts' : 'Show cuts'}
             </button>
           )}
-          {/* Zoom controls (Premiere-style; mouse wheel on the rail also zooms) */}
-          <div className="flex items-center mr-1 rounded-lg bg-white/4 border border-white/8 overflow-hidden">
-            <button
-              onClick={() => zoomBy(1 / 1.4)}
-              title="Zoom out"
-              className="px-1.5 py-1 text-text-muted hover:text-text hover:bg-white/8"
-            >
-              <ZoomOut className="w-3 h-3" />
-            </button>
-            <button
-              onClick={fitTimeline}
-              title="Fit timeline"
-              className="px-1.5 py-1 text-text-muted hover:text-text hover:bg-white/8 border-x border-white/8"
-            >
-              <Maximize2 className="w-3 h-3" />
-            </button>
-            <button
-              onClick={() => zoomBy(1.4)}
-              title="Zoom in"
-              className="px-1.5 py-1 text-text-muted hover:text-text hover:bg-white/8"
-            >
-              <ZoomIn className="w-3 h-3" />
+          {/* Zoom: a slider (left edge stays put) and Fit. The mouse wheel zooms around the cursor. */}
+          <div className="mr-1 flex items-center gap-1.5 rounded-lg border border-white/8 bg-white/4 px-2 py-1">
+            <input type="range" min={0} max={1} step={0.01} aria-label="Zoom"
+              value={Math.log(zoom / MIN_ZOOM) / Math.log(MAX_ZOOM / MIN_ZOOM)}
+              onChange={(e) => zoomAround(MIN_ZOOM * Math.pow(MAX_ZOOM / MIN_ZOOM, Number(e.target.value)), railStart, 0)}
+              className="w-20 accent-[var(--color-accent)] sm:w-28" />
+            <span className="w-8 text-right font-mono text-[10px] text-text-dim">{zoom.toFixed(1)}×</span>
+            <button onClick={fitTimeline} title="Fit the whole clip" className="flex items-center gap-1 rounded px-1 text-[11px] text-text-muted hover:text-text">
+              <Maximize2 className="h-3 w-3" /> Fit
             </button>
           </div>
           <button
@@ -543,7 +575,7 @@ export const ClipTimeline = memo(function ClipTimeline({
         </div>
       </div>
 
-      <div ref={railRef} className="relative select-none">
+      <div ref={railRef} className="relative select-none sm:ml-[86px]">
         {/* ─── Time ruler (click/drag to seek) ─────────────────────── */}
            <div
           className="relative h-5 mb-1 cursor-pointer"
@@ -556,6 +588,13 @@ export const ClipTimeline = memo(function ClipTimeline({
           }}
         >
           <div className="absolute inset-x-0 bottom-0 h-px bg-white/10" />
+          {markers.map((m) => {
+            const pct = secToPct(m.t);
+            if (pct < 0 || pct > 100) return null;
+            return <div key={m.label} title={m.label} className="pointer-events-none absolute inset-y-0 z-[5] flex items-start" style={{ left: `${pct}%` }}>
+              <div className="h-full w-px bg-sky-400/80" /><span className="ml-0.5 rounded-sm bg-sky-500/80 px-1 text-[8px] font-semibold leading-3 text-white">{m.label}</span>
+            </div>;
+          })}
           {ticks.map((t) => {
             const pct = tickPct(t);
             if (pct < 0 || pct > 100) return null;
@@ -587,8 +626,8 @@ export const ClipTimeline = memo(function ClipTimeline({
             })();
           }}>
           {Array.from({ length: laneCount }, (_, i) => laneCount - 1 - i).map((track) => (
-        <div key={track} className="relative h-9 rounded-lg bg-white/4 border border-white/8 overflow-hidden">
-          {laneCount > 1 && <span className="pointer-events-none absolute left-1 top-0.5 z-0 font-mono text-[9px] text-text-dim/70">{track + 1}</span>}
+        <div key={track} className={cn('relative h-9 rounded-lg bg-white/4 border border-white/8', lanesOff.broll && 'opacity-40')}>
+          <LaneLabel icon={Film} name={track === 0 ? 'B-roll' : `B-roll ${track + 1}`} off={!!lanesOff.broll} onToggle={track === 0 && toggleLane ? () => toggleLane('broll') : undefined} />
           {brolls.filter((b) => (b.track ?? 0) === track).map((b) => {
             const rawLeft = secToPct(b.startSec);
             const rawRight = secToPct(b.endSec);
@@ -623,7 +662,12 @@ export const ClipTimeline = memo(function ClipTimeline({
                   style={{ width: `${Math.min(45, (transitionSec(b.transition) / Math.max(0.1, b.endSec - b.startSec)) * 100)}%` }} title={`In: ${b.transition ?? 'fade'}`} />}
                 {resolveOut(b.transition, b.transitionOut) !== 'cut' && <span className="pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-gradient-to-l from-sky-400/50 to-transparent"
                   style={{ width: `${Math.min(45, (BROLL_TRANSITION_SEC / Math.max(0.1, b.endSec - b.startSec)) * 100)}%` }} />}
-                <div className="absolute inset-0 flex items-center px-2 gap-1 pointer-events-none">
+                {brollUrls?.[b.fileId] && b.kind !== 'scene' && (
+                  b.kind === 'image'
+                    ? <img src={brollUrls[b.fileId]} alt="" draggable={false} className="pointer-events-none absolute inset-y-0.5 left-1.5 aspect-square h-[calc(100%-4px)] rounded object-cover" />
+                    : <video src={brollUrls[b.fileId]} muted preload="metadata" className="pointer-events-none absolute inset-y-0.5 left-1.5 aspect-square h-[calc(100%-4px)] rounded object-cover" />
+                )}
+                <div className={cn('absolute inset-0 flex items-center gap-1 pr-2 pointer-events-none', brollUrls?.[b.fileId] && b.kind !== 'scene' ? 'pl-10' : 'pl-2')}>
                   <span className="text-xs text-text font-medium truncate">{b.label || 'B-roll'}</span>
                   <span className="text-xs text-text-muted font-mono ml-auto">{(b.endSec - b.startSec).toFixed(1)}s</span>
                 </div>
@@ -645,7 +689,7 @@ export const ClipTimeline = memo(function ClipTimeline({
             </div>
           )}
           {!!brolls.length && !brolls.some((b) => (b.track ?? 0) === track) && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] text-text-dim">Drag a piece here to stack it on top</div>
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg border border-dashed border-accent/50 text-[11px] text-accent">Drop here to stack it on top</div>
           )}
         </div>
           ))}
@@ -653,12 +697,13 @@ export const ClipTimeline = memo(function ClipTimeline({
 
         {/* ─── Sound effects: drag to move, tap to edit (volume, fades) ─── */}
         {(clip.edits?.sfx?.length ?? 0) > 0 && (
-          <div className="relative mb-1.5 h-7 rounded-lg border border-white/8 bg-white/[.02]" aria-label="Sound effects">
+          <div className={cn('relative mb-1.5 h-7 rounded-lg border border-white/8 bg-white/[.02]', lanesOff.sfx && 'opacity-40')} aria-label="Sound effects">
+            <LaneLabel icon={AudioLines} name="Sounds" kind="mute" off={!!lanesOff.sfx} onToggle={toggleLane ? () => toggleLane('sfx') : undefined} />
             {(clip.edits?.sfx ?? []).map((s) => {
               const sync = sfxSyncSec(s.sound), dur = sfxDurSec(s.sound);
               const left = secToPct(s.at - sync), right = secToPct(s.at - sync + dur);
               if (right < 0 || left > 100) return null;
-              const w = Math.max(1.2, right - left);
+              const w = Math.max(2.4, right - left);
               const fi = Math.min(1, (s.fadeIn ?? 0) / dur) * 100, fo = Math.min(1, (s.fadeOut ?? 0) / dur) * 100;
               const on = selectedSfxId === s.id;
               return (
@@ -701,7 +746,9 @@ export const ClipTimeline = memo(function ClipTimeline({
 
         {/* ─── Captions: one block per line (tap to jump there) ─── */}
         {(clip.entries?.length ?? 0) > 0 && (
-          <div className="relative mb-1.5 h-6 overflow-hidden rounded-lg border border-white/8 bg-white/[.02]" aria-label="Captions">
+          <div className={cn('relative mb-1.5 h-6', lanesOff.captions && 'opacity-40')}>
+          <LaneLabel icon={CaptionsIcon} name="Captions" off={!!lanesOff.captions} onToggle={toggleLane ? () => toggleLane('captions') : undefined} />
+          <div className="relative h-full overflow-hidden rounded-lg border border-white/8 bg-white/[.02]" aria-label="Captions">
             {(clip.entries ?? []).map((en, k) => {
               const a = timeToSeconds(en.start), b2 = timeToSeconds(en.end);
               const l = secToPct(Math.max(a, clip.start_time)), rr = secToPct(Math.min(b2, clip.end_time));
@@ -710,6 +757,7 @@ export const ClipTimeline = memo(function ClipTimeline({
                 className="absolute top-0.5 bottom-0.5 overflow-hidden rounded bg-violet-500/25 px-1 text-left text-[10px] leading-5 text-violet-100 ring-1 ring-violet-400/30 hover:bg-violet-500/40"
                 style={{ left: `${Math.max(0, l)}%`, width: `${Math.max(0.3, rr - Math.max(0, l))}%` }}><span className="block truncate">{en.text}</span></button>;
             })}
+          </div>
           </div>
         )}
 
@@ -721,6 +769,8 @@ export const ClipTimeline = memo(function ClipTimeline({
           widthPct={stripClamped?.width ?? 0}
           tone="bg-white/8 border-white/15 text-text"
           empty={!titleLabel || !stripClamped}
+          lane={<LaneLabel icon={Type} name="Title" off={!!lanesOff.title} onToggle={toggleLane ? () => toggleLane('title') : undefined} />}
+          off={!!lanesOff.title}
         />
         {/* Music and logo lanes only appear once they're set (Templates → Brand),
             so a new user isn't greeted by empty "no music" rows. */}
@@ -731,6 +781,8 @@ export const ClipTimeline = memo(function ClipTimeline({
           widthPct={stripClamped?.width ?? 0}
           tone="bg-white/6 border-white/12 text-text-muted"
           empty={!stripClamped}
+          lane={<LaneLabel icon={MusicIcon} name="Music" kind="mute" off={!!lanesOff.music} onToggle={toggleLane ? () => toggleLane('music') : undefined} />}
+          off={!!lanesOff.music}
         />}
         {logoLabel && <DisplayLane
           icon={ImageIcon}
@@ -739,12 +791,14 @@ export const ClipTimeline = memo(function ClipTimeline({
           widthPct={stripClamped?.width ?? 0}
           tone="bg-white/6 border-white/12 text-text-muted"
           empty={!stripClamped}
+          lane={<LaneLabel icon={ImageIcon} name="Logo" />}
         />}
 
         {/* ─── Source strip (rail-wide background + clip strip + handles) ───
             All horizontal positions are clamped into the 0–100% window, so
             nothing can slide outside the card no matter the zoom/pan. */}
         <div className="relative h-11 mt-1 rounded-lg bg-white/3 border border-white/6">
+          <LaneLabel icon={Clapperboard} name="Video" />
           {/* Out-of-clip rail — also the drag-to-pan surface */}
           <div className="absolute inset-0 rounded-lg overflow-hidden">
             <div
@@ -769,10 +823,10 @@ export const ClipTimeline = memo(function ClipTimeline({
               onClick={onSourceClick}
             >
               <div className="absolute inset-x-2 bottom-1 top-1 flex items-center gap-px opacity-60 pointer-events-none" aria-hidden>
-                {waveform.map((height, i) => <span key={i} className="flex-1 rounded-full bg-white/45" style={{ height: `${height * 80}%` }} />)}
+                {(audioPeaks?.length ? audioPeaks : waveform).map((height, i) => <span key={i} className="flex-1 rounded-full bg-white/45" style={{ height: `${Math.max(4, height * 90)}%` }} />)}
               </div>
               <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
-                <span className="text-xs text-text-muted font-medium">Source</span>
+                <span className="rounded bg-black/40 px-1 text-[10px] text-text-muted font-medium">Video</span>
               </div>
             </div>
           )}
@@ -813,9 +867,9 @@ export const ClipTimeline = memo(function ClipTimeline({
             }
           >
             <div className="w-px h-4 bg-black/30" />
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-xs font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
+            {drag?.type === 'trim-start' && <div className="absolute -top-6 left-1/2 -translate-x-1/2 text-xs font-mono text-black whitespace-nowrap bg-white px-1 py-px rounded">
               {clipStart.toFixed(1)}s
-            </div>
+            </div>}
           </div>
           <div
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); setDrag({ type: 'trim-end' }); }}
@@ -831,12 +885,13 @@ export const ClipTimeline = memo(function ClipTimeline({
             }
           >
             <div className="w-px h-4 bg-black/30" />
-            <div className="absolute -bottom-5 left-1/2 -translate-x-1/2 text-xs font-mono text-text-muted whitespace-nowrap bg-black/60 px-1 py-px rounded">
+            {drag?.type === 'trim-end' && <div className="absolute -top-6 left-1/2 -translate-x-1/2 text-xs font-mono text-black whitespace-nowrap bg-white px-1 py-px rounded">
               {clipEnd.toFixed(1)}s
-            </div>
+            </div>}
           </div>
         </div>
 
+        {snapPct != null && drag && <div className="pointer-events-none absolute top-0 bottom-0 z-40 w-px bg-accent shadow-[0_0_6px_rgba(255,212,59,0.8)]" style={{ left: `${snapPct}%` }} />}
         {/* ─── Playhead (draggable for scrubbing) ─────────────────── */}
         {(
           <div
@@ -849,18 +904,26 @@ export const ClipTimeline = memo(function ClipTimeline({
               className="absolute -top-1.5 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-soft cursor-grab active:cursor-grabbing pointer-events-auto ring-2 ring-black/30"
               title="Drag to scrub"
             />
+            <span ref={needleTimeRef} className="pointer-events-none absolute -top-2 left-2.5 rounded bg-white px-1 font-mono text-[9px] font-semibold leading-4 text-black" />
           </div>
         )}
       </div>
 
-      {/* Footer: clip times + zoom readout + interaction hints */}
-      <div className="flex items-center justify-between mt-2 text-xs text-text-dim font-mono">
-        <span title="Where this clip sits in the full video">Source {clipStart.toFixed(1)}–{clipEnd.toFixed(1)} s</span>
-        <span ref={readoutRef} className="text-text-muted" />
-        <span className="hidden sm:inline font-sans text-xs text-text-dim">
-          scroll = zoom (Ctrl+scroll when the timeline scrolls) · shift+scroll / drag background = pan
-        </span>
-        <span>{zoom.toFixed(1)}×</span>
+      {/* Footer: where the clip sits in the video, the playhead, and the shortcuts */}
+      <div className="mt-2 flex items-center justify-between gap-3 text-xs text-text-dim sm:ml-[86px]">
+        <span className="font-mono" title="Where this clip sits in the full video">Source {clipStart.toFixed(1)}–{clipEnd.toFixed(1)} s</span>
+        <span ref={readoutRef} className="font-mono text-text-muted" />
+        <details className="relative">
+          <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 hover:text-text [&::-webkit-details-marker]:hidden" title="Shortcuts"><HelpCircle className="h-3.5 w-3.5" /> Shortcuts</summary>
+          <div className="absolute bottom-full right-0 z-40 mb-1 w-64 rounded-lg bg-panel p-3 text-[11px] leading-5 text-text-muted shadow-xl ring-1 ring-white/10">
+            <p><b className="text-text">Space</b> play / pause</p>
+            <p><b className="text-text">S</b> split the selected B-roll at the playhead</p>
+            <p><b className="text-text">Delete</b> remove the selected B-roll or sound</p>
+            <p><b className="text-text">Ctrl+C / Ctrl+V</b> copy, paste at the playhead</p>
+            <p><b className="text-text">Wheel</b> zoom · <b className="text-text">Shift+wheel</b> pan · drag the background to pan</p>
+            <p>Pieces snap to the playhead, words, markers and each other.</p>
+          </div>
+        </details>
       </div>
     </div>
   );
@@ -868,8 +931,10 @@ export const ClipTimeline = memo(function ClipTimeline({
 
 /** Compact display lane — a single chip spanning the clip range. */
 function DisplayLane({
-  icon: Icon, label, leftPct, widthPct, tone, empty,
+  icon: Icon, label, leftPct, widthPct, tone, empty, lane, off,
 }: {
+  lane?: React.ReactNode;
+  off?: boolean;
   icon: React.ElementType;
   label: string;
   leftPct: number;
@@ -878,7 +943,9 @@ function DisplayLane({
   empty?: boolean;
 }) {
   return (
-    <div className="relative h-6 mb-1 rounded-md bg-white/2 border border-white/6 overflow-hidden">
+    <div className={cn('relative h-6 mb-1', off && 'opacity-40')}>
+    {lane}
+    <div className="relative h-full rounded-md bg-white/2 border border-white/6 overflow-hidden">
       {!empty && (
         <div
           className={cn('absolute top-0 bottom-0 rounded border flex items-center gap-1.5 px-2', tone)}
@@ -893,6 +960,26 @@ function DisplayLane({
           <Icon className="w-2.5 h-2.5 text-text-dim mr-1.5 shrink-0" strokeWidth={1.5} />
           <span className="text-xs text-text-dim italic">{label}</span>
         </div>
+      )}
+    </div>
+    </div>
+  );
+}
+
+/** The name of a timeline lane, left of it, with an on/off switch where it makes sense. */
+function LaneLabel({ icon: Icon, name, off, kind, onToggle }: {
+  icon: React.ElementType; name: string; off?: boolean; kind?: 'eye' | 'mute'; onToggle?: () => void;
+}) {
+  const OnIcon = kind === 'mute' ? Volume2 : Eye, OffIcon = kind === 'mute' ? VolumeX : EyeOff;
+  return (
+    <div className="absolute right-full top-0 mr-2 hidden h-full w-[78px] items-center gap-1 sm:flex">
+      <Icon className={cn('h-3 w-3 shrink-0', off ? 'text-text-dim/50' : 'text-text-dim')} />
+      <span className={cn('min-w-0 flex-1 truncate text-[10px] font-medium', off ? 'text-text-dim/50 line-through' : 'text-text-muted')}>{name}</span>
+      {onToggle && (
+        <button type="button" onClick={onToggle} aria-pressed={!off} title={off ? `Turn ${name} back on` : kind === 'mute' ? `Mute ${name} (preview and export)` : `Hide ${name} (preview and export)`}
+          className={cn('rounded p-0.5 hover:bg-white/10', off ? 'text-warning' : 'text-text-dim hover:text-text')}>
+          {off ? <OffIcon className="h-3 w-3" /> : <OnIcon className="h-3 w-3" />}
+        </button>
       )}
     </div>
   );

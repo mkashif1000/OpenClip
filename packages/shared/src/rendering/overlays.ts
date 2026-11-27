@@ -1,3 +1,4 @@
+import { recordDrawn } from './drawnBounds';
 import { drawLookCaption, type CaptionActive, type CaptionEntrance } from './captionLook';
 import type { SubtitleEntry } from '../types/index';
 import { fontStack, heavyWeight, isSingleWeightFont } from './fonts';
@@ -250,6 +251,7 @@ export function drawTitleOverlay(
     if (boxY + boxH > bottom) boxY = Math.max(top, bottom - boxH);
   }
   boxY += style.offsetY ?? 0;
+  recordDrawn(ctx.canvas, 'title', { x: boxX / width, y: boxY / height, w: boxW / width, h: boxH / height });
 
   ctx.save();
   if ((style.alpha ?? 1) < 1) ctx.globalAlpha *= Math.max(0, style.alpha!);
@@ -651,6 +653,12 @@ export function drawSubtitleOverlay(
     }
   }
 
+  {
+    const maxW = Math.max(0, ...lines.map((l) => l.width));
+    const left = style.textAlign === 'left' ? centerX - maxLineWidth / 2 : style.textAlign === 'right' ? centerX + maxLineWidth / 2 - maxW : centerX - maxW / 2;
+    const top = bottomBaseline - (lines.length - 1) * lineHeight - style.fontSize * 1.0;
+    recordDrawn(ctx.canvas, 'captions', { x: left / width, y: top / _height, w: maxW / width, h: (bottomBaseline + style.fontSize * 0.3 - top) / _height });
+  }
   ctx.save();
   const centerY = anchored ? style.visualCenterY! : bottomBaseline - (lines.length - 1) * lineHeight / 2 - style.fontSize / 2;
   ctx.translate(centerX, centerY);

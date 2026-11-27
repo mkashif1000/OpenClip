@@ -28,6 +28,8 @@ export interface ClipSignals {
 }
 
 export interface ClipBroll {
+  /** Start this far into the B-roll video (seconds), e.g. the second half of a split piece. */
+  mediaOffsetSec?: number;
   id: string;
   /** Absolute source seconds where the B-roll begins. */
   startSec: number;
@@ -117,6 +119,8 @@ export interface ClipEdits {
   textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
   /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
   musicTrack?: string;
+  /** Timeline lanes switched off for this clip (kept, just not shown or exported). */
+  lanesOff?: Partial<Record<'broll' | 'sfx' | 'captions' | 'title' | 'music', boolean>>;
   /** The clip's range before a different take was picked (so you can go back). */
   takeBase?: { start: number; end: number };
   /** Generated voice-overs placed at a source time (audio saved in browser storage). */
