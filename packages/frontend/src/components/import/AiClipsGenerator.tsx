@@ -19,7 +19,7 @@ import {
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useUIStore } from '@/stores/uiStore';
-import { buildClipPrompt, CHATBOTS, CLIP_GOALS } from '@/lib/clipPrompt';
+import { buildClipPrompt, CHATBOTS } from '@/lib/clipPrompt';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { QuickModelPicker } from './QuickModelPicker';
@@ -45,7 +45,8 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const [loadingTranscript, setLoadingTranscript] = useState(false);
 
   const [extra, setExtra] = useState('');
-  const [goal, setGoal] = useState('viral');
+  // One goal (most shareable); use your own instructions to steer it.
+  const goal = 'viral';
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>(loadSavedPrompts);
   const [naming, setNaming] = useState(false);
   const [promptName, setPromptName] = useState('');
@@ -63,7 +64,6 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   // Optional OpenRouter key: one-click runs instead of copy and paste.
   const openrouterKey = useSettingsStore((s) => s.openrouterKey);
   const auto = !!openrouterKey;
-  const [optsOpen, setOptsOpen] = useState(false);
   const [manual, setManual] = useState(false);
   const clips = useClipStore((s) => s.clips);
   const [runError, setRunError] = useState<string | null>(null);
@@ -311,17 +311,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
         </details>
       )}
 
-      <OptionsBox open={optsOpen} onToggle={() => setOptsOpen((v) => !v)}
-        summary={`${CLIP_GOALS.find((g) => g.id === goal)?.label ?? 'Most shareable'} · ${numClips} clips · ${minLen}–${maxLen} s · titles ${wantTitles ? 'on' : 'off'}${extra.trim() ? ' · your instructions' : ''}${ranges.length ? ` · ${ranges.length} topics` : ''}`}>
-        <p className="mb-1.5 text-[13px] text-text-dim">What should it look for?</p>
-        <div role="radiogroup" aria-label="What to look for" className="mb-3 flex flex-wrap gap-1.5">
-          {CLIP_GOALS.map((g) => (
-            <button key={g.id} type="button" role="radio" aria-checked={goal === g.id} onClick={() => setGoal(g.id)}
-              className={'rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition-colors ' + (goal === g.id ? 'bg-accent text-[#16181d] ring-accent' : 'bg-white/[0.04] text-text-muted ring-white/10 hover:text-text')}>
-              {g.label}
-            </button>
-          ))}
-        </div>
+      <OptionsBox>
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <label htmlFor="ai-extra" className="text-[13px] text-text-dim">Your own instructions (optional)</label>
           <button type="button" onClick={() => setNaming((v) => !v)} disabled={!extra.trim()}
@@ -349,7 +339,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Your saved prompts">
             {savedPrompts.map((p) => (
               <span key={p.id} className="inline-flex items-center overflow-hidden rounded-full bg-white/[0.06] text-xs ring-1 ring-white/10">
-                <button type="button" onClick={() => { setExtra(p.text); if (p.goal) setGoal(p.goal); }} title={p.text}
+                <button type="button" onClick={() => setExtra(p.text)} title={p.text}
                   className="py-1.5 pl-3 pr-1.5 text-text hover:text-accent">{p.name}</button>
                 <button type="button" onClick={() => removePrompt(p.id)} aria-label={`Delete saved prompt ${p.name}`}
                   className="py-1.5 pl-1 pr-2 text-text-dim hover:text-error"><X className="h-3 w-3" /></button>
@@ -385,7 +375,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       </OptionsBox>
 
       {auto && !manual && (
-        <Step n={1} title="Find clips" subtitle="Runs on a free AI model with your key. Change what it looks for under Options above.">
+        <Step n={1} title="Find clips" subtitle="Runs on a free AI model with your key. Adjust the options above.">
           <div className="flex flex-wrap items-center gap-3">
             <button onClick={() => void findAuto()} disabled={busy || loadingTranscript || !transcript}
               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-soft hover:bg-accent-hover disabled:opacity-50">
@@ -506,19 +496,13 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   );
 }
 
-/** Everything you can tune, folded away behind a one-line summary. */
-function OptionsBox({ open, onToggle, summary, children }: { open: boolean; onToggle: () => void; summary: string; children: React.ReactNode }) {
+/** Everything you can tune, always in view. */
+function OptionsBox({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl bg-white/[0.03] ring-1 ring-white/8">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-center gap-2 px-3.5 py-3 text-left">
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-text">Options</span>
-          <span className="block truncate text-xs text-text-dim">{summary}</span>
-        </span>
-        <ChevronDown className={'h-4 w-4 shrink-0 text-text-dim transition-transform ' + (open ? 'rotate-180' : '')} aria-hidden="true" />
-      </button>
-      {open && <div className="space-y-3 border-t border-white/[0.06] px-3.5 pb-3.5 pt-3">{children}</div>}
-    </div>
+    <section aria-label="Options" className="rounded-xl bg-white/[0.03] ring-1 ring-white/8">
+      <p className="px-3.5 pt-3 text-sm font-medium text-text">Options</p>
+      <div className="space-y-3 px-3.5 pb-3.5 pt-2">{children}</div>
+    </section>
   );
 }
 
