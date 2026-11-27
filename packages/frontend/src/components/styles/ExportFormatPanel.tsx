@@ -2,7 +2,6 @@ import { useStyleStore } from '@/stores/styleStore';
 import { Select } from '@/components/ui/Select';
 import { FORMAT_PRESETS, formatAspect } from '@/types';
 import { cn } from '@/lib/cn';
-import { SafeAreaPicker } from '@/components/player/SafeAreaPicker';
 
 export function ExportFormatPanel({ hideFormats }: { hideFormats?: boolean } = {}) {
   const { styles, setExportSettings } = useStyleStore();
@@ -61,14 +60,6 @@ export function ExportFormatPanel({ hideFormats }: { hideFormats?: boolean } = {
       </div>
 
 
-      <label className="flex items-center justify-between gap-3 rounded-xl border border-border bg-input p-3">
-        <span><span className="block text-xs font-medium text-text">Face tracking strategy</span><span className="mt-1 block text-xs text-text-muted">Smart mode follows the same speaker before switching to a clearly closer face.</span></span>
-        <Select ariaLabel="Face tracking mode" size="sm" value={current.face_tracking_mode ?? 'smart'} onChange={(v) => setExportSettings({ face_tracking_mode: v as 'smart' | 'largest' | 'active' })}
-          options={[{ value: 'active', label: 'Whoever is talking' }, { value: 'smart', label: 'Smart speaker' }, { value: 'largest', label: 'Largest face' }]} />
-      </label>
-
-
-      <SafeAreaPicker />
     </div>
   );
 }

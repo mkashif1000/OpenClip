@@ -36,6 +36,7 @@ import { useDraft } from '@/lib/useDraft';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useUIStore } from '@/stores/uiStore';
 import { useStyleStore } from '@/stores/styleStore';
+import { autoTitleColors } from '@/lib/titleColors';
 import type { ClipData, ClipEdits } from '@/types';
 import { formatAspect } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
@@ -924,7 +925,10 @@ function TitleTool({
   const customFonts = useCustomFonts();
   const hidden = clip.edits?.customTitle === '';
   const value = clip.edits?.customTitle ?? clip.title;
-  const title = useDraft(hidden ? '' : value, (v) => void updateEdits({ customTitle: v === clip.title ? undefined : v }));
+  const title = useDraft(hidden ? '' : value, (v) => void updateEdits({ customTitle: v === clip.title ? undefined : v, titleColors: autoTitleColors(v) }));
+  const tStyle = useStyleStore((st) => st.styles.title);
+  const titlePalette = [tStyle.font_color, tStyle.highlight_color ?? '#FFD23F', tStyle.accent_color ?? '#FF4D4D'];
+  const wordColors = clip.edits?.titleColors ?? autoTitleColors(value);
   return (
     <div className="space-y-4">
       <div>
@@ -943,6 +947,19 @@ function TitleTool({
           placeholder="Write a hook…"
           className="w-full resize-none rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-sm text-text focus:border-white/30 focus:outline-none disabled:opacity-40"
         />
+        {!hidden && value.trim() && (
+          <div className="mt-2">
+            <p className="mb-1 text-[11px] text-text-dim">Tap a word to change its colour (text · highlight · accent)</p>
+            <div className="flex flex-wrap gap-1">
+              {value.trim().split(/\s+/).map((w, i) => (
+                <button key={i} type="button" onClick={() => {
+                  const next = [...wordColors]; next[i] = ((next[i] ?? 0) + 1) % 3;
+                  void updateEdits({ titleColors: next });
+                }} className="rounded-md bg-black/30 px-2 py-1 text-xs font-semibold ring-1 ring-white/10" style={{ color: titlePalette[wordColors[i] ?? 0] }}>{w}</button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"

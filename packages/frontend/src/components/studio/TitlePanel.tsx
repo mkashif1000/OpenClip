@@ -5,13 +5,13 @@ import { useClipStore } from '@/stores/clipStore';
 import { TITLE_LOOKS, TITLE_CATEGORIES, SAVED_TITLE_KEY, readTitleLooks, type TitleLook, type TitleCategory } from '@/data/titleLooks';
 import { NumberControl, FontControl, Toggle } from '@/components/styles/EditorControls';
 import { TitleSwatch } from '@/components/styles/TitleSwatch';
-import { autoTitleColors } from '@/lib/titleColors';
 import { cn } from '@/lib/cn';
 import type { ClipData, TitleStyle } from '@/types';
 import { ColorField, Section, Segmented } from './controls';
 import { TitleLayoutPicker } from './TitleLayoutPicker';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import type { StudioHistory } from './useStudioHistory';
+import { goTo } from '@/lib/navigate';
 
 export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
   const t = useStyleStore((s) => s.styles.title);
@@ -38,22 +38,6 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
     const next = saved.filter((l) => l.id !== id);
     try { localStorage.setItem(SAVED_TITLE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
     setSaved(next);
-  };
-
-  const text = clip ? (clip.edits?.customTitle ?? clip.title) : '';
-  const colors = clip ? (clip.edits?.titleColors ?? autoTitleColors(text)) : [];
-  const palette = [t.font_color, t.highlight_color ?? '#FFD23F', t.accent_color ?? '#FF4D4D'];
-  const setText = (v: string) => {
-    if (!clip) return;
-    history.record(`title-text:${clip.clip_id}`);
-    void updateClipEdits(clip.clip_id, { customTitle: v, titleColors: autoTitleColors(v) });
-  };
-  const cycle = (i: number) => {
-    if (!clip) return;
-    history.record(`title-word:${clip.clip_id}:${i}`);
-    const next = [...colors];
-    next[i] = ((next[i] ?? 0) + 1) % 3;
-    void updateClipEdits(clip.clip_id, { titleColors: next });
   };
 
   const overlays = clip?.edits?.textOverlays ?? [];
@@ -83,13 +67,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
       {postCard ? (
         <div className="space-y-3">
           <p className="rounded-lg bg-white/[0.04] p-3 text-xs leading-5 text-text-muted">This clip is a social post: its title is the post text, shown on the card above the video.</p>
-          {clip && (
-            <div className="space-y-1.5">
-              <label htmlFor="post-text" className="text-xs text-text-muted">Post text for this clip</label>
-              <textarea id="post-text" value={text} rows={3} onChange={(e) => setText(e.target.value)}
-                className="w-full resize-y rounded-lg bg-black/25 px-3 py-2 text-sm text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-            </div>
-          )}
+          <ClipTextNote what="post text" />
           <div className="grid grid-cols-2 gap-2">
             <label className="text-xs text-text-muted">Name
               <input value={exp.frame_name ?? ''} onChange={(e) => { history.record('post-name'); setExportSettings({ frame_name: e.target.value }); }}
@@ -104,20 +82,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
       ) : <>
       <Toggle label="Show a title" checked={t.enabled !== false} onChange={(v) => set({ enabled: v })} />
       {t.enabled !== false && <>
-        {clip && (
-          <div className="space-y-2 pt-4">
-            <label htmlFor="studio-title-text" className="text-xs text-text-muted">Title of this clip</label>
-            <textarea id="studio-title-text" value={text} rows={2} onChange={(e) => setText(e.target.value)}
-              className="w-full resize-y rounded-lg bg-black/25 px-3 py-2 text-sm text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-            <p className="text-xs text-text-dim">Tap a word to change its colour.</p>
-            <div className="flex flex-wrap gap-1">
-              {text.trim().split(/\s+/).filter(Boolean).map((w, i) => (
-                <button key={i} type="button" onClick={() => cycle(i)} className="rounded-md bg-black/30 px-2 py-1 text-xs font-semibold ring-1 ring-white/10"
-                  style={{ color: palette[colors[i] ?? 0] }}>{w}</button>
-              ))}
-            </div>
-          </div>
-        )}
+        <ClipTextNote what="title and its word colours" />
 
         <div className="pt-3">
           <Section title="1. Layout (the shape)" hint={TITLE_LAYOUTS.find((l) => l.id === (t.layout ?? 'block'))?.label}>
@@ -224,5 +189,15 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
       </>}
       </>}
     </div>
+  );
+}
+
+/** Clip-only text lives in Edit; this tab is how every clip looks. */
+function ClipTextNote({ what }: { what: string }) {
+  return (
+    <p className="mt-3 rounded-lg bg-white/[0.04] px-3 py-2 text-xs leading-5 text-text-muted">
+      This styles every clip. Each clip’s {what} is in{' '}
+      <button type="button" onClick={() => goTo({ tab: 'edit', tool: 'text' })} className="font-medium text-text underline underline-offset-2">Edit → Text</button>.
+    </p>
   );
 }

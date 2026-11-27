@@ -830,7 +830,7 @@ function QualityBlock({ disabled }: { disabled: boolean }) {
         </div>
         <p className="text-[11px] text-text-dim">H.264 MP4, plays everywhere. Higher quality means bigger files; uploads re-compress anyway.</p>
       </div>
-      <details className="text-xs text-text-muted"><summary className="cursor-pointer">More (backup encoder, face tracking, safe area)</summary>
+      <details className="text-xs text-text-muted"><summary className="cursor-pointer">Backup encoder (only used if the fast one fails)</summary>
         <div className="pt-2"><ExportFormatPanel hideFormats /></div></details>
     </div>
   );

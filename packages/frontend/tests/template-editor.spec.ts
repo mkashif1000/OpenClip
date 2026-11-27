@@ -2,9 +2,18 @@ import { test, expect, type Page } from '@playwright/test';
 
 async function openStudio(page: Page, query = '') {
   await page.goto(`/tests/template-editor.html${query}`);
-  await expect(page.getByRole('region', { name: 'Style controls' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Template controls' })).toBeVisible();
 }
-const tab = (page: Page, name: string) => page.getByRole('region', { name: 'Style controls' }).getByRole('tab', { name, exact: true });
+/** Open a group of the Customize panel (Captions, Headline, Video, Sound, Brand), or go back to the gallery. */
+async function tab(page: Page, name: string) {
+  const panel = page.getByRole('region', { name: 'Template controls' });
+  if (name === 'Templates') { const back = panel.getByRole('button', { name: 'All templates' }); if (await back.isVisible()) await back.click(); return; }
+  const customize = panel.getByRole('button', { name: 'Customize this look' });
+  if (await customize.isVisible()) await customize.click();
+  const label = ({ Title: 'Headline', Layout: 'Video' } as Record<string, string>)[name] ?? name;
+  const head = panel.getByRole('region', { name: label, exact: true }).getByRole('button', { name: new RegExp(`^${label}`) }).first();
+  if (await head.getAttribute('aria-expanded') !== 'true') await head.click();
+}
 const state = (page: Page) => page.evaluate(() => (window as any).studio.state());
 const saved = (page: Page) => page.evaluate(() => (window as any).studio.saved());
 
@@ -21,7 +30,7 @@ test('templates, caption looks, undo/redo, title, layout and saved templates all
   await expect(page.getByRole('button', { name: 'Use Blurred Frame', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   // Caption library + controls.
-  await tab(page, 'Captions').click();
+  await tab(page, 'Captions');
   await expect.poll(() => page.getByRole('button', { name: /^Use caption style / }).count()).toBeGreaterThanOrEqual(40);
   await page.getByRole('button', { name: 'Use caption style Comic', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ preset: 'look', look_id: 'comic', font_name: 'Bangers' });
@@ -47,20 +56,19 @@ test('templates, caption looks, undo/redo, title, layout and saved templates all
   await expect(page.getByRole('button', { name: 'Use caption style My Comic', exact: true })).toBeVisible();
 
   // Title text for this clip, and a title style.
-  await tab(page, 'Title').click();
-  await page.getByLabel('Title of this clip', { exact: true }).fill('My custom headline');
+  await tab(page, 'Title');
   await page.getByRole('button', { name: /^2\. Style/ }).click();
   await page.getByRole('button', { name: 'Use title style Neon Pink', exact: true }).click();
-  await expect.poll(async () => (await state(page)).clips[0].edits.customTitle).toBe('My custom headline');
   await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#EC4899', font_name: 'Russo One' });
 
   // Layout applies to every clip.
-  await tab(page, 'Layout').click();
-  await page.getByRole('radio', { name: /Stacked/ }).click();
+  await tab(page, 'Layout');
+  await page.getByRole('region', { name: 'Video', exact: true }).getByRole('radio', { name: /Stacked/ }).click();
   await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['split-2h', 'split-2h']);
 
   // Save the whole look as a template, change it, then bring it back.
-  await tab(page, 'Templates').click();
+  await tab(page, 'Templates');
+  await page.getByRole('button', { name: 'Save as my template' }).click();
   await page.getByLabel('Template name', { exact: true }).fill('Comic Studio');
   await page.getByRole('button', { name: 'Save template', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Saved');
@@ -83,7 +91,7 @@ test('phone layout keeps the preview visible and nothing overflows', async ({ pa
   const preview = await page.getByRole('region', { name: 'Preview' }).boundingBox();
   expect(preview!.height).toBeGreaterThan(220);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await tab(page, 'Captions').click();
+  await tab(page, 'Captions');
   await page.getByRole('button', { name: 'Use caption style Sticker', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle.look_id).toBe('sticker');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

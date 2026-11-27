@@ -51,7 +51,9 @@ const SHAPES = [
   { value: 'horizontal', label: '16:9' },
 ];
 
-export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
+export function LayoutPanel({ history, clip, part }: { history: StudioHistory; clip: ClipData | null;
+  /** Only the video settings, or only the sound ones (the Templates tab shows them in separate groups). */
+  part?: 'video' | 'sound' }) {
   const exp = useStyleStore((s) => s.styles.export);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
   const clips = useClipStore((s) => s.clips);
@@ -88,6 +90,25 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
     setVideoUrl(await opfsGetBlobUrl(project.video_file.path));
     setCropOpen(true);
   };
+
+  const soundSection = (
+      <Section title="Sound" hint={exp.music_bed ? MUSIC_BEDS.find((b) => b.id === exp.music_bed)?.name : 'No music bed'} closed>
+        <Chips label="Music bed (when the project has no music)" value={exp.music_bed ?? 'none'} onChange={(v) => setExp({ music_bed: v === 'none' ? undefined : v })}
+          options={[{ value: 'none', label: 'None' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
+        {exp.music_bed && <>
+          <NumberControl label="Music volume" value={Math.round((exp.music_bed_volume ?? 0.14) * 100)} min={2} max={60} unit="%" onChange={(v) => setExp({ music_bed_volume: v / 100 })} />
+          <Toggle label="Lower the music while someone talks" checked={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} />
+        </>}
+        <Segmented label="Loudness" value={exp.loudness ?? 'standard'} onChange={(v) => setExp({ loudness: v })}
+          options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud (shorts)' }]} />
+        <Toggle label="No pauses at all (cuts every gap)" checked={exp.pacing === 'gapless'} onChange={(v) => setExp({ pacing: v ? 'gapless' : undefined })} />
+        <p className="text-xs text-text-dim">Your own music (Brand → Background music) plays instead of the bed.</p>
+        <Chips label="Sound on B-roll cuts" value={exp.sfx_broll ?? 'none'} onChange={(v) => { setExp({ sfx_broll: v === 'none' ? undefined : v }); if (v !== 'none') void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
+          options={[{ value: 'none', label: 'None' }, ...CUT_SOUNDS]} />
+        <Toggle label="Pops on emoji and whooshes on zoom-ins" checked={!!exp.sfx_auto} onChange={(v) => setExp({ sfx_auto: v || undefined })} />
+      </Section>
+  );
+  if (part === 'sound') return <div className="space-y-1">{soundSection}</div>;
 
   return (
     <div className="space-y-1">
@@ -168,21 +189,7 @@ export function LayoutPanel({ history, clip }: { history: StudioHistory; clip: C
           options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} />
       </Section>
 
-      <Section title="Sound" hint={exp.music_bed ? MUSIC_BEDS.find((b) => b.id === exp.music_bed)?.name : 'No music bed'} closed>
-        <Chips label="Music bed (when the project has no music)" value={exp.music_bed ?? 'none'} onChange={(v) => setExp({ music_bed: v === 'none' ? undefined : v })}
-          options={[{ value: 'none', label: 'None' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
-        {exp.music_bed && <>
-          <NumberControl label="Music volume" value={Math.round((exp.music_bed_volume ?? 0.14) * 100)} min={2} max={60} unit="%" onChange={(v) => setExp({ music_bed_volume: v / 100 })} />
-          <Toggle label="Lower the music while someone talks" checked={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} />
-        </>}
-        <Segmented label="Loudness" value={exp.loudness ?? 'standard'} onChange={(v) => setExp({ loudness: v })}
-          options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud (shorts)' }]} />
-        <Toggle label="No pauses at all (cuts every gap)" checked={exp.pacing === 'gapless'} onChange={(v) => setExp({ pacing: v ? 'gapless' : undefined })} />
-        <p className="text-xs text-text-dim">Your own music (Brand → Background music) plays instead of the bed.</p>
-        <Chips label="Sound on B-roll cuts" value={exp.sfx_broll ?? 'none'} onChange={(v) => { setExp({ sfx_broll: v === 'none' ? undefined : v }); if (v !== 'none') void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
-          options={[{ value: 'none', label: 'None' }, ...CUT_SOUNDS]} />
-        <Toggle label="Pops on emoji and whooshes on zoom-ins" checked={!!exp.sfx_auto} onChange={(v) => setExp({ sfx_auto: v || undefined })} />
-      </Section>
+      {part !== 'video' && soundSection}
 
       {(layout === 'boxed' || layout === 'post') && (
         <Section title={layout === 'post' ? 'Post card' : 'Frame'}>
