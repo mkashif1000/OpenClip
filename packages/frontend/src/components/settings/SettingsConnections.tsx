@@ -8,7 +8,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { builtInClientId } from '@/services/googleDrive';
 import './settings-connections.css';
 
-const REFERRAL_URL = 'https://assemblyai.cello.so/WD1pBz3juBB';
+import { ASSEMBLYAI_OFFER_URL as REFERRAL_URL } from '@/lib/assemblyaiOffer';
 
 interface ProviderKeyCardProps {
   name: string;

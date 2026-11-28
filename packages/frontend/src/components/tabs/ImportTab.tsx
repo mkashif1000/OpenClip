@@ -4,7 +4,7 @@ import { BatchQueue } from '@/components/import/BatchQueue';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import {
-  Film, Loader2, Check, ArrowRight, Download, RotateCcw, HardDrive, Cpu, Cloud, Scissors, ListChecks,
+  Film, Loader2, Check, ArrowRight, Download, RotateCcw, HardDrive, Cpu, Cloud, ExternalLink, Scissors, ListChecks,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -25,6 +25,7 @@ import type { ClipData } from '@/types';
 import '@/components/import/advanced-import.css';
 import { ManualClip } from '@/components/import/ManualClip';
 import { ClipChoices } from '@/components/import/ClipChoices';
+import { ASSEMBLYAI_OFFER_LABEL, ASSEMBLYAI_OFFER_URL } from '@/lib/assemblyaiOffer';
 
 type Step = 'video' | 'srt' | 'json' | 'ready';
 
@@ -415,7 +416,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
     setRunning(false);
   };
 
-  const engineBtn = (id: TranscribeEngine, title: string, sub: string, icon: React.ReactNode) => (
+  const engineBtn = (id: TranscribeEngine, title: string, sub: string, icon: React.ReactNode, tag?: string) => (
     <button
       type="button"
       onClick={() => setEngine(id)}
@@ -424,7 +425,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       className="advanced-transcribe-choice"
     >
       <span className="advanced-transcribe-icon" aria-hidden="true">{icon}</span>
-      <span className="advanced-transcribe-label"><strong>{title}</strong><span>{sub}</span></span>
+      <span className="advanced-transcribe-label"><strong>{title}{tag && <span className="advanced-offer-tag">{tag}</span>}</strong><span>{sub}</span></span>
       <span className="advanced-transcribe-check" aria-hidden="true">{engine === id && <Check strokeWidth={2.5} />}</span>
     </button>
   );
@@ -454,7 +455,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
         <legend>Transcript</legend>
         <div className="advanced-transcribe-options">
           {engineBtn('local', 'AI On-device', 'Whisper · Runs on this computer', <Cpu />)}
-          {engineBtn('assemblyai', 'AssemblyAI', 'Cloud processing · Your API key', <Cloud />)}
+          {engineBtn('assemblyai', 'AssemblyAI', 'Cloud processing · Your API key', <Cloud />, ASSEMBLYAI_OFFER_LABEL)}
         </div>
       </fieldset>
 
@@ -477,7 +478,11 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
             {assemblyaiKey ? (
               <p className="advanced-transcribe-connected"><Check aria-hidden="true" /> API key connected</p>
             ) : (
-              <button type="button" onClick={openSettings} className="advanced-import-text-button">Add your AssemblyAI key in Settings <ArrowRight aria-hidden="true" /></button>
+              <>
+                <a href={ASSEMBLYAI_OFFER_URL} target="_blank" rel="noopener noreferrer" className="advanced-import-text-button">Sign up and get {ASSEMBLYAI_OFFER_LABEL} <ExternalLink aria-hidden="true" /></a>
+                <button type="button" onClick={openSettings} className="advanced-import-text-button">Paste your AssemblyAI key <ArrowRight aria-hidden="true" /></button>
+                <p className="text-[12px] text-text-dim">Referral link. AssemblyAI’s terms and eligibility apply.</p>
+              </>
             )}
           </>
         )}

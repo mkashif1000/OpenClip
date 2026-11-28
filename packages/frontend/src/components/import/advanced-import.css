@@ -454,3 +454,12 @@
   .advanced-import .advanced-transcribe-generate,
   .advanced-import .advanced-transcribe-generate .advanced-import-button--primary { width: 100%; justify-content: center; }
 }
+
+/* Custom count / length: the number fields appear under the row when Custom is picked. */
+.advanced-import .clip-custom { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 2px; }
+.advanced-import .clip-custom-field { display: grid; gap: 6px; color: var(--color-text-muted); font-size: 12px; }
+.advanced-import .clip-custom-input { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid #eceef224; border-radius: 10px; background: #16181d; color: var(--color-text-muted); }
+.advanced-import .clip-custom-input:focus-within { border-color: var(--color-accent); }
+.advanced-import .clip-custom-input input { width: 64px; border: 0; background: transparent; color: var(--color-text); font-size: 14px; font-variant-numeric: tabular-nums; outline: none; }
+/* The AssemblyAI offer: a quiet tag next to the name, not a banner. */
+.advanced-import .advanced-offer-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--import-mint, #5fd3a8) 16%, transparent); color: var(--import-mint, #5fd3a8); font-size: 11px; font-weight: 600; line-height: 1.6; vertical-align: 1px; white-space: nowrap; }
