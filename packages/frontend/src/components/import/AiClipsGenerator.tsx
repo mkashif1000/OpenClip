@@ -13,8 +13,7 @@ import { useLibrary } from '@/components/broll/BrollLibrary';
 import { libraryHint } from '@/services/brollLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Copy, Check, Wand2, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle,
-  ChevronUp, ChevronDown, Bookmark, X,
+  Copy, Check, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle, ChevronUp, ChevronDown, Bookmark, X, MousePointerClick, Search, Film,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -22,6 +21,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { buildClipPrompt, CHATBOTS } from '@/lib/clipPrompt';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { useClipFindPrefs, resolveClipCount } from '@/lib/clipFindPrefs';
 import { QuickModelPicker } from './QuickModelPicker';
 import {
   buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra, splitTranscript, LONG_TRANSCRIPT_WORDS,
@@ -56,10 +56,14 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     setSavedPrompts(next); saveSavedPrompts(next); setNaming(false); setPromptName('');
   };
   const removePrompt = (id: string) => { const next = savedPrompts.filter((p) => p.id !== id); setSavedPrompts(next); saveSavedPrompts(next); };
-  const [numClips, setNumClips] = useState(8);
-  const [minLen, setMinLen] = useState(20);
-  const [maxLen, setMaxLen] = useState(90);
-  const [wantTitles, setWantTitles] = useState(true);
+  // How many and how long: the same choices as the Get clips card (remembered).
+  const prefs = useClipFindPrefs();
+  const numClips = resolveClipCount(prefs.count, project?.video_file?.duration);
+  const { minLen, maxLen, titles: wantTitles } = prefs;
+  const setNumClips = (v: number) => prefs.setCount(v);
+  const setMinLen = (v: number) => prefs.setLength(v, maxLen);
+  const setMaxLen = (v: number) => prefs.setLength(minLen, v);
+  const setWantTitles = prefs.setTitles;
 
   // Optional OpenRouter key: one-click runs instead of copy and paste.
   const openrouterKey = useSettingsStore((s) => s.openrouterKey);
@@ -299,7 +303,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       <div role="radiogroup" aria-label="How to find clips" className="grid gap-2 sm:grid-cols-2">
         <button type="button" role="radio" aria-checked={auto && !manual} onClick={() => (auto ? setManual(false) : useSettingsStore.getState().openSettings('ai'))}
           className={'rounded-xl p-3.5 text-left ring-1 transition-colors ' + (auto && !manual ? 'bg-accent/10 ring-accent/70' : 'bg-white/[0.03] ring-white/10 hover:ring-white/25')}>
-          <span className="flex items-center gap-2 text-sm font-semibold text-text"><Wand2 className="h-4 w-4 text-accent" /> One click{!auto && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-black">Recommended</span>}</span>
+          <span className="flex items-center gap-2 text-sm font-semibold text-text"><MousePointerClick className="h-4 w-4 text-accent" /> One click{!auto && <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-black">Recommended</span>}</span>
           <span className="mt-1 block text-xs leading-5 text-text-muted">{auto ? 'A free AI model reads the transcript and picks the clips. Nothing to copy.' : 'Add a free OpenRouter key once (2 minutes, no card) and clips are found with one button.'}</span>
           {!auto && <span className="mt-2 inline-block rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black">Add a free key</span>}
         </button>
@@ -388,7 +392,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           <div className="flex flex-wrap items-center gap-3">
             <button onClick={() => void findAuto()} disabled={busy || loadingTranscript || !transcript}
               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-soft hover:bg-accent-hover disabled:opacity-50">
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               {busy ? 'Finding clips…' : clips.length ? 'Find clips again' : 'Find clips'}
             </button>
             <QuickModelPicker disabled={busy} />
@@ -481,7 +485,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
               onClick={onContinue ?? (() => setActiveTab('edit'))}
               className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl glass-subtle border border-white/10 text-text hover:bg-white/8 text-sm font-medium"
             >
-              {appearance === 'quick' ? <ArrowRight className="w-3.5 h-3.5" /> : <Wand2 className="w-3.5 h-3.5" />} {continueLabel}
+              {appearance === 'quick' ? <ArrowRight className="w-3.5 h-3.5" /> : <Film className="w-3.5 h-3.5" />} {continueLabel}
             </button>
           )}
           {success && (

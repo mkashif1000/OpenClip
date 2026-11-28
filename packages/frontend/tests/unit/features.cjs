@@ -121,13 +121,6 @@ test('retakes: a restarted sentence is flagged, different sentences are not', ()
   assert.deepEqual(plain(findRetakes([s('So the thing is', 0), s('So the thing is', 30)])), []);
 });
 
-test('word fixes replace whole words only, longest phrase first', () => {
-  const { applyWordFixes } = loadTs(path.join(front, 'lib/wordFixes.ts'));
-  const fixes = [{ from: 'open clip', to: 'OpenClip' }, { from: 'clip', to: 'CLIP' }];
-  assert.equal(applyWordFixes('I use open  clip for every clip, not clipboard.', fixes), 'I use OpenClip for every CLIP, not clipboard.');
-  assert.equal(applyWordFixes('Price is $5 (a.k.a. cheap)', [{ from: 'a.k.a.', to: 'aka' }]), 'Price is $5 (aka cheap)');
-});
-
 test('speakerAt follows the latest turn before t', () => {
   const turns = [{ t: 0, speaker: 0 }, { t: 5, speaker: 1 }, { t: 9, speaker: 0 }];
   assert.equal(extras.speakerAt(turns, 2), 0);

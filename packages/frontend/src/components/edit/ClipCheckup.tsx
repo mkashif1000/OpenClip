@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, Play, Type, Undo2, Wand2, Check } from 'lucide-react';
+import {
+  ChevronDown, Play, Type, Undo2, Check,
+} from 'lucide-react';
 import { checkHook, sentences, sentenceStartBefore, takesFor, type Word } from '@/lib/clipCheckup';
 import { cn } from '@/lib/cn';
 import type { ClipData, ClipEdits } from '@/types';
@@ -73,7 +75,7 @@ export function ClipCheckup({ clip, words, videoDuration, onSetRange, updateEdit
         </button>
         {top?.run && top.label && (
           <button type="button" onClick={top.run} className="hidden shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black sm:flex">
-            <Wand2 className="h-3.5 w-3.5" aria-hidden="true" /> {top.label}
+            <Check className="h-3.5 w-3.5" aria-hidden="true" /> {top.label}
           </button>
         )}
         <button type="button" aria-label={open ? 'Hide details' : 'Show details'} onClick={() => setOpen((v) => !v)} className="shrink-0 rounded-md p-1 text-text-dim hover:text-text">

@@ -4,8 +4,7 @@ import { BatchQueue } from '@/components/import/BatchQueue';
 import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import {
-  Film, Loader2, Check, ArrowRight, Wand2,
-  Download, RotateCcw, HardDrive, Cpu, Cloud, Sparkles, Scissors,
+  Film, Loader2, Check, ArrowRight, Download, RotateCcw, HardDrive, Cpu, Cloud, Scissors, ListChecks,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -25,6 +24,7 @@ import {
 import type { ClipData } from '@/types';
 import '@/components/import/advanced-import.css';
 import { ManualClip } from '@/components/import/ManualClip';
+import { ClipChoices } from '@/components/import/ClipChoices';
 
 type Step = 'video' | 'srt' | 'json' | 'ready';
 
@@ -72,7 +72,7 @@ export function ImportTab() {
         <div>
           <h2>Import</h2>
           <p className="advanced-import-intro">
-            Add a video, then press Get clips. It writes the transcript and finds the best moments in one go.
+            Add a video, choose how many clips and how long, then press Get clips.
           </p>
         </div>
       </div>
@@ -94,7 +94,7 @@ export function ImportTab() {
           <StepCard
             step={2}
             title={hasSrt ? 'Transcript' : 'Get clips'}
-            description={hasSrt ? 'The words of your video, used for captions and finding clips.' : 'Check the choices, then press Get clips. Everything runs on this computer unless you pick a cloud service.'}
+            description={hasSrt ? 'The words of your video, used for captions and finding clips.' : 'Pick what you want, then press Get clips. It writes the transcript and finds the clips in one go.'}
             done={hasSrt}
             active={currentStep === 'srt'}
             open={isOpen('srt')}
@@ -439,6 +439,17 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
 
   return (
     <div className="advanced-subtitles">
+      {!hasSrt && (
+        <fieldset className="advanced-transcribe-providers">
+          <legend>Clips</legend>
+          <div className="advanced-transcribe-options">
+            {findBtn('ai', 'Find the best moments', hasAiKey ? 'The AI picks them for you' : 'Paste one prompt into a free chatbot', <ListChecks />)}
+            {findBtn('self', 'Edit the video myself', 'Use the whole video or a part of it', <Film />)}
+          </div>
+        </fieldset>
+      )}
+      {!hasSrt && findMode === 'ai' && <ClipChoices disabled={running} />}
+      {!hasSrt && <div className="get-clips-divider" aria-hidden="true" />}
       <fieldset className="advanced-transcribe-providers">
         <legend>Transcript</legend>
         <div className="advanced-transcribe-options">
@@ -471,15 +482,6 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
           </>
         )}
       </div>
-      {!hasSrt && (
-        <fieldset className="advanced-transcribe-providers">
-          <legend>Then</legend>
-          <div className="advanced-transcribe-options">
-            {findBtn('ai', 'Find the best clips', hasAiKey ? 'The AI picks them by itself (your free key)' : 'Copy one prompt into a free chatbot', <Sparkles />)}
-            {findBtn('self', 'Edit the video myself', 'The whole video or a part, no AI needed', <Scissors />)}
-          </div>
-        </fieldset>
-      )}
       {error && <p role="alert" className="advanced-import-notice text-error">{error}</p>}
 
       {!running ? (
@@ -491,7 +493,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
               disabled={!hasVideo || (engine === 'assemblyai' && !assemblyaiKey) || (engine === 'local' && speechReady === null)}
               className="advanced-import-button advanced-import-button--primary"
             >
-              {hasSrt ? <RotateCcw aria-hidden="true" /> : <Wand2 aria-hidden="true" />}
+              {hasSrt ? <RotateCcw aria-hidden="true" /> : <Scissors aria-hidden="true" />}
               {hasSrt ? (hasTranscript ? 'Redo transcript' : 'Make a word-perfect transcript') : 'Get clips'}
             </button>
             {hasTranscript && (
@@ -517,64 +519,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
           <p role="status">{progress?.detail || 'Preparing audio…'}</p>
         </div>
       )}
-      <WordFixesEditor />
     </div>
   );
 }
 
-/** Names and terms the transcript gets wrong, fixed automatically. */
-function WordFixesEditor() {
-  const [fixes, setFixes] = useState<Array<{ from: string; to: string }>>(() => {
-    try { return JSON.parse(localStorage.getItem('openclip_word_fixes') || '[]'); } catch { return []; }
-  });
-  const [msg, setMsg] = useState<string | null>(null);
-  const update = async (next: Array<{ from: string; to: string }>) => {
-    setFixes(next);
-    (await import('@/lib/wordFixes')).saveWordFixes(next);
-  };
-  const applyNow = async () => {
-    const { applyWordFixes } = await import('@/lib/wordFixes');
-    const proj = useProjectStore.getState().currentProject;
-    let changedLines = 0;
-    // Transcript file: rewrite it so new clips get the fixed words too.
-    if (proj?.srt_file?.path) {
-      const { opfsReadFile, opfsWriteBytes } = await import('@/services/opfs');
-      const text = await (await opfsReadFile(proj.srt_file.path)).text();
-      const fixed = applyWordFixes(text);
-      if (fixed !== text) await opfsWriteBytes(proj.srt_file.path, new TextEncoder().encode(fixed));
-    }
-    // Clips keep their own copy of the lines; fix those, and drop translations of the old text.
-    const { clips, updateClip } = useClipStore.getState();
-    for (const c of clips) {
-      const entries = c.entries.map((e) => ({ ...e, text: applyWordFixes(e.text) }));
-      const n = entries.filter((e, i) => e.text !== c.entries[i].text).length;
-      if (n) { changedLines += n; await updateClip(c.clip_id, { entries, translations: undefined }); }
-    }
-    setMsg(changedLines ? `Fixed ${changedLines} caption ${changedLines === 1 ? 'line' : 'lines'} in this project.` : 'Nothing to fix in this project.');
-  };
-  return (
-    <details className="advanced-json-import">
-      <summary>Fix words the transcript gets wrong{fixes.length ? ` (${fixes.length})` : ''}</summary>
-      <div className="mt-3 space-y-2">
-        <p className="text-[13px] text-text-dim">For names, brands and jargon. Applied to every new transcript automatically.</p>
-        {fixes.map((f, i) => (
-          <div key={i} className="flex items-center gap-2">
-            <input aria-label="Heard as" value={f.from} placeholder="open clip" onChange={(e) => void update(fixes.map((x, k) => (k === i ? { ...x, from: e.target.value } : x)))}
-              className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text" />
-            <span aria-hidden="true" className="text-text-dim">→</span>
-            <input aria-label="Should be" value={f.to} placeholder="OpenClip" onChange={(e) => void update(fixes.map((x, k) => (k === i ? { ...x, to: e.target.value } : x)))}
-              className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-2.5 py-1.5 text-[13px] text-text" />
-            <button type="button" aria-label="Remove fix" onClick={() => void update(fixes.filter((_, k) => k !== i))} className="px-1.5 text-text-dim hover:text-error">×</button>
-          </div>
-        ))}
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button type="button" onClick={() => void update([...fixes, { from: '', to: '' }])} className="advanced-import-button advanced-import-button--secondary">Add a fix</button>
-          {fixes.some((f) => f.from.trim()) && (
-            <button type="button" onClick={() => void applyNow()} className="advanced-import-button advanced-import-button--secondary">Apply to this project now</button>
-          )}
-        </div>
-        {msg && <p role="status" className="text-[13px] text-success">{msg}</p>}
-      </div>
-    </details>
-  );
-}

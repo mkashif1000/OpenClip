@@ -20,7 +20,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Playhead } from '@/lib/playhead';
 import {
-  Loader2, FileQuestion, Search, Scissors, RotateCcw, X, Play, Copy, Wand2, ChevronDown, Clapperboard, ArrowRightToLine, ArrowLeftToLine, PencilLine, Undo2, Eye, EyeOff, Check, Type,
+  Loader2, FileQuestion, Search, Scissors, RotateCcw, X, Play, Copy, ChevronDown, Clapperboard, ArrowRightToLine, ArrowLeftToLine, PencilLine, Undo2, Eye, EyeOff, Check, Type,
 } from 'lucide-react';
 import type { ClipData } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
@@ -264,7 +264,7 @@ export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
           </div>
           <button type="button" aria-expanded={menu} onClick={() => { setMenu((v) => !v); setPanel(null); }}
             className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-medium text-text hover:bg-white/15">
-            <Wand2 className="h-3.5 w-3.5" /> Clean up {found > 0 && <span className="rounded-full bg-accent px-1.5 text-[10px] font-bold text-black">{found}</span>}
+            <Scissors className="h-3.5 w-3.5" /> Clean up {found > 0 && <span className="rounded-full bg-accent px-1.5 text-[10px] font-bold text-black">{found}</span>}
           </button>
         </div>
         {menu && (

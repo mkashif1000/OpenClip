@@ -11,7 +11,9 @@ import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Wand2, Loader2 } from 'lucide-react';
+import {
+  ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Loader2, ListChecks,
+} from 'lucide-react';
 import { saveCurrentAsTemplate, appliedTemplateInfo } from '@/lib/applyTemplate';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
@@ -251,7 +253,7 @@ function SetupPill() {
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-white/[0.07] pt-2.5 text-xs">
             <button type="button" onClick={() => void fill()} disabled={!!filling} className="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 font-semibold text-black disabled:opacity-60">
-              {filling?.endsWith('…') ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />}{filling ?? 'Fill in automatically'}</button>
+              {filling?.endsWith('…') ? <Loader2 className="h-3 w-3 animate-spin" /> : <ListChecks className="h-3 w-3" />}{filling ?? 'Fill in automatically'}</button>
             <button type="button" onClick={() => setOpen(false)} className="ml-auto text-text-dim hover:text-text">Close</button>
           </div>
         </div>

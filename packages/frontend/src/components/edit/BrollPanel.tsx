@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronDown, Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus, UserRound,
+  ChevronDown, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus, UserRound,
 } from 'lucide-react';
 import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, resolveOut, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
 import { GradeTiles, TransitionTiles } from './TransitionTiles';
@@ -472,7 +472,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
             disabled={!canAuto || autoBusy}
             className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-40"
           >
-            {autoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+            {autoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
             {autoBusy ? 'Working…' : brolls.length ? 'Redo' : 'Generate'}
           </button>
         </div>

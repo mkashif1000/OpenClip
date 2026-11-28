@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Scissors, Wand2 } from 'lucide-react';
+import {
+  Scissors, Clapperboard,
+} from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { useStyleStore } from '@/stores/styleStore';
 import type { AutoLength } from '@/services/autoEdit';
@@ -136,7 +138,7 @@ export function ManualClip({ open = false }: { open?: boolean } = {}) {
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void start(true)} disabled={busy || !project}
             className="flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-black disabled:opacity-50">
-            <Wand2 className="h-4 w-4" /> Auto edit
+            <Clapperboard className="h-4 w-4" /> Auto edit
           </button>
           <button type="button" onClick={() => void start(false)} disabled={busy || !project}
             className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm font-medium text-text ring-1 ring-white/15 hover:bg-white/15 disabled:opacity-50">

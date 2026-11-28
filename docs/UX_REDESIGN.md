@@ -93,3 +93,10 @@ After each stage:
 - a browser check at three sizes;
 - restart `run.bat`;
 - a local commit on `ux-redesign` (no push).
+
+## 5. Owner rules added after stage 1 (2026-11-28)
+
+- No sparkle or magic-wand icons anywhere; icons say what the action does.
+- The Get clips card asks how many clips and how long before anything runs (shared with the clip finder, remembered).
+- The "Fix words the transcript gets wrong" feature is removed.
+- Design skills for this work live in `.claude/skills/` (local): frontend-design, design-critique, ux-copy, accessibility-review, design-system, and openclip-ux (these rules).

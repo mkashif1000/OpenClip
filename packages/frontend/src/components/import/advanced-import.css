@@ -421,3 +421,36 @@
 @container advanced-import (min-width: 900px) {
   .advanced-import .import-grid[data-ready="true"] > .advanced-import-steps:has(.advanced-step-card:not(.import-step-compact)) { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ─── Get clips: how many clips and how long (picked before anything runs) ─── */
+.advanced-import .clip-choices { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.advanced-import .clip-choices:disabled { opacity: .55; }
+.advanced-import .clip-choices-group { display: grid; gap: 8px; min-width: 0; }
+.advanced-import .clip-choices-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.advanced-import .clip-choices-label { color: var(--color-text); font-size: 13px; font-weight: 550; line-height: 1.5; }
+.advanced-import .clip-choices-note { color: var(--color-text-muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.advanced-import .clip-choice-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.advanced-import .clip-choice {
+  min-width: 44px; min-height: 40px; padding: 0 14px; border-radius: 10px;
+  border: 1px solid #eceef21c; background: #eceef203; color: var(--color-text-muted);
+  font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.advanced-import .clip-choice:hover:not(:disabled) { color: var(--color-text); border-color: #eceef238; }
+.advanced-import .clip-choice:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.advanced-import .clip-choice--on { background: var(--color-accent); border-color: var(--color-accent); color: #1a1408; font-weight: 650; }
+.advanced-import .clip-choice--on:hover:not(:disabled) { color: #1a1408; border-color: var(--color-accent); }
+.advanced-import .get-clips-divider { height: 1px; background: var(--color-border); }
+@media (prefers-reduced-motion: reduce) { .advanced-import .clip-choice { transition: none; } }
+/* Hierarchy: section headings ("Clips", "Transcript") above their sub-labels; solid yellow is kept
+   for the one main action (Get clips), so picked chips use a tinted outline instead. */
+.advanced-import .advanced-subtitles .advanced-transcribe-providers > legend { color: var(--color-text); font-size: 14px; font-weight: 600; }
+.advanced-import .clip-choices-label { color: var(--color-text-muted); font-weight: 500; }
+.advanced-import .clip-choice--on,
+.advanced-import .clip-choice--on:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 14%, transparent); border-color: var(--color-accent); color: var(--color-text); font-weight: 600; }
+.advanced-import .advanced-transcribe-generate .advanced-import-button--primary { min-height: 44px; padding-inline: 22px; font-size: 14px; font-weight: 650; }
+@media (max-width: 639px) {
+  .advanced-import .advanced-transcribe-actions { flex-direction: column; align-items: stretch; }
+  .advanced-import .advanced-transcribe-generate,
+  .advanced-import .advanced-transcribe-generate .advanced-import-button--primary { width: 100%; justify-content: center; }
+}

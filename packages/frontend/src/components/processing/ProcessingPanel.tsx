@@ -3,11 +3,7 @@ import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
 import { useLibrary } from '@/components/broll/BrollLibrary';
 import { useState, useEffect } from 'react';
 import {
-  Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
-  Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2,
-  AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle,
-  Search, ArrowUpDown, Heart, Bookmark, ChevronDown, FolderPlus,
-  ImageDown,
+  Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare, Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2, AudioLines, Film, Captions, Monitor, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle, Search, ArrowUpDown, Heart, Bookmark, ChevronDown, FolderPlus, ImageDown,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -594,7 +590,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 disabled={isProcessing || !hasTranscript}
               />
               <OptionToggle
-                icon={<Wand2 className="w-3.5 h-3.5" />}
+                icon={<AudioLines className="w-3.5 h-3.5" />}
                 title="Enhance speech"
                 subtitle="Reduces hum, hiss and room noise, and evens out the voice."
                 checked={!!styles.export.clean_audio}

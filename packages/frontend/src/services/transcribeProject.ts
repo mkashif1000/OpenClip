@@ -27,10 +27,8 @@ export async function transcribeProject(project: Project, opts: {
     const { transcribeVideo } = await import('./whisperService');
     result = await transcribeVideo(args);
   }
-  // Your word fixes ("open clip" → "OpenClip") apply to every new transcript.
-  const { applyWordFixes } = await import('@/lib/wordFixes');
-  const srtText = applyWordFixes(result.srtText);
-  const words = result.words.map((w) => ({ ...w, text: applyWordFixes(w.text) }));
+  const srtText = result.srtText;
+  const words = result.words;
   if (!words.length) throw new Error('No speech detected in the video');
 
   const label = opts.engine === 'assemblyai' ? 'AI Transcript (AssemblyAI).srt' : 'AI Transcript (Whisper).srt';
