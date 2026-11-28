@@ -1,6 +1,6 @@
 // Synthetic rendering + actual Process controls. No real face-accuracy claims.
 import { createRoot } from 'react-dom/client';
-import { ProcessingPanel } from '../src/components/processing/ProcessingPanel';
+import { FramingOptions } from '../src/components/processing/ClipOptions';
 import { useProjectStore } from '../src/stores/projectStore';
 import { useStyleStore } from '../src/stores/styleStore';
 import { useProcessingStore } from '../src/stores/processingStore';
@@ -97,7 +97,8 @@ async function main() {
     file_id: 'synthetic', filename: 'synthetic.mp4', file_type: 'video', path: 'synthetic', size_bytes: 0,
   } } });
   useStyleStore.setState({ styles });
-  createRoot(document.getElementById('root')!).render(<ProcessingPanel />);
+  // The framing choices now live in Templates → Video → Framing.
+  createRoot(document.getElementById('root')!).render(<section aria-label="Framing"><h3>Framing</h3><FramingOptions /></section>);
   Object.assign(window, { splitFixture: { render, reference,
     settings: () => useStyleStore.getState().styles.export,
     saved: async () => (await dbGetStyles(id)).export,

@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { BrollSourcesEditor } from '@/components/broll/BrollSourcesEditor';
 import {
   AudioLines, Check, ExternalLink, Eye, EyeOff, Film, HardDrive,
   Image, Info, ShieldAlert, TriangleAlert, type LucideIcon,
@@ -195,6 +196,7 @@ export function SettingsConnections({ section }: { section: 'transcription' | 'f
             onSave={setGoogleClientId}
             onRemove={() => setGoogleClientId('')}
           />
+          <BrollSourcesEditor />
         </div>
       )}
       <p className="settings-connections-footnote">

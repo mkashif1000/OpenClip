@@ -108,8 +108,9 @@ async function searchOpenverse(q: string, signal?: AbortSignal): Promise<ImageRe
 }
 
 /** Search both sources and interleave the results (Commons first: better for names and news). */
-export async function searchImages(q: string, signal?: AbortSignal): Promise<ImageResult[]> {
-  const key = q.trim().toLowerCase();
+export async function searchImages(q: string, signal?: AbortSignal, providers: Array<'commons' | 'openverse'> = ['commons', 'openverse']): Promise<ImageResult[]> {
+  const only = providers.length === 1 ? providers[0] : null;
+  const key = `${only ? `${only}:` : ''}${q.trim().toLowerCase()}`;
   const cache = readCache();
   const hit = cache[key];
   if (hit && Date.now() - hit.at < 3 * 86_400_000 && hit.r.length) return hit.r;
@@ -119,8 +120,8 @@ export async function searchImages(q: string, signal?: AbortSignal): Promise<Ima
     return signal && 'any' in AbortSignal ? (AbortSignal as unknown as { any: (s: AbortSignal[]) => AbortSignal }).any([signal, t]) : t;
   };
   const [a, b] = await Promise.all([
-    searchCommons(q, within()).catch(() => [] as ImageResult[]),
-    searchOpenverse(q, within()).catch(() => [] as ImageResult[]),
+    providers.includes('commons') ? searchCommons(q, within()).catch(() => [] as ImageResult[]) : Promise.resolve([] as ImageResult[]),
+    providers.includes('openverse') ? searchOpenverse(q, within()).catch(() => [] as ImageResult[]) : Promise.resolve([] as ImageResult[]),
   ]);
   signal?.throwIfAborted();
   const out: ImageResult[] = [];

@@ -14,6 +14,10 @@ const COMMON = new Set([
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
   'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
   'english', 'internet', 'tv', 'ceo', 'ai', 'usa', 'us', 'uk', 'eu', 'covid', 'christmas', 'easter',
+  // Groups of people, not someone you can show a photo of.
+  'democrat', 'democrats', 'republican', 'republicans', 'liberal', 'liberals', 'conservative', 'conservatives',
+  'american', 'americans', 'british', 'european', 'europeans', 'chinese', 'russian', 'russians', 'indian', 'indians',
+  'christian', 'christians', 'muslim', 'muslims', 'jewish', 'catholic', 'catholics', 'black', 'white', 'asian', 'latino',
   'the', 'a', 'an', 'and', 'but', 'so', 'or', 'if', 'when', 'what', 'why', 'how', 'who', 'this', 'that', 'it', 'he', 'she', 'we', 'they', 'you',
 ]);
 // Short joining words allowed inside a multi-word name ("Bank of America", "Leonardo da Vinci").
@@ -51,7 +55,10 @@ export function spokenNames(words: WhisperWord[], from = -Infinity, to = Infinit
     if (multi || (!sentenceStart && w.length >= 3)) out.push({ name, t0: list[i].t0, t1 });
     i = j;
   }
-  // Each name once (first time it's said).
+  // Each name once (first time it's said), and a short form of a full name said
+  // in the same clip ("Elon" after "Elon Musk") is the same person.
   const seen = new Set<string>();
-  return out.filter((n) => { const k = n.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const unique = out.filter((n) => { const k = n.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  return unique.filter((n) => !unique.some((m) => m !== n && m.name.length > n.name.length
+    && m.name.toLowerCase().split(' ').includes(n.name.toLowerCase())));
 }

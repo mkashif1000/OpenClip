@@ -96,80 +96,77 @@ export async function generateAutoBroll(opts: {
   if (!spans.length) return { items: [], missed: [], source: 'none' };
 
   const { fetchBrollClip } = await import('./brollService');
-  const hasStock = !!(pexelsKey || pixabayKey);
+  const { namedPhoto, searchImages, downloadImage } = await import('./imageSearch');
+  const { enabledBrollSources } = await import('@/lib/brollSources');
+  // Your sources, in your order (B-roll tool → Sources). Each is tried until one has something.
+  const order = enabledBrollSources();
   const usedLib = new Set<string>();
-  const keys = { pexels: pexelsKey || undefined, pixabay: pixabayKey || undefined };
   const exclude = new Set<string>();
   const items: ClipBroll[] = [];
   const missed: string[] = [];
+  const newId = (i: number) => `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`;
+  const firstPhoto = async (found: import('./imageSearch').ImageResult[]) => {
+    for (const cand of found.slice(0, 4)) { try { return await downloadImage(cand); } catch { /* next */ } }
+    return null;
+  };
   for (let i = 0; i < spans.length; i++) {
     signal?.throwIfAborted();
     const span = spans[i];
+    const named = !!(span as { named?: boolean }).named;
+    const len = span.end - span.start;
     onStatus?.(`Finding “${span.query}” (${i + 1}/${spans.length})`);
-    // Your own library first: a tagged photo of the exact person or place beats stock.
-    const lib = libraryCount ? await matchLibrary(span.query, { exclude: usedLib }) : null;
-    if (lib) {
-      usedLib.add(lib.id);
-      const len = lib.kind === 'video' && lib.duration ? Math.min(span.end - span.start, lib.duration) : span.end - span.start;
-      items.push({
-        id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-        startSec: span.start, endSec: span.start + len, fileId: lib.fileId,
-        label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind === 'image' ? 'image' : 'video', transition, grade: opts.grade,
-      });
-      continue;
-    }
-    // A named person, company or place: the photo from their Wikipedia page (stock sites don't have them).
-    if ((span as { named?: boolean }).named) {
-      const { namedPhoto, searchImages, downloadImage } = await import('./imageSearch');
-      let file: File | null = null;
-      const hit = await namedPhoto(span.query, signal).catch(() => null);
-      if (hit) { try { file = await downloadImage(hit); } catch { /* try a search */ } }
-      if (!file) {
-        for (const cand of (await searchImages(span.query, signal).catch(() => [])).slice(0, 4)) {
-          try { file = await downloadImage(cand); break; } catch { /* next */ }
+    let done = false;
+    for (const src of order) {
+      if (done) break;
+      try {
+        if (src === 'library') {
+          if (!libraryCount) continue;
+          const lib = await matchLibrary(span.query, { exclude: usedLib });
+          if (!lib) continue;
+          usedLib.add(lib.id);
+          const l = lib.kind === 'video' && lib.duration ? Math.min(len, lib.duration) : len;
+          items.push({ id: newId(i), startSec: span.start, endSec: span.start + l, fileId: lib.fileId,
+            label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind === 'image' ? 'image' : 'video', transition, grade: opts.grade });
+          done = true;
+        } else if (src === 'wikipedia') {
+          // Only for a named person, company or place.
+          if (!named) continue;
+          const hit = await namedPhoto(span.query, signal).catch(() => null);
+          const file = hit ? await downloadImage(hit).catch(() => null) : null;
+          if (!file) continue;
+          const fileId = await saveBrollFile(project.project_id, clip.clip_id, file);
+          items.push({ id: newId(i), startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
+          done = true;
+        } else if (src === 'pexels' || src === 'pixabay') {
+          // Stock video has no real people or brands: names use the photo sources.
+          const key = src === 'pexels' ? pexelsKey : pixabayKey;
+          if (!key || named) continue;
+          const keys = { [src]: key };
+          let r = await fetchBrollClip(span.query, vertical ? 'portrait' : 'landscape', len, keys, exclude, signal);
+          // Two-word queries are sometimes too specific: retry with the first word.
+          if (!r && span.query.includes(' ')) r = await fetchBrollClip(span.query.split(' ')[0], vertical ? 'portrait' : 'landscape', len, keys, exclude, signal);
+          if (!r) continue;
+          const fileId = await saveBrollFile(project.project_id, clip.clip_id, r.file);
+          items.push({ id: newId(i), startSec: span.start, endSec: span.end, fileId, label: span.query, transition, grade: opts.grade });
+          done = true;
+        } else if (src === 'commons' || src === 'openverse') {
+          let file = await firstPhoto(await searchImages(span.query, signal, [src]).catch(() => []));
+          // Two words can be too specific for a photo search: try the more concrete one alone.
+          if (!file && !named && span.query.includes(' ')) {
+            const words = span.query.split(' ');
+            file = await firstPhoto(await searchImages(words.sort((a, b) => b.length - a.length)[0], signal, [src]).catch(() => []));
+          }
+          if (!file) continue;
+          const fileId = await saveBrollFile(project.project_id, clip.clip_id, file);
+          items.push({ id: newId(i), startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
+          done = true;
         }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') throw err;
+        /* this source failed for this moment: try the next one */
       }
-      if (!file) { missed.push(span.query); continue; }
-      const fileId = await saveBrollFile(project.project_id, clip.clip_id, file);
-      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
-      continue;
     }
-    // No stock key: free photos (no key needed) for this moment.
-    const photo = async () => {
-      const { searchImages, downloadImage } = await import('./imageSearch');
-      const found = await searchImages(span.query, signal).catch(() => []);
-      for (const cand of found.slice(0, 4)) {
-        try { return { file: await downloadImage(cand), title: cand.title }; } catch { /* try the next */ }
-      }
-      return null;
-    };
-    if (!hasStock) {
-      const pic = await photo();
-      if (!pic) { missed.push(span.query); continue; }
-      const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
-      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
-      continue;
-    }
-    let r = await fetchBrollClip(span.query, vertical ? 'portrait' : 'landscape', span.end - span.start, keys, exclude, signal);
-    // Two-word queries are sometimes too specific — retry with the first word.
-    if (!r && span.query.includes(' ')) {
-      r = await fetchBrollClip(span.query.split(' ')[0], vertical ? 'portrait' : 'landscape', span.end - span.start, keys, exclude, signal);
-    }
-    if (!r) {
-      const pic = await photo();
-      if (!pic) { missed.push(span.query); continue; }
-      const fileId = await saveBrollFile(project.project_id, clip.clip_id, pic.file);
-      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
-      continue;
-    }
-    const fileId = await saveBrollFile(project.project_id, clip.clip_id, r.file);
-    items.push({
-      id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-      startSec: span.start,
-      endSec: span.end,
-      fileId,
-      label: span.query,
-    });
+    if (!done) missed.push(span.query);
   }
   return { items, missed, source };
 }

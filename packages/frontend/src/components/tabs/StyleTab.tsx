@@ -11,7 +11,8 @@ import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Wand2, Loader2 } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Wand2, Loader2, Flag } from 'lucide-react';
+import { AudioOptions, BrollAutoOption, CaptionExtraOptions, CardOptions, FramingOptions, HeavyOptions } from '@/components/processing/ClipOptions';
 import { saveCurrentAsTemplate, appliedTemplateInfo } from '@/lib/applyTemplate';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
@@ -36,7 +37,7 @@ import { MUSIC_BEDS } from '@/data/musicBeds';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 
-type GroupId = 'captions' | 'headline' | 'video' | 'sound' | 'brand';
+type GroupId = 'captions' | 'headline' | 'video' | 'sound' | 'cards' | 'brand';
 /** Older links (search, "Edit style") name the old tabs: map them to the groups. */
 const GROUP_OF: Record<string, GroupId> = { captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'brand', sound: 'sound' };
 const SHAPE: Record<string, string> = { match_source: '9:16', vertical_9_16: '9:16', tiktok: '9:16', instagram_reels: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
@@ -107,6 +108,7 @@ export function StyleTab() {
             <div className="space-y-2">
               <Group id="captions" icon={Captions} title="Captions" summary={<CaptionsSummary />} open={open.has('captions')} onToggle={toggle}>
                 <CaptionsPanel history={history} />
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Extras</p><CaptionExtraOptions /></div>
               </Group>
               <Group id="headline" icon={Type} title="Headline" summary={<HeadlineSummary />} open={open.has('headline')} onToggle={toggle}>
                 <TitlePanel history={history} clip={clip} />
@@ -114,9 +116,16 @@ export function StyleTab() {
               <Group id="video" icon={Clapperboard} title="Video" summary={<VideoSummary />} open={open.has('video')} onToggle={toggle}>
                 <LayoutPanel history={history} clip={clip} part="video" />
                 <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Colour</p><ColorPanel history={history} /></div>
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Framing</p><FramingOptions /></div>
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">B-roll</p><BrollAutoOption /></div>
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Heavy extras (slower exports)</p><HeavyOptions /></div>
               </Group>
               <Group id="sound" icon={AudioLines} title="Sound" summary={<SoundSummary />} open={open.has('sound')} onToggle={toggle}>
                 <LayoutPanel history={history} clip={clip} part="sound" />
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Voice and cleanup</p><AudioOptions /></div>
+              </Group>
+              <Group id="cards" icon={Flag} title="Cards" summary={<CardsSummary />} open={open.has('cards')} onToggle={toggle}>
+                <CardOptions />
               </Group>
               <Group id="brand" icon={Palette} title="Brand" summary={<BrandSummary />} open={open.has('brand')} onToggle={toggle}>
                 <div className="space-y-6">
@@ -175,7 +184,12 @@ function VideoSummary() {
 function SoundSummary() {
   const e = useStyleStore((st) => st.styles.export);
   const bed = MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name;
-  return <>{bed ? `Music: ${bed}` : 'No music bed'}{e.sfx_broll ? ' · B-roll cut sounds' : ''}{e.sfx_auto ? ' · pops and whooshes' : ''}</>;
+  return <>{bed ? `Music: ${bed}` : 'No music bed'}{e.remove_silences ? ' · silences cut' : ''}{e.clean_audio ? ' · clean voice' : ''}{e.sfx_broll ? ' · B-roll cut sounds' : ''}{e.sfx_auto ? ' · pops and whooshes' : ''}</>;
+}
+function CardsSummary() {
+  const e = useStyleStore((st) => st.styles.export);
+  const on = [e.intro_card && 'Intro card', e.outro_card && 'End card', e.fade_transitions && 'Fades'].filter(Boolean);
+  return <>{on.length ? on.join(' · ') : 'Off'}</>;
 }
 function BrandSummary() {
   const p = useProjectStore((st) => st.currentProject);

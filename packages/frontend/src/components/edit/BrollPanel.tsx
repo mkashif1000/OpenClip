@@ -23,7 +23,8 @@ import type { BrollCandidate } from '@/services/brollService';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { cn } from '@/lib/cn';
-import { LibraryManager, LibraryPicker, useLibrary } from '@/components/broll/BrollLibrary';
+import { LibraryManager, LibraryPicker } from '@/components/broll/BrollLibrary';
+import { brollSourcesSummary, useBrollSources } from '@/lib/brollSources';
 import type { LibraryItem } from '@/services/brollLibrary';
 import { SlotSearch, type BrollSlot } from '@/components/broll/SlotSearch';
 import { BrollCropModal } from '@/components/broll/BrollCropModal';
@@ -70,7 +71,6 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [libOpen, setLibOpen] = useState(false);
-  const libItems = useLibrary();
   const canAuto = true; // library, stock (with a key) or free photos (no key)
 
   // New clip → fresh panel state.
@@ -256,6 +256,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
     }
     await uploadOwn(file, at, len, atMoment);
   };
+  const sourcesSummary = useBrollSourcesSummary();
   // People, companies and places named in this clip, for a one-tap photo.
   const [names, setNames] = useState<import('@/lib/namedEntities').SpokenName[]>([]);
   const [namedBusy, setNamedBusy] = useState<string | null>(null);
@@ -267,15 +268,32 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
     });
     return () => { live = false; };
   }, [project, clip.start_time, clip.end_time]);
+  // One list: the AI's moments and the names said in the clip, each once, in time order.
+  const suggestions = (() => {
+    const out: Array<{ at: number; query: string; kind: 'name' | 'idea'; duration?: number }> = [];
+    const seen = new Set<string>();
+    const add = (sg: (typeof out)[number]) => { const k = sg.query.trim().toLowerCase(); if (!k || seen.has(k)) return; seen.add(k); out.push(sg); };
+    const looksLikeName = (q: string) => q.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w));
+    for (const n of names) add({ at: n.t0, query: n.name, kind: 'name' });
+    for (const c of cues) add({ at: c.at, query: c.query, kind: looksLikeName(c.query) ? 'name' : 'idea', duration: c.duration });
+    return out.sort((x, y) => x.at - y.at);
+  })();
   const addNamed = async (n: { name: string; t0: number }) => {
     setNamedBusy(n.name); setError(null);
     try {
-      const { namedPhoto, searchImages, downloadImage } = await import('@/services/imageSearch');
+      const [{ namedPhoto, searchImages, downloadImage }, { enabledBrollSources }] = await Promise.all([import('@/services/imageSearch'), import('@/lib/brollSources')]);
       let file: File | null = null;
-      const hit = await namedPhoto(n.name).catch(() => null);
-      if (hit) { try { file = await downloadImage(hit); } catch { /* search instead */ } }
-      if (!file) for (const cand of (await searchImages(n.name).catch(() => [])).slice(0, 4)) { try { file = await downloadImage(cand); break; } catch { /* next */ } }
-      if (!file) { setError(`No photo found for “${n.name}”. Try Search Google above.`); return; }
+      // Photo sources in your order (Sources); stock video has no real people.
+      for (const src of enabledBrollSources()) {
+        if (file) break;
+        if (src === 'wikipedia') {
+          const hit = await namedPhoto(n.name).catch(() => null);
+          if (hit) file = await downloadImage(hit).catch(() => null);
+        } else if (src === 'commons' || src === 'openverse') {
+          for (const cand of (await searchImages(n.name, undefined, [src]).catch(() => [])).slice(0, 4)) { try { file = await downloadImage(cand); break; } catch { /* next */ } }
+        }
+      }
+      if (!file) { setError(`No photo found for “${n.name}” in your sources. Try Search Google above.`); return; }
       const named = new File([file], `${n.name}.${file.name.split('.').pop() || 'jpg'}`, { type: file.type });
       await uploadOwn(named, n.t0, 2.5, true);
     } finally { setNamedBusy(null); }
@@ -443,10 +461,9 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
           <div className="min-w-0">
             <p className="text-sm font-medium text-text">Autofill B-roll</p>
             <p className="mt-0.5 text-[13px] leading-4 text-text-muted">
-              {cues.length
-                ? `${cues.length} AI-suggested ${cues.length === 1 ? 'moment' : 'moments'} for this clip`
-                : 'Finds visual moments from the transcript'}
-              {libItems?.length ? ', your library first' : ''}
+              {suggestions.length
+                ? `${suggestions.length} ${suggestions.length === 1 ? 'suggestion' : 'suggestions'} for this clip. Generate fills them all.`
+                : 'Finds visual moments and names in what’s said'}
             </p>
           </div>
           <button
@@ -459,50 +476,39 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
             {autoBusy ? 'Working…' : brolls.length ? 'Redo' : 'Generate'}
           </button>
         </div>
-        {cues.length > 0 && (
-          <ul className="mt-3 space-y-1.5" aria-label="B-roll moments">
-            {cues.map((c, i) => {
-              const done = filled(c.at);
+        {suggestions.length > 0 && (
+          <ul className="mt-3 space-y-1.5" aria-label="Suggested B-roll" data-testid="broll-suggestions">
+            {suggestions.map((sg) => {
+              const done = filled(sg.at);
               return (
-                <li key={`${c.at}-${i}`} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
-                  <button type="button" onClick={() => onSeek(c.at)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to this moment">
-                    {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <Lightbulb className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
-                    <span className="font-mono text-xs text-text-dim">{fmt(c.at - clip.start_time)}</span>
-                    <span className="truncate text-[13px] text-text">{c.query}</span>
+                <li key={`${sg.kind}-${sg.query}`} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
+                  <button type="button" onClick={() => onSeek(sg.at)} className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    title={sg.kind === 'name' ? 'Named in the clip: jump to where it’s said' : 'Suggested moment: jump there'}>
+                    {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                      : sg.kind === 'name' ? <UserRound className="h-3.5 w-3.5 shrink-0 text-text-dim" /> : <Lightbulb className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
+                    <span className="font-mono text-xs text-text-dim">{fmt(sg.at - clip.start_time)}</span>
+                    <span className="truncate text-[13px] text-text">{sg.query}</span>
                   </button>
-                  <button type="button" onClick={() => { setCursorAt(getPlayhead()); onSeek(c.at); setSlot({ at: c.at, query: c.query, length: c.duration ?? DEFAULT_LEN }); }}
-                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Picture</button>
-                  <button type="button" disabled={!hasKey} title={hasKey ? 'Search stock videos' : 'Needs a free Pexels or Pixabay key'}
-                    onClick={() => { onSeek(c.at); void runSearch(c.query); }}
-                    className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-40">Video</button>
+                  {sg.kind === 'name' ? (
+                    <button type="button" disabled={!!namedBusy} onClick={() => void addNamed({ name: sg.query, t0: sg.at })} title="Adds their photo at this moment"
+                      className="flex shrink-0 items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-50">
+                      {namedBusy === sg.query ? <Loader2 className="h-3 w-3 animate-spin" /> : null} Add photo
+                    </button>
+                  ) : (<>
+                    <button type="button" onClick={() => { setCursorAt(getPlayhead()); onSeek(sg.at); setSlot({ at: sg.at, query: sg.query, length: sg.duration ?? DEFAULT_LEN }); }}
+                      className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Photo</button>
+                    {hasKey && <button type="button" onClick={() => { onSeek(sg.at); void runSearch(sg.query); }}
+                      className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15">Video</button>}
+                  </>)}
                 </li>
               );
             })}
           </ul>
         )}
-        {names.length > 0 && (
-          <div className="mt-3 space-y-1.5" data-testid="named-broll">
-            <p className="text-xs font-medium text-text-muted">Names mentioned</p>
-            <ul className="space-y-1.5" aria-label="Names mentioned">
-              {names.map((n) => {
-                const done = filled(n.t0);
-                return (
-                  <li key={n.name} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
-                    <button type="button" onClick={() => onSeek(n.t0)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to where it's said">
-                      {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <UserRound className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
-                      <span className="font-mono text-xs text-text-dim">{fmt(n.t0 - clip.start_time)}</span>
-                      <span className="truncate text-[13px] text-text">{n.name}</span>
-                    </button>
-                    <button type="button" disabled={!!namedBusy} onClick={() => void addNamed(n)}
-                      className="flex shrink-0 items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-50">
-                      {namedBusy === n.name ? <Loader2 className="h-3 w-3 animate-spin" /> : null} Photo
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        <p className="mt-2.5 text-[11px] text-text-dim">
+          Uses {sourcesSummary}.{' '}
+          <button type="button" onClick={() => useSettingsStore.getState().openSettings('footage')} className="underline underline-offset-2 hover:text-text">Change</button>
+        </p>
         {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
       </div>
 
@@ -812,4 +818,9 @@ function SceneEditor({ item, onPatch, outAspect }: { item: ClipBroll; onPatch: (
       {err && <p role="alert" className="text-xs text-error">{err}</p>}
     </div>
   );
+}
+
+/** "your library, photos of names, stock videos, then free photos". */
+function useBrollSourcesSummary(): string {
+  return brollSourcesSummary(useBrollSources((s) => s.prefs));
 }
