@@ -23,7 +23,7 @@ const parse = (t: string): number | null => {
  * Skip the AI: turn the whole video (or a part you choose) into one clip and
  * go straight to editing it. Captions come from the transcript.
  */
-export function ManualClip() {
+export function ManualClip({ open = false }: { open?: boolean } = {}) {
   const project = useProjectStore((s) => s.currentProject);
   const addClip = useClipStore((s) => s.addClip);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
@@ -101,7 +101,7 @@ export function ManualClip() {
 
   const field = 'w-24 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-sm text-text ring-1 ring-white/10 focus:outline-none focus:ring-white/30';
   return (
-    <details className="advanced-json-import" data-testid="manual-clip">
+    <details className="advanced-json-import" data-testid="manual-clip" open={open || undefined}>
       <summary>Or skip clip finding: auto edit, or edit it yourself</summary>
       <div className="mt-2 space-y-2">
         <p className="text-xs leading-5 text-text-muted">

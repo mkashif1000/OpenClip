@@ -70,10 +70,10 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await expect(page.getByRole('heading', { name: 'Video', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(1);
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('.advanced-step-card[data-state="active"]')).toContainText('Get subtitles');
+  await expect(page.locator('.advanced-step-card[data-state="active"]')).toContainText('Get clips');
   await page.getByRole('button', { name: /AssemblyAI Cloud processing/ }).click();
   await expect(page.getByText('Audio is sent to AssemblyAI for transcription.', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Make transcript', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Get clips', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: /AI On-device Whisper/ }).click();
   await page.getByRole('combobox', { name: 'Transcript language', exact: true }).click();
   await page.getByRole('option', { name: 'English', exact: true }).click();

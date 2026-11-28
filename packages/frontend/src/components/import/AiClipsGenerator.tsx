@@ -86,6 +86,15 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
+  // "Get clips" asked for clips: start as soon as the transcript is ready (only
+  // with a key; without one, the copy-and-paste steps are shown instead).
+  const autoFindClips = useUIStore((s) => s.autoFindClips);
+  useEffect(() => {
+    if (!autoFindClips || !auto || busy || loadingTranscript || !transcript) return;
+    useUIStore.getState().setAutoFindClips(false);
+    void findAuto();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoFindClips, auto, busy, loadingTranscript, transcript]);
 
   // Build the transcript once the SRT exists.
   useEffect(() => {

@@ -15,7 +15,16 @@ interface UIState {
   setVideoTime: (t: number) => void;
   setVideoDuration: (d: number) => void;
   setVideoPlaying: (p: boolean) => void;
+  /** After the transcript: let the AI find clips, or edit the video yourself. Remembered. */
+  findMode: FindMode;
+  setFindMode: (m: FindMode) => void;
+  /** Set by "Get clips": the clip finder starts on its own once the transcript is ready. */
+  autoFindClips: boolean;
+  setAutoFindClips: (v: boolean) => void;
 }
+
+export type FindMode = 'ai' | 'self';
+const FIND_KEY = 'openclip_find_mode';
 
 // Returning users go straight to their workspace
 // instead of clicking through the marketing page every visit.
@@ -41,4 +50,8 @@ export const useUIStore = create<UIState>((set) => ({
   setVideoTime: (t) => set({ videoTime: t }),
   setVideoDuration: (d) => set({ videoDuration: d }),
   setVideoPlaying: (p) => set({ videoPlaying: p }),
+  findMode: read(FIND_KEY) === 'self' ? 'self' : 'ai',
+  setFindMode: (m) => { write(FIND_KEY, m); set({ findMode: m }); },
+  autoFindClips: false,
+  setAutoFindClips: (v) => set({ autoFindClips: v }),
 }));

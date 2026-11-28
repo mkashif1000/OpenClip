@@ -5,13 +5,13 @@ import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import {
   Film, Loader2, Check, ArrowRight, Wand2,
-  Download, RotateCcw, HardDrive, Cpu, Cloud,
+  Download, RotateCcw, HardDrive, Cpu, Cloud, Sparkles, Scissors,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
-import { useUIStore } from '@/stores/uiStore';
+import { useUIStore, type FindMode } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
+import { useModelStatus } from '@/components/models/ModelControls';
 import { SPEECH_MODEL } from '@/services/modelManager';
 import { AiClipsGenerator } from '@/components/import/AiClipsGenerator';
 import { VisualNotesPanel } from '@/components/import/VisualNotesPanel';
@@ -32,6 +32,7 @@ export function ImportTab() {
   const { currentProject } = useProjectStore();
   const { clips, loadJsonClips } = useClipStore();
   const setActiveTab = useUIStore((s) => s.setActiveTab);
+  const findMode = useUIStore((s) => s.findMode);
   const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const previewClip = clips.find((c) => c.clip_id === previewId) ?? [...clips].sort((a, b) => (b.score || 0) - (a.score || 0))[0] ?? null;
@@ -71,7 +72,7 @@ export function ImportTab() {
         <div>
           <h2>Import</h2>
           <p className="advanced-import-intro">
-            Three steps: add a recording, get its transcript, then pick the moments worth posting.
+            Add a video, then press Get clips. It writes the transcript and finds the best moments in one go.
           </p>
         </div>
       </div>
@@ -92,8 +93,8 @@ export function ImportTab() {
         <li>
           <StepCard
             step={2}
-            title="Get subtitles"
-            description="Make a transcript on this computer, or upload an .srt file."
+            title={hasSrt ? 'Transcript' : 'Get clips'}
+            description={hasSrt ? 'The words of your video, used for captions and finding clips.' : 'Check the choices, then press Get clips. Everything runs on this computer unless you pick a cloud service.'}
             done={hasSrt}
             active={currentStep === 'srt'}
             open={isOpen('srt')}
@@ -107,8 +108,8 @@ export function ImportTab() {
         <li>
           <StepCard
             step={3}
-            title="Find clips with AI"
-            description="One click with a free AI key, or copy one prompt into any free chatbot and paste the reply."
+            title={findMode === 'self' ? 'Make your clip' : 'Find the clips'}
+            description={findMode === 'self' ? 'Use the whole video or a part of it, then edit it.' : 'One click with a free AI key, or copy one prompt into any free chatbot and paste the reply.'}
             done={hasClips}
             active={currentStep === 'json'}
             open={isOpen('json')}
@@ -116,6 +117,7 @@ export function ImportTab() {
             summary={hasClips ? <span className="advanced-clips-count"><Check aria-hidden="true" />{clips.length} {clips.length === 1 ? 'clip' : 'clips'} found</span> : null}
           >
             <div className="advanced-clips-flow">
+              {findMode === 'self' && <ManualClip open />}
               <p className="advanced-import-note">The prompt includes your transcript. Pasting it into a chatbot shares that text with the provider you choose.</p>
               <AiClipsGenerator />
               <AskVideo />
@@ -150,7 +152,7 @@ export function ImportTab() {
                   />
                 </div>
               </details>
-              <ManualClip />
+              {findMode !== 'self' && <ManualClip />}
               {clipNotice && (
                 <p role="alert" className="advanced-import-notice text-warning">{clipNotice}</p>
               )}
@@ -344,8 +346,12 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
 
   const hasVideo = !!currentProject?.video_file?.path;
   const hasTranscript = !!currentProject?.whisper_words;
-  const { ready: speechReady } = useModelStatus(SPEECH_MODEL);
+  const { ready: speechReady, refresh: refreshModel } = useModelStatus(SPEECH_MODEL);
   const needsModel = engine === 'local' && speechReady === false;
+  const findMode = useUIStore((s) => s.findMode);
+  const setFindMode = useUIStore((s) => s.setFindMode);
+  const hasAiKey = !!useSettingsStore((s) => s.openrouterKey);
+  const hasSrt = !!currentProject?.srt_file;
 
   const handleDownload = async () => {
     const proj = useProjectStore.getState().currentProject;
@@ -373,10 +379,19 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       openSettings();
       return;
     }
+    const hadTranscript = !!proj.srt_file;
     setRunning(true);
     setError(null);
     setProgress({ pct: 0, detail: 'Starting' });
     try {
+      // The speech model downloads once, as part of the first run.
+      if (engine === 'local') {
+        const { isDownloaded, downloadModel } = await import('@/services/modelManager');
+        if (!(await isDownloaded(SPEECH_MODEL))) {
+          await downloadModel(SPEECH_MODEL, (pct) => setProgress({ pct: 0, detail: `Getting the speech model ready (one time, ${SPEECH_MODEL.sizeMB} MB): ${Math.round(pct)}%` }));
+          refreshModel();
+        }
+      }
       const { transcribeProject } = await import('@/services/transcribeProject');
       const updates = await transcribeProject(proj, {
         engine, language, assemblyaiKey,
@@ -385,6 +400,8 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       // Saved to the database already; this refreshes the open project.
       await updateCurrentProject(updates);
       setProgress({ pct: 100, detail: 'Done' });
+      // First run: carry straight on to finding clips.
+      if (!hadTranscript && findMode === 'ai' && hasAiKey) useUIStore.getState().setAutoFindClips(true);
     } catch (err) {
       console.error('Transcription failed:', err);
       const { isChunkLoadError } = await import('@/lib/chunkReload');
@@ -412,10 +429,18 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
     </button>
   );
 
+  const findBtn = (id: FindMode, title: string, sub: string, icon: React.ReactNode) => (
+    <button type="button" onClick={() => setFindMode(id)} disabled={running} aria-pressed={findMode === id} className="advanced-transcribe-choice">
+      <span className="advanced-transcribe-icon" aria-hidden="true">{icon}</span>
+      <span className="advanced-transcribe-label"><strong>{title}</strong><span>{sub}</span></span>
+      <span className="advanced-transcribe-check" aria-hidden="true">{findMode === id && <Check strokeWidth={2.5} />}</span>
+    </button>
+  );
+
   return (
     <div className="advanced-subtitles">
       <fieldset className="advanced-transcribe-providers">
-        <legend>Transcription provider</legend>
+        <legend>Transcript</legend>
         <div className="advanced-transcribe-options">
           {engineBtn('local', 'AI On-device', 'Whisper · Runs on this computer', <Cpu />)}
           {engineBtn('assemblyai', 'AssemblyAI', 'Cloud processing · Your API key', <Cloud />)}
@@ -433,7 +458,7 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       <div className="advanced-transcribe-info">
         {engine === 'local' ? (
           needsModel
-            ? <ModelPrompt model={SPEECH_MODEL} />
+            ? <p>Runs on this computer. The first time, it downloads the free speech model ({SPEECH_MODEL.sizeMB} MB) and keeps it for next time.</p>
             : <p>Runs on this computer with the speech model you downloaded. Speed depends on the recording length and your hardware.</p>
         ) : (
           <>
@@ -446,6 +471,15 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
           </>
         )}
       </div>
+      {!hasSrt && (
+        <fieldset className="advanced-transcribe-providers">
+          <legend>Then</legend>
+          <div className="advanced-transcribe-options">
+            {findBtn('ai', 'Find the best clips', hasAiKey ? 'The AI picks them by itself (your free key)' : 'Copy one prompt into a free chatbot', <Sparkles />)}
+            {findBtn('self', 'Edit the video myself', 'The whole video or a part, no AI needed', <Scissors />)}
+          </div>
+        </fieldset>
+      )}
       {error && <p role="alert" className="advanced-import-notice text-error">{error}</p>}
 
       {!running ? (
@@ -454,11 +488,11 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
             <button
               type="button"
               onClick={handleGenerate}
-              disabled={!hasVideo || (engine === 'assemblyai' && !assemblyaiKey) || needsModel || (engine === 'local' && speechReady === null)}
+              disabled={!hasVideo || (engine === 'assemblyai' && !assemblyaiKey) || (engine === 'local' && speechReady === null)}
               className="advanced-import-button advanced-import-button--primary"
             >
-              {hasTranscript ? <RotateCcw aria-hidden="true" /> : <Wand2 aria-hidden="true" />}
-              {hasTranscript ? 'Redo transcript' : 'Make transcript'}
+              {hasSrt ? <RotateCcw aria-hidden="true" /> : <Wand2 aria-hidden="true" />}
+              {hasSrt ? (hasTranscript ? 'Redo transcript' : 'Make a word-perfect transcript') : 'Get clips'}
             </button>
             {hasTranscript && (
               <button type="button" onClick={handleDownload} className="advanced-import-button advanced-import-button--secondary">
@@ -467,14 +501,14 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
             )}
           </div>
           <div className="advanced-transcribe-upload">
-            <span>or</span>
+            <span>{hasSrt ? 'or' : 'Have subtitles already?'}</span>
             <FileUploadButton accept=".srt" fileType="srt" label="Upload SRT" variant="ghost" onUploaded={onUploadSrt} />
           </div>
         </div>
       ) : (
         <div className="advanced-transcribe-progress" aria-busy="true">
           <div className="advanced-transcribe-progress-heading">
-            <span><Loader2 aria-hidden="true" className="animate-spin" /> Generating transcript</span>
+            <span><Loader2 aria-hidden="true" className="animate-spin" /> {hasSrt ? 'Writing the transcript' : 'Getting clips: writing the transcript first'}</span>
             <strong>{Math.round(progress?.pct ?? 0)}%</strong>
           </div>
           <div className="advanced-transcribe-track" role="progressbar" aria-label="Transcription progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress?.pct ?? 0}>

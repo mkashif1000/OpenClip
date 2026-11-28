@@ -294,3 +294,8 @@ button.import-source-help { background: none; border: 0; padding: 0; cursor: poi
 .import-link-steps b { color: var(--color-text); }
 .import-link-steps code { font-size: 12px; }
 .import-link-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--color-text-dim); }
+
+/* Phones: the card already says the file stays on this computer, so the badge only shows "Done". */
+@media (max-width: 639px) {
+  .import-source-badge[data-done="false"] { display: none; }
+}

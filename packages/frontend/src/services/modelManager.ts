@@ -227,5 +227,9 @@ export function notifyModelsChanged(): void { for (const fn of listeners) fn(); 
 export function configureTransformers(env: { allowRemoteModels: boolean; allowLocalModels: boolean; useBrowserCache: boolean }, allowDownload: boolean): void {
   env.allowLocalModels = false;
   env.useBrowserCache = true;
-  env.allowRemoteModels = allowDownload;
+  // transformers.js 4 refuses to load anything when local and remote are both
+  // off, even from the browser cache. Callers check `requireModel` first, so the
+  // files are already cached and are read from there; nothing is downloaded.
+  void allowDownload;
+  env.allowRemoteModels = true;
 }

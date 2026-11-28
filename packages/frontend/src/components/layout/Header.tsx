@@ -8,11 +8,12 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 import { cn } from '@/lib/cn';
 import type { TabId } from '@/types';
 
-/** The workspace is a pipeline, so the tabs are numbered steps. */
+/** The workspace is a pipeline, so the tabs are numbered steps: get clips, set the
+ *  look once (every clip), polish one clip, export. */
 const STEPS: { id: TabId; label: string }[] = [
   { id: 'import', label: 'Import' },
-  { id: 'edit', label: 'Edit' },
   { id: 'style', label: 'Templates' },
+  { id: 'edit', label: 'Edit' },
   { id: 'process', label: 'Export' },
 ];
 
@@ -52,7 +53,7 @@ export function Header() {
         onClick={toggleSidebar}
         aria-expanded={sidebarOpen}
         className={cn(
-          'flex min-h-9 min-w-0 max-w-[14rem] shrink items-center gap-2 rounded-lg border px-2.5 text-sm',
+          'flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-sm lg:max-w-[14rem] lg:flex-none',
           sidebarOpen ? 'border-accent/50 bg-accent-soft text-text' : 'border-border-light text-text-muted hover:text-text',
         )}
         title="Your projects"
@@ -62,7 +63,7 @@ export function Header() {
         <span className="truncate">{project?.name ?? 'Projects'}</span>
       </button>
 
-      <nav aria-label="Workspace" className="order-last flex w-full min-w-0 items-center gap-1 md:order-none md:mx-auto md:w-auto">
+      <nav aria-label="Workspace" className="order-last flex w-full min-w-0 items-center gap-1 lg:order-none lg:mx-auto lg:w-auto">
         {STEPS.map(({ id, label }, i) => {
           const active = activeTab === id;
           return (
@@ -72,7 +73,7 @@ export function Header() {
               onClick={() => setActiveTab(id)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'group flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-medium sm:gap-2 sm:px-3 sm:text-sm md:flex-none',
+                'group flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-medium sm:gap-2 sm:px-3 sm:text-sm lg:flex-none',
                 active ? 'bg-panel-light text-text' : 'text-text-muted hover:bg-panel hover:text-text',
               )}
             >
@@ -94,7 +95,7 @@ export function Header() {
       <button
         type="button"
         onClick={() => window.dispatchEvent(new Event('openclip:search'))}
-        className="ml-auto flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border-light px-2.5 text-text-muted hover:text-text md:ml-0"
+        className="flex h-9 shrink-0 items-center gap-2 rounded-lg border border-border-light px-2.5 text-text-muted hover:text-text"
         title="Search every setting (Ctrl+K)"
         aria-label="Search settings"
       >

@@ -66,7 +66,7 @@ export function AppShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
       if (!event.ctrlKey && !event.metaKey) return;
-      const tabs = ['import', 'edit', 'style', 'process'] as const; // = header order
+      const tabs = ['import', 'style', 'edit', 'process'] as const; // = header order
       const index = Number(event.key) - 1;
       if (index >= 0 && index < tabs.length) {
         event.preventDefault();

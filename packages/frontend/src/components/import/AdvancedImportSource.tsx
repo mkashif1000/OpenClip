@@ -353,7 +353,7 @@ export function AdvancedVideoSection({ done, active, file, onUpload }: {
           <h3 id={titleId} className="import-source-title">{done ? 'Your video is ready' : 'Start with the full recording'}</h3>
           {!done && <p className="import-source-description">MP4, MOV, MKV or WEBM. It stays on this computer.</p>}
         </div>
-        <span className="import-source-badge">
+        <span className="import-source-badge" data-done={done}>
           {done ? <Check aria-hidden="true" /> : <HardDrive aria-hidden="true" />}
           {done ? 'Done' : 'Stays on this computer'}
         </span>
