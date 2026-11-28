@@ -97,6 +97,7 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
           options={[{ value: 'none', label: 'None' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
         {exp.music_bed && <>
           <NumberControl label="Music volume" value={Math.round((exp.music_bed_volume ?? 0.14) * 100)} min={2} max={60} unit="%" onChange={(v) => setExp({ music_bed_volume: v / 100 })} />
+          <Toggle label="Lower the music while someone talks" checked={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} />
         </>}
         <Segmented label="Loudness" value={exp.loudness ?? 'standard'} onChange={(v) => setExp({ loudness: v })}
           options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud (shorts)' }]} />

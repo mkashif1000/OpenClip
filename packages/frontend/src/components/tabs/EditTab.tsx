@@ -121,6 +121,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const exportStyles = useStyleStore((s) => s.styles.export);
   const titleShowSeconds = useStyleStore((s) => s.styles.title.show_seconds);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
 
   // Default-select the first clip when one isn't picked.
   useEffect(() => {
@@ -857,6 +858,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 approximate={wordSource === 'subtitles'}
                 autoSec={cutInfo.autoSec}
                 manualCuts={clip.edits?.cutRanges?.length ?? 0}
+                onChange={(patch) => setExportSettings(patch)}
                 onResetManual={() => void updateEdits({ cutRanges: undefined })}
                 onResetAll={() => { void updateClip(clip.clip_id, { edits: {} }); }}
               />
@@ -1213,27 +1215,39 @@ function FramingControl({ focus, auto, finding, onChange, follow, onFollow, onSt
 }
 
 function CleanupTool({
-  enabled, level, phrases, hasWords, approximate, autoSec, manualCuts, onResetManual, onResetAll,
+  enabled, level, phrases, hasWords, approximate, autoSec, manualCuts, onChange, onResetManual, onResetAll,
 }: {
   enabled: boolean; level: 'natural' | 'tight' | 'gapless'; phrases: boolean; hasWords: boolean; approximate: boolean;
   autoSec: number; manualCuts: number;
+  onChange: (p: { remove_silences?: boolean; silence_level?: 'natural' | 'tight' | 'gapless'; remove_filler_phrases?: boolean }) => void;
   onResetManual: () => void; onResetAll: () => void;
 }) {
   return (
     <div className="space-y-4">
-      {/* The automatic cleanup is part of your look (Templates → Sound); this tool is about this clip. */}
-      <div className="flex items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
+      <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
         <span>
-          <span className="block text-sm font-medium text-text">Automatic cleanup: {enabled ? (level === 'tight' ? 'on, fast pacing' : level === 'gapless' ? 'on, no gaps' : 'on') : 'off'}</span>
-          <span className="mt-1 block text-[13px] leading-4 text-text-muted">Cuts dead air, “um / uh” and stutters{enabled && phrases ? ', “you know” / “I mean”' : ''} in every clip.</span>
+          <span className="block text-sm font-medium text-text">Remove silences & filler words</span>
+          <span className="mt-1 block text-[13px] leading-4 text-text-muted">Cuts dead air, “um / uh”, and stutters. Applies to every clip.</span>
         </span>
-        <button type="button" onClick={() => useUIStore.getState().setActiveTab('style')} className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs text-text-muted ring-1 ring-white/15 hover:text-text">
-          Change in Templates
-        </button>
-      </div>
+        <input type="checkbox" className="switch mt-0.5 shrink-0" checked={enabled} disabled={!hasWords} onChange={(e) => onChange({ remove_silences: e.target.checked })} />
+      </label>
       {!hasWords && <p className="text-[13px] text-warning">Add a transcript first — cleanup needs to know where the words are.</p>}
       {enabled && hasWords && (
         <>
+          <div>
+            <p className="mb-1.5 text-xs font-medium text-text-muted">Pacing</p>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-black/25 p-1">
+              {(['natural', 'tight', 'gapless'] as const).map((l) => (
+                <button key={l} type="button" aria-pressed={level === l} onClick={() => onChange({ silence_level: l })} className={cn('rounded-md py-2 text-xs', level === l ? 'bg-white/15 text-text' : 'text-text-muted hover:bg-white/5')}>
+                  {l === 'natural' ? 'Natural' : l === 'tight' ? 'Fast' : 'No gaps'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-3 text-xs text-text-muted">
+            Also cut “you know” / “I mean”
+            <input type="checkbox" className="switch" checked={phrases} onChange={(e) => onChange({ remove_filler_phrases: e.target.checked })} />
+          </label>
           <div className="rounded-xl border border-success/25 bg-success/[.07] p-3 text-xs text-text">
             This clip gets <b>{autoSec.toFixed(1)}s</b> shorter. Press play to hear the result — the preview skips the cuts.
             {approximate && <span className="mt-1 block text-[13px] text-text-muted">Using subtitle timing, so only pauses between lines are cut. Generate an AI transcript to also remove “um/uh” and stutters.</span>}
