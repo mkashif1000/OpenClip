@@ -17,6 +17,8 @@ export interface BrollSpan {
   start: number;
   end: number;
   query: string;
+  /** A named person, company or place: shown with a photo of exactly that. */
+  named?: boolean;
 }
 
 /** How much B-roll: 'dense' = a short cutaway (0.6–1.5 s) on most phrases, like fast podcast shorts. */

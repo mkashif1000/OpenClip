@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  ChevronDown, Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus,
+  ChevronDown, Wand2, Search, Loader2, Trash2, Lightbulb, Play, AlertTriangle, Check, ImagePlus, UserRound,
 } from 'lucide-react';
 import { BROLL_PLACEMENTS, BROLL_TRANSITIONS, resolveOut, type BrollPlacement } from '@viral-clipper/shared/rendering/brollFx';
 import { GradeTiles, TransitionTiles } from './TransitionTiles';
@@ -256,6 +256,30 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
     }
     await uploadOwn(file, at, len, atMoment);
   };
+  // People, companies and places named in this clip, for a one-tap photo.
+  const [names, setNames] = useState<import('@/lib/namedEntities').SpokenName[]>([]);
+  const [namedBusy, setNamedBusy] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([import('@/services/wordTimeline'), import('@/lib/namedEntities')]).then(async ([wt, ne]) => {
+      const tl = await wt.loadProjectWords(project).catch(() => null);
+      if (live) setNames(tl?.words.length ? ne.spokenNames(tl.words, clip.start_time, clip.end_time) : []);
+    });
+    return () => { live = false; };
+  }, [project, clip.start_time, clip.end_time]);
+  const addNamed = async (n: { name: string; t0: number }) => {
+    setNamedBusy(n.name); setError(null);
+    try {
+      const { namedPhoto, searchImages, downloadImage } = await import('@/services/imageSearch');
+      let file: File | null = null;
+      const hit = await namedPhoto(n.name).catch(() => null);
+      if (hit) { try { file = await downloadImage(hit); } catch { /* search instead */ } }
+      if (!file) for (const cand of (await searchImages(n.name).catch(() => [])).slice(0, 4)) { try { file = await downloadImage(cand); break; } catch { /* next */ } }
+      if (!file) { setError(`No photo found for “${n.name}”. Try Search Google above.`); return; }
+      const named = new File([file], `${n.name}.${file.name.split('.').pop() || 'jpg'}`, { type: file.type });
+      await uploadOwn(named, n.t0, 2.5, true);
+    } finally { setNamedBusy(null); }
+  };
   const [slot, setSlot] = useState<BrollSlot | null>(null);
   const [cursorAt, setCursorAt] = useState(0);
   useEffect(() => { if (openSlot) { setCursorAt(openSlot.at); setSlot(openSlot); onSlotOpened?.(); } }, [openSlot]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -455,6 +479,29 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
               );
             })}
           </ul>
+        )}
+        {names.length > 0 && (
+          <div className="mt-3 space-y-1.5" data-testid="named-broll">
+            <p className="text-xs font-medium text-text-muted">Names mentioned</p>
+            <ul className="space-y-1.5" aria-label="Names mentioned">
+              {names.map((n) => {
+                const done = filled(n.t0);
+                return (
+                  <li key={n.name} className="flex items-center gap-2 rounded-lg bg-black/25 py-1.5 pl-2.5 pr-1.5 ring-1 ring-white/[.07]">
+                    <button type="button" onClick={() => onSeek(n.t0)} className="flex min-w-0 flex-1 items-center gap-2 text-left" title="Jump to where it's said">
+                      {done ? <Check className="h-3.5 w-3.5 shrink-0 text-success" /> : <UserRound className="h-3.5 w-3.5 shrink-0 text-text-dim" />}
+                      <span className="font-mono text-xs text-text-dim">{fmt(n.t0 - clip.start_time)}</span>
+                      <span className="truncate text-[13px] text-text">{n.name}</span>
+                    </button>
+                    <button type="button" disabled={!!namedBusy} onClick={() => void addNamed(n)}
+                      className="flex shrink-0 items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-xs text-text hover:bg-white/15 disabled:opacity-50">
+                      {namedBusy === n.name ? <Loader2 className="h-3 w-3 animate-spin" /> : null} Photo
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
         {status && <p className="mt-2.5 flex items-start gap-1.5 text-[13px] leading-4 text-success"><Check className="mt-px h-3 w-3 shrink-0" />{status}</p>}
       </div>

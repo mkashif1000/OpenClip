@@ -61,7 +61,8 @@ export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxL
   const brollRule = wantBroll
     ? `- For each clip add 2–5 "broll" cues: moments where a stock-footage cutaway would help the viewer SEE what is being said.
   - "at" is the transcript timestamp where the cutaway should start (inside the clip, never in the first 3 seconds or last 2 seconds).
-  - "query" is a short, CONCRETE, filmable search term in English for a stock video site (Pexels/Pixabay): nouns + action/setting, e.g. "stock market chart", "person running sunrise", "doctor hospital hallway", "money counting hands". Never abstract words ("success", "idea", "mindset"), never names of real people or brands.
+  - "query" is a short, CONCRETE, filmable search term in English for a stock video site (Pexels/Pixabay): nouns + action/setting, e.g. "stock market chart", "person running sunrise", "doctor hospital hallway", "money counting hands". Never abstract words ("success", "idea", "mindset").
+  - When the speaker names a specific person, company, product or place, add a cue at that moment whose "query" is exactly that name (e.g. "Elon Musk", "Tesla", "Tokyo"): a photo of them will be shown.
   - Space the cues at least 6 seconds apart.
 `
     : '';

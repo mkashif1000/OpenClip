@@ -67,17 +67,31 @@ export async function generateAutoBroll(opts: {
   let spans: Array<{ start: number; end: number; query: string }> = [];
   let source: AutoBrollResult['source'] = 'none';
 
+  const { loadProjectWords } = await import('./wordTimeline');
+  const timeline = await loadProjectWords(project).catch(() => null);
+  // People, companies and places that are named get a photo of exactly them, placed when they're said.
+  let nameSpans: typeof spans = [];
+  if (timeline?.words.length) {
+    const { spokenNames } = await import('@/lib/namedEntities');
+    const names = spokenNames(timeline.words, clip.start_time, clip.end_time);
+    nameSpans = planBrollFromCues(names.map((n) => ({ at: n.t0, query: n.name, duration: 2.5 })), clip.start_time, clip.end_time,
+      { ...dens, avoidRanges: opts.avoidRanges, minGapSec: Math.min(dens.minGapSec ?? 4, 3) })
+      .map((sp) => ({ ...sp, named: true }));
+  }
+  const around = [...(opts.avoidRanges ?? []), ...nameSpans];
   if (clip.brollCues?.length) {
-    spans = planBrollFromCues(clip.brollCues, clip.start_time, clip.end_time, { ...dens, avoidRanges: opts.avoidRanges });
+    spans = planBrollFromCues(clip.brollCues, clip.start_time, clip.end_time, { ...dens, avoidRanges: around })
+      // AI picks written as a name ("Elon Musk", "Tesla") are photos of that name, not stock footage.
+      .map((sp) => ({ ...sp, named: sp.query.trim().split(/\s+/).every((w) => /^\p{Lu}/u.test(w)) }));
     if (spans.length) source = 'ai';
   }
-  if (!spans.length) {
-    const { loadProjectWords } = await import('./wordTimeline');
-    const timeline = await loadProjectWords(project);
-    if (timeline?.words.length) {
-      spans = planBroll(timeline.words, clip.start_time, clip.end_time, { ...dens, avoidRanges: opts.avoidRanges });
-      if (spans.length) source = 'transcript';
-    }
+  if (!spans.length && timeline?.words.length) {
+    spans = planBroll(timeline.words, clip.start_time, clip.end_time, { ...dens, avoidRanges: around });
+    if (spans.length) source = 'transcript';
+  }
+  if (nameSpans.length) {
+    spans = [...nameSpans, ...spans].sort((a, b) => a.start - b.start);
+    if (source === 'none') source = 'transcript';
   }
   if (!spans.length) return { items: [], missed: [], source: 'none' };
 
@@ -102,6 +116,22 @@ export async function generateAutoBroll(opts: {
         startSec: span.start, endSec: span.start + len, fileId: lib.fileId,
         label: lib.name.replace(/\.[^.]+$/, ''), kind: lib.kind === 'image' ? 'image' : 'video', transition, grade: opts.grade,
       });
+      continue;
+    }
+    // A named person, company or place: the photo from their Wikipedia page (stock sites don't have them).
+    if ((span as { named?: boolean }).named) {
+      const { namedPhoto, searchImages, downloadImage } = await import('./imageSearch');
+      let file: File | null = null;
+      const hit = await namedPhoto(span.query, signal).catch(() => null);
+      if (hit) { try { file = await downloadImage(hit); } catch { /* try a search */ } }
+      if (!file) {
+        for (const cand of (await searchImages(span.query, signal).catch(() => [])).slice(0, 4)) {
+          try { file = await downloadImage(cand); break; } catch { /* next */ }
+        }
+      }
+      if (!file) { missed.push(span.query); continue; }
+      const fileId = await saveBrollFile(project.project_id, clip.clip_id, file);
+      items.push({ id: `broll_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`, startSec: span.start, endSec: span.end, fileId, label: span.query, kind: 'image', transition, grade: opts.grade });
       continue;
     }
     // No stock key: free photos (no key needed) for this moment.

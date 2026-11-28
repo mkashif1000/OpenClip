@@ -169,3 +169,34 @@ export async function downloadImage(r: ImageResult): Promise<File> {
 export function googleImagesUrl(q: string): string {
   return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`;
 }
+
+/**
+ * A photo of a named person, company or place: the picture from its Wikipedia
+ * page (the portrait or logo people expect), found by a free Wikipedia search.
+ * Null when Wikipedia has no page with a picture for that name.
+ */
+export async function namedPhoto(name: string, signal?: AbortSignal): Promise<ImageResult | null> {
+  const search = new URL('https://en.wikipedia.org/w/api.php');
+  Object.entries({
+    action: 'query', format: 'json', origin: '*', generator: 'search', gsrsearch: name, gsrlimit: '8',
+    prop: 'pageimages', piprop: 'original|thumbnail', pithumbsize: '1200',
+  }).forEach(([k, v]) => search.searchParams.set(k, v));
+  const data = await getJson<{ query?: { pages?: Record<string, { pageid: number; title: string; index?: number; original?: { source: string; width: number; height: number }; thumbnail?: { source: string; width: number; height: number } }> } }>(search, signal);
+  const pages = Object.values(data?.query?.pages ?? {}).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  // The best match that has a picture. A one-word name in a video is usually the
+  // company ("Tesla" → Tesla, Inc., "Apple" → Apple Inc.), not the scientist or the fruit.
+  const words = name.toLowerCase().split(/\s+/);
+  const n = name.toLowerCase().trim();
+  const withPic = pages.filter((p) => (p.thumbnail || p.original) && words.some((w) => p.title.toLowerCase().includes(w)));
+  const company = (t: string) => t.startsWith(`${n},`) || t.startsWith(`${n} inc`) || t.startsWith(`${n} (company)`) || t === `${n} corporation` || t === `${n} motors`;
+  const page = (words.length === 1 ? withPic.find((p) => company(p.title.toLowerCase())) : undefined)
+    ?? withPic.find((p) => p.title.toLowerCase() === n)
+    ?? withPic[0];
+  if (!page) return null;
+  const img = page.thumbnail ?? page.original!;
+  return {
+    id: `wikipedia:${page.pageid}`, provider: 'commons', thumb: img.source, url: img.source,
+    fallbackUrl: page.original?.source, title: page.title, width: img.width, height: img.height,
+    page: `https://en.wikipedia.org/?curid=${page.pageid}`,
+  };
+}
