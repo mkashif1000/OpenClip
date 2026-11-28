@@ -4,13 +4,13 @@
  * gameplay), then turn the guesses into segments whose switches land on the
  * real cut frame. Runs on this computer with the face-detection model.
  */
-import type { LayoutSegment, Rect01 } from '@viral-clipper/shared/rendering/geometry';
+import { fillCrop, screenSplitFor, type LayoutSegment, type Rect01 } from '@viral-clipper/shared/rendering/geometry';
 import { getFaceDetector } from './faceTracker';
 import { decodeClipFrames } from './mp4Decoder';
 import { detectScreenShareFaces } from './screenShareDetector';
 import { buildAutoSplitCrops, selectAutoSplitFaces } from './autoSplitPolicy';
 import {
-  boxEdgeScore, buildLayoutSegments, cornerFace, estimateCameraBox, findCameraBox, thumbDifference,
+  boxEdgeScore, buildLayoutSegments, cornerFace, smoothFacePath, estimateCameraBox, findCameraBox, screenContentArea, thumbDifference,
   type AutoLayoutChoice, type FaceBox, type LayoutSample,
 } from './layoutPlanner';
 
@@ -27,7 +27,6 @@ export interface DetectLayoutsOptions {
   onProgress?: (fraction: number) => void;
 }
 
-const FULL: Rect01 = { x: 0, y: 0, w: 1, h: 1 };
 const THUMB_W = 32, THUMB_H = 18;
 
 /** Share of 8×8 blocks (away from the face) with almost no texture: screens have lots, camera shots few. */
@@ -99,7 +98,9 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
             || (!bigFace && clear.length === 1 && cf.w < 0.13 && flatShare(gray, W, H, cf) > 0.3);
           if (looksLikeScreen) {
             const cam = box ?? estimateCameraBox(cf, sourceWidth / sourceHeight);
-            sample = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [FULL, cam] : [cam, FULL] };
+            // The shared part of the screen (black bars and the camera box left out).
+            const area = screenContentArea(gray, W, H, cam);
+            sample = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [area, cam] : [cam, area] };
           }
         }
       }
@@ -110,6 +111,21 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
         if (people && want && choices.includes(want)) {
           const crops = buildAutoSplitCrops(people, sourceWidth, sourceHeight, 1080, 1920);
           if (crops) sample = { t: times[i], layout: want, crops };
+        }
+      }
+      if (sample.layout === 'fill') {
+        // One person: frame the face itself (the biggest clear face), with a
+        // little room on the side they're looking at; a profile's head box
+        // alone would put the face at the edge.
+        const best = full
+          .map((d) => ({ d, conf: Math.max(...(d.categories ?? []).map((c) => c.score), 0), b: d.boundingBox! }))
+          .filter((x) => x.b && x.conf >= 0.6)
+          .sort((a, b) => b.b.width * b.b.height - a.b.width * a.b.height)[0];
+        if (best) {
+          const cx = (best.b.originX + best.b.width / 2) / W, cy = (best.b.originY + best.b.height / 2) / H;
+          const nose = best.d.keypoints?.[2];
+          const fx = nose && nose.x > 0 && nose.x < 1 ? nose.x * 0.7 + cx * 0.3 + 0.25 * (nose.x - cx) : cx;
+          sample = { t: times[i], layout: 'fill', crops: [fillCrop({ x: fx, y: cy }, sourceWidth / sourceHeight)], focus: { x: fx, y: cy } };
         }
       }
       samples[i] = sample;
@@ -136,7 +152,8 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
           ctx.drawImage(frame, 0, 0, W, H);
           if (boxEdgeScore(grayOf(), W, H, cam) >= 0.6) {
             const i = unsure[j];
-            samples[i] = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [FULL, cam] : [cam, FULL] };
+            const area = screenContentArea(grayOf(), W, H, cam);
+            samples[i] = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [area, cam] : [cam, area] };
           }
           onProgress?.(0.9 + ((j + 1) / recheck.length) * 0.05);
         },
@@ -166,6 +183,8 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
     // Into a screen share: the host's camera box often fades in after the
     // cut. Switch when the box is really there, not on an empty corner.
     const into = segments[k].layout === insetLayout ? segments[k].crops?.[insetIdx] : undefined;
+    const outOf = !into && segments[k - 1].layout === insetLayout ? segments[k - 1].crops?.[insetIdx] : undefined;
+    const watch = into ?? outOf;
     const camScores: number[] = [];
     try {
       await decodeClipFrames({
@@ -173,7 +192,7 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
         frameTimes: { at: (j) => frameTimes[j], total: frameTimes.length },
         onFrame: (frame, j) => {
           tctx.drawImage(frame, 0, 0, THUMB_W, THUMB_H); sigs[j] = tctx.getImageData(0, 0, THUMB_W, THUMB_H).data; stamps[j] = frame.timestamp / 1e6;
-          if (into) { ctx.drawImage(frame, 0, 0, W, H); camScores[j] = boxEdgeScore(grayOf(), W, H, into); }
+          if (watch) { ctx.drawImage(frame, 0, 0, W, H); camScores[j] = boxEdgeScore(grayOf(), W, H, watch); }
         },
       });
     } catch (err) {
@@ -196,12 +215,27 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
       for (let j = Math.max(1, pick); j + 2 < camScores.length; j++) {
         if (camScores[j] >= 0.6 && camScores[j + 1] >= 0.6 && camScores[j + 2] >= 0.6) { pick = j; break; }
       }
+    } else if (outOf) {
+      // First frame where the box is gone for three frames running (it may fade out before the cut).
+      for (let j = 1; j + 2 < camScores.length; j++) {
+        if (camScores[j] < 0.6 && camScores[j + 1] < 0.6 && camScores[j + 2] < 0.6) { if (pick < 0 || j < pick) pick = j; break; }
+      }
     }
     if (pick > 0) {
       // Switch on that frame (its real timestamp).
       const cut = Number.isFinite(stamps[pick]) ? stamps[pick] : frameTimes[pick];
       if (cut > segments[k - 1].start && cut < segments[k].end) { segments[k - 1].end = cut; segments[k].start = cut; }
     }
+  }
+  // One person: a smooth path along the face for each stretch.
+  for (const sg of segments) {
+    if (sg.layout !== 'fill') continue;
+    const pts = samples.filter((p) => p?.layout === 'fill' && p.focus && p.t >= sg.start && p.t < sg.end).map((p) => ({ t: p.t, ...p.focus! }));
+    if (pts.length >= 2) sg.path = smoothFacePath(pts);
+  }
+  // Screen share: the screen pane is as tall as the shared area needs to fill the width.
+  for (const sg of segments) {
+    if (sg.layout === 'screen' && sg.crops?.[0]) sg.split = screenSplitFor(sg.crops[0], sourceWidth / sourceHeight);
   }
   onProgress?.(1);
   return segments;

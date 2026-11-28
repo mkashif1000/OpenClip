@@ -9,7 +9,7 @@ import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { useEffect, useState } from 'react';
-import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, type LayoutSegment } from '../rendering/geometry';
+import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, fillFocusAt, type LayoutSegment } from '../rendering/geometry';
 import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
@@ -155,7 +155,10 @@ export function ClipComposition(props: ClipCompositionProps) {
   const p = hk?.p ?? 1;
   const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
   const segNow = !props.boxed && !hk ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
-  const seam = segNow && props.centerCaptionsOnSplit ? layoutSeam(segNow.layout) : null;
+  const seam = segNow && props.centerCaptionsOnSplit ? layoutSeam(segNow.layout, segNow.split) : null;
+  // One person: the box found for this stretch (or moved by hand) keeps the face in frame.
+  const segFocus = segNow ? fillFocusAt(segNow, clipStartSec + frameNo / fps) : null;
+  const segPosition = segFocus && props.sourceAspect ? coverFocusPosition(segFocus, props.sourceAspect, width / height) : null;
   const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle
     : seam != null ? { ...props.subtitleStyle, visualCenterY: seam * height } as RenderSubtitleStyle : props.subtitleStyle;
   const hookTitle = hk ? { ...props.titleStyle, offsetY: -p * height * 0.3, alpha: 1 - p } as RenderTitleStyle : props.titleStyle;
@@ -185,10 +188,10 @@ export function ClipComposition(props: ClipCompositionProps) {
       <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} />
     </div> : <div style={videoBox}>
       <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 && !split ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
-        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? props.videoPosition} keeps={props.keeps} />
+        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? segPosition ?? props.videoPosition} keeps={props.keeps} />
       </div>
     </div>}
-    {!props.boxed && !hk && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} /> : null}
+    {!props.boxed && !hk && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} keeps={props.keeps} /> : null}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
@@ -217,28 +220,38 @@ export function ClipComposition(props: ClipCompositionProps) {
  * panes cover the normal video, which keeps playing underneath for the sound.
  * Same regions and crops as the export (getSplitRegions + coverCrop).
  */
-function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect }: {
+function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect, keeps }: {
   segments: LayoutSegment[]; videoSrc: string; clipStartSec: number; sourceAspect?: number;
+  keeps?: Array<{ start: number; end: number }> | null;
 }) {
   const { fps, width, height } = useVideoConfig();
+  const aspect = sourceAspect ?? 16 / 9;
+  // Each split stretch, cut into the kept parts it covers. Every piece has its
+  // own pre-loaded pane videos, like the main video, so nothing has to seek.
+  const parts = keeps && keeps.length >= 2 ? keeps : [{ start: clipStartSec, end: Infinity }];
+  const pieces: Array<{ sg: LayoutSegment; start: number; end: number }> = [];
+  for (const sg of segments) {
+    if (sg.layout === 'fill') continue;
+    for (const k of parts) {
+      const start = Math.max(sg.start, k.start, clipStartSec), end = Math.min(sg.end, k.end);
+      if (end - start > 0.5 / fps) pieces.push({ sg, start, end });
+    }
+  }
   return <>
-    {segments.filter((sg) => sg.layout !== 'fill' && sg.end > clipStartSec).map((sg) => {
-      const start = Math.max(sg.start, clipStartSec);
+    {pieces.map(({ sg, start, end }) => {
       const from = Math.round((start - clipStartSec) * fps);
-      const len = Math.max(1, Math.round((sg.end - start) * fps));
+      const len = Math.max(1, Math.round((end - start) * fps));
+      const mask = screenPaneInset(sg, aspect, width, height);
       return (
-        <Sequence key={`${sg.layout}-${sg.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
-          <AbsoluteFill style={{ backgroundColor: '#000' }}>
-            {getSplitRegions(sg.layout as Exclude<LayoutSegment["layout"], "fill">).map((region, i) => {
+        <Sequence key={`${sg.layout}-${start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
+          <AbsoluteFill>
+            {getSplitRegions(sg.layout as Exclude<LayoutSegment['layout'], 'fill'>, null, sg.split).map((region, i) => {
               const out = getRegionRect(region.out, width, height);
               return <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={start} muted out={out}
-                crop={coverCrop(sg.crops?.[i] ?? region.src, sourceAspect ?? 16 / 9, out.w / out.h)} />;
+                crop={coverCrop(sg.crops?.[i] ?? region.src, aspect, out.w / out.h)} />;
             })}
-            {(() => {
-              // The host shows large below: hide their small box inside the screen.
-              const m = screenPaneInset(sg, sourceAspect ?? 16 / 9, width, height);
-              return m ? <div style={{ position: 'absolute', left: m.x * width, top: m.y * height, width: m.w * width, height: m.h * height, background: '#000' }} /> : null;
-            })()}
+            {/* The host shows large below: hide their small box inside the screen. */}
+            {mask && <div style={{ position: 'absolute', left: mask.x * width, top: mask.y * height, width: mask.w * width, height: mask.h * height, background: '#000' }} />}
           </AbsoluteFill>
         </Sequence>
       );

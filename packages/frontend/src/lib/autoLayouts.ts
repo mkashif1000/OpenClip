@@ -50,4 +50,6 @@ export function needsLayoutCheck(clip: ClipData | null | undefined, exp: Partial
   return e?.layoutSegments === undefined || (e.layoutCheckedFor ?? '') !== choicesKey(choices);
 }
 
-export function choicesKey(choices: readonly string[]): string { return [...choices].sort().join(','); }
+/** Bump the version when detection improves: clips checked before are checked again (hand edits kept). */
+const DETECT_VERSION = 'v3';
+export function choicesKey(choices: readonly string[]): string { return `${DETECT_VERSION}:${[...choices].sort().join(',')}`; }

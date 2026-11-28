@@ -28,7 +28,7 @@ import { createPortal } from 'react-dom';
 import { X, RotateCcw, Check, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
-export type EditableLayout = 'pip' | 'screen' | 'gameplay' | 'split-2v' | 'split-2h' | 'split-3' | 'split-4';
+export type EditableLayout = 'fill' | 'pip' | 'screen' | 'gameplay' | 'split-2v' | 'split-2h' | 'split-3' | 'split-4';
 
 export type Rect01 = { x: number; y: number; w: number; h: number };
 type RegionDef = { label: string; out: Rect01 };
@@ -40,6 +40,7 @@ type RegionDef = { label: string; out: Rect01 };
  */
 function defaultCenters(layout: EditableLayout): Array<{ x: number; y: number }> {
   switch (layout) {
+    case 'fill': return [{ x: 0.5, y: 0.45 }];
     case 'pip': return [{ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.45 }];
     case 'screen': return [{ x: 0.5, y: 0.5 }, { x: 0.2, y: 0.8 }];
     case 'gameplay': return [{ x: 0.85, y: 0.2 }, { x: 0.5, y: 0.5 }];
@@ -51,8 +52,10 @@ function defaultCenters(layout: EditableLayout): Array<{ x: number; y: number }>
 }
 
 /** Output regions per layout, in normalized output coords [0,1]. */
-function getRegionDefs(layout: EditableLayout): RegionDef[] {
+function getRegionDefs(layout: EditableLayout, split = 0.32): RegionDef[] {
   switch (layout) {
+    case 'fill':
+      return [{ label: 'Person', out: { x: 0, y: 0, w: 1, h: 1 } }];
     case 'pip':
       return [
         { label: 'Top (Content)', out: { x: 0, y: 0, w: 1, h: 0.6 } },
@@ -60,8 +63,8 @@ function getRegionDefs(layout: EditableLayout): RegionDef[] {
       ];
     case 'screen':
       return [
-        { label: 'Screen', out: { x: 0, y: 0, w: 1, h: 0.32 } },
-        { label: 'Host camera', out: { x: 0, y: 0.32, w: 1, h: 0.68 } },
+        { label: 'Screen', out: { x: 0, y: 0, w: 1, h: split } },
+        { label: 'Host camera', out: { x: 0, y: split, w: 1, h: 1 - split } },
       ];
     case 'gameplay':
       return [
@@ -104,6 +107,8 @@ function regionPxAspect(out: Rect01, outputAspect: number): number {
 interface Props {
   open: boolean;
   layout: EditableLayout;
+  /** Screen share: height of the screen pane (the camera gets the rest). */
+  split?: number;
   /** Source video blob URL (must be readable / decodable). */
   videoUrl: string | null;
   /** Frame to seek to as the preview (usually clip.start_time). */
@@ -123,10 +128,10 @@ interface Props {
 }
 
 export function LayoutEditorModal({
-  open, layout, videoUrl, previewSec, sourceAspect, outputAspect,
+  open, layout, split, videoUrl, previewSec, sourceAspect, outputAspect,
   initialCrops, clipDuration, initialRange, onApply, onClose,
 }: Props) {
-  const regions = getRegionDefs(layout);
+  const regions = getRegionDefs(layout, split);
   const targetPxAspects = regions.map((r) => regionPxAspect(r.out, outputAspect));
 
   // Default box per region: shaped for its region, placed over the matching
@@ -332,7 +337,7 @@ export function LayoutEditorModal({
         <div className="flex items-center justify-between p-4 border-b border-white/8">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-text">
-              Frame the {layout === 'pip' ? 'screen + face' : layout === 'screen' ? 'screen-share'
+              Frame the {layout === 'fill' ? 'one-person' : layout === 'pip' ? 'screen + face' : layout === 'screen' ? 'screen-share'
                 : layout === 'gameplay' ? 'gameplay'
                 : layout === 'split-2v' ? 'side-by-side'
                 : layout === 'split-2h' ? 'two-speaker'

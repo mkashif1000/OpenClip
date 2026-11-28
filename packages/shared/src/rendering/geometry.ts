@@ -85,7 +85,10 @@ function clampRect01(r: Rect01): Rect01 {
 export function getSplitRegions(
   layout: LayoutType,
   faceCenter?: { x: number; y: number } | null,
+  /** Screen share: height of the screen pane (fraction of the frame); the camera gets the rest. */
+  split?: number,
 ): LayoutRegion[] {
+  const sp = clampSplit(split);
   switch (layout) {
     case 'pip':
       // Big content view on top + smaller speaker box below. Defaults: content
@@ -127,8 +130,8 @@ export function getSplitRegions(
       // Screen share: the shared screen across the top at its own shape (16:9
       // fits the full width), the host's camera box large underneath.
       return [
-        { out: { x: 0, y: 0, w: 1, h: SCREEN_PANE_H }, src: { x: 0, y: 0, w: 1, h: 1 } },
-        { out: { x: 0, y: SCREEN_PANE_H, w: 1, h: 1 - SCREEN_PANE_H }, src: clampRect01({ x: 0.02, y: 0.6, w: 0.35, h: 0.37 }) },
+        { out: { x: 0, y: 0, w: 1, h: sp }, src: { x: 0, y: 0, w: 1, h: 1 } },
+        { out: { x: 0, y: sp, w: 1, h: 1 - sp }, src: clampRect01({ x: 0.02, y: 0.6, w: 0.35, h: 0.37 }) },
       ];
     case 'gameplay': {
       // Small face-cam on top + main content below. Same source for both, but
@@ -170,6 +173,16 @@ export function roundRect(
 
 /** Height of the screen pane in the screen-share layout: a 16:9 screen fills the width of a 9:16 frame. */
 export const SCREEN_PANE_H = 0.32;
+/** Screen pane height limits: the camera always keeps at least 38% of the frame, at most 72%. */
+export const SCREEN_SPLIT_MIN = 0.28, SCREEN_SPLIT_MAX = 0.62;
+export function clampSplit(split: number | undefined): number {
+  return split == null || !Number.isFinite(split) ? SCREEN_PANE_H : Math.min(SCREEN_SPLIT_MAX, Math.max(SCREEN_SPLIT_MIN, split));
+}
+/** Screen pane height that shows the whole shared area across the full width (9:16 output). */
+export function screenSplitFor(area: Rect01, sourceAspect: number, outAspect = 9 / 16): number {
+  const areaAspect = (area.w / area.h) * sourceAspect;
+  return clampSplit(outAspect / areaAspect);
+}
 
 /** Layouts the automatic layout picker uses for a stretch of a clip. 'fill' = the normal full-frame video. */
 export type AutoLayout = 'fill' | 'split-2h' | 'split-3' | 'split-4' | 'screen' | 'gameplay';
@@ -186,6 +199,28 @@ export interface LayoutSegment {
   crops?: Rect01[];
   /** Set when you moved or resized a box by hand: detecting again keeps it. */
   edited?: boolean;
+  /** Screen share: how tall the screen pane is (the host's camera gets the rest). */
+  split?: number;
+  /** One person: where the face is over time [source second, x, y], smoothed like a camera operator would. */
+  path?: Array<[number, number, number]>;
+}
+
+/** One person: the point to keep in frame at `t` (the face path, or the box moved by hand). */
+export function fillFocusAt(segment: LayoutSegment, t: number): { x: number; y: number } | null {
+  if (segment.layout !== 'fill') return null;
+  if (segment.path?.length && !segment.edited) {
+    const p = segment.path;
+    if (t <= p[0][0]) return { x: p[0][1], y: p[0][2] };
+    const last = p[p.length - 1];
+    if (t >= last[0]) return { x: last[1], y: last[2] };
+    let lo = 0, hi = p.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (p[mid][0] <= t) lo = mid; else hi = mid; }
+    const k = (t - p[lo][0]) / Math.max(1e-6, p[hi][0] - p[lo][0]);
+    const e = k * k * (3 - 2 * k); // ease between points: no sudden starts or stops
+    return { x: p[lo][1] + (p[hi][1] - p[lo][1]) * e, y: p[lo][2] + (p[hi][2] - p[lo][2]) * e };
+  }
+  const c = segment.crops?.[0];
+  return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2 } : null;
 }
 
 /** The segment showing at source time `t` (end exclusive), if any. */
@@ -196,12 +231,12 @@ export function layoutSegmentAt(segments: readonly LayoutSegment[] | null | unde
 }
 
 /** Where captions sit when "center captions while split" is on: the seam between panes (fraction of height). */
-export function layoutSeam(layout: AutoLayout): number | null {
+export function layoutSeam(layout: AutoLayout, split?: number): number | null {
   switch (layout) {
     case 'split-2h': return 0.5;
     case 'split-3': return 2 / 3;
     case 'split-4': return 0.5;
-    case 'screen': return SCREEN_PANE_H;
+    case 'screen': return clampSplit(split);
     case 'gameplay': return 0.35;
     default: return null;
   }
@@ -213,7 +248,7 @@ export function layoutSeam(layout: AutoLayout): number | null {
  */
 export function screenPaneInset(segment: LayoutSegment, sourceAspect: number, outW: number, outH: number): Rect01 | null {
   if (segment.layout !== 'screen' || !segment.crops?.[1]) return null;
-  const pane = getSplitRegions('screen')[0];
+  const pane = getSplitRegions('screen', null, segment.split)[0];
   const out = { x: pane.out.x * outW, y: pane.out.y * outH, w: pane.out.w * outW, h: pane.out.h * outH };
   const src = coverCrop(segment.crops[0] ?? pane.src, sourceAspect, out.w / out.h);
   const cam = segment.crops[1];
@@ -224,4 +259,10 @@ export function screenPaneInset(segment: LayoutSegment, sourceAspect: number, ou
     x: (out.x + ((x0 - src.x) / src.w) * out.w) / outW, y: (out.y + ((y0 - src.y) / src.h) * out.h) / outH,
     w: (((x1 - x0) / src.w) * out.w) / outW, h: (((y1 - y0) / src.h) * out.h) / outH,
   };
+}
+
+/** One person, full frame: the box shown (a 9:16-shaped area of the source), centred on `focus`. */
+export function fillCrop(focus: { x: number; y: number }, sourceAspect: number, outAspect = 9 / 16): Rect01 {
+  const w = Math.min(1, outAspect / sourceAspect), h = Math.min(1, (w * sourceAspect) / outAspect);
+  return { x: Math.min(1 - w, Math.max(0, focus.x - w / 2)), y: Math.min(1 - h, Math.max(0, focus.y - h / 2)), w, h };
 }

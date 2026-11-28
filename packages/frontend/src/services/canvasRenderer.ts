@@ -33,7 +33,7 @@ function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: num
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
-import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
+import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, fillFocusAt, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
@@ -102,7 +102,7 @@ export function renderFrame(job: FrameRenderJob): void {
   const {
     video, canvas, currentTimeSec, clipStartSec, clip, styleConfig,
     logoImg, logoConfig, pipConfig, layoutType = 'standard',
-    pipStartSec = 0, pipEndSec = 0, width, height, faceCenter = null, bgZoom = 1,
+    pipStartSec = 0, pipEndSec = 0, width, height, faceCenter: faceCenterIn = null, bgZoom = 1,
   } = job;
 
   const ctx = (canvas as HTMLCanvasElement).getContext('2d') as CanvasRenderingContext2D
@@ -121,6 +121,9 @@ export function renderFrame(job: FrameRenderJob): void {
   const segment = !hk && layoutType === 'standard' && height > width && job.bgZoom === undefined
     ? layoutSegmentAt(clip.edits?.layoutSegments, currentTimeSec) : null;
   const segmentSplit = segment && segment.layout !== 'fill' ? segment : null;
+  // One person: the box found for this stretch (or moved by hand) keeps the face in frame, like the preview.
+  const segFocus = segment ? fillFocusAt(segment, currentTimeSec) : null;
+  const faceCenter = segFocus ? { ...(faceCenterIn ?? {}), x: segFocus.x, y: segFocus.y } : faceCenterIn;
   const autoSplitSeam = !hk && !segment && layoutType === 'standard' && height > width
     ? drawAutoSplitLayout(ctx, video, job.autoSplitFrame, width, height, styleConfig.export) : null;
 
@@ -145,7 +148,7 @@ export function renderFrame(job: FrameRenderJob): void {
     // Automatic layout, this stretch: the same regions and crops as the preview.
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-    drawSplitLayout(ctx, video, segmentSplit.layout as LayoutType, width, height, faceCenter, segmentSplit.crops);
+    drawSplitLayout(ctx, video, segmentSplit.layout as LayoutType, width, height, faceCenter, segmentSplit.crops, segmentSplit.split);
     const { w: svw, h: svh } = sourceSize(video);
     const inset = screenPaneInset(segmentSplit, svw / svh, width, height);
     if (inset) { ctx.fillStyle = '#000'; ctx.fillRect(inset.x * width, inset.y * height, inset.w * width, inset.h * height); }
@@ -291,7 +294,7 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.emojis = clip.emojis;
       if (clip.word_times) captionStyle.wordTimes = clip.word_times;
     }
-    const segmentSeam = segmentSplit ? layoutSeam(segmentSplit.layout) : null;
+    const segmentSeam = segmentSplit ? layoutSeam(segmentSplit.layout, segmentSplit.split) : null;
     const seamY = segmentSeam !== null ? segmentSeam * height : autoSplitSeam;
     if (seamY !== null && styleConfig.export?.auto_split_center_captions === true) {
       // An ephemeral visual-center anchor, not a persisted last-line baseline.
@@ -564,8 +567,9 @@ function drawSplitLayout(
   height: number,
   faceCenter?: { x: number; y: number } | null,
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>,
+  split?: number,
 ): void {
-  const regions = getSplitRegions(layout, faceCenter);
+  const regions = getSplitRegions(layout, faceCenter, split);
   const { w: vw, h: vh } = sourceSize(video);
   for (let i = 0; i < regions.length; i++) {
     const region = regions[i];

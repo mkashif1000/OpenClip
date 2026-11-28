@@ -310,12 +310,15 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const [editingSeg, setEditingSeg] = useState<number | null>(null);
   const { ready: faceModelReady } = useModelStatus(FACE_MODEL);
   const layoutCheckDue = needsLayoutCheck(clip, exportStyles);
+  const layoutChoicesKey = autoLayoutChoices(exportStyles).join(',');
   useEffect(() => {
     const id = clip?.clip_id;
-    if (layoutCheckDue && faceModelReady && id) void runLayoutCheck(id);
-    // Leaving the clip stops its check (unless an export is waiting for it).
-    return () => { if (id) stopLayoutCheck(id); };
-  }, [layoutCheckDue, faceModelReady, clip?.clip_id]);
+    // Start once you've finished picking layouts (2 s after the last change),
+    // so a half-made choice never starts a check.
+    const timer = layoutCheckDue && faceModelReady && id ? window.setTimeout(() => void runLayoutCheck(id), 2000) : undefined;
+    // Leaving the clip, or changing the picks, stops a check that's running (unless an export waits for it).
+    return () => { window.clearTimeout(timer); if (id) stopLayoutCheck(id); };
+  }, [layoutCheckDue, faceModelReady, clip?.clip_id, layoutChoicesKey]);
   const editorRef = useRef<HTMLDivElement>(null);
   const lastTickRef = useRef(0);
 
@@ -907,11 +910,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       )}
       {editingSeg !== null && (() => {
         const sg = clip.edits?.layoutSegments?.[editingSeg];
-        if (!sg || sg.layout === 'fill') return null;
+        if (!sg) return null;
         return (
           <LayoutEditorModal
             open
             layout={sg.layout as EditableLayout}
+            split={sg.split}
             videoUrl={videoUrl}
             previewSec={Math.max(sg.start, clip.start_time) + 0.2 - previewMedia.offsetSec}
             sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : 16 / 9}

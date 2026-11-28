@@ -15,6 +15,8 @@ export interface LayoutSample {
   layout: AutoLayout;
   /** Source boxes, one per pane (none for 'fill'). */
   crops?: Rect01[];
+  /** One person: the point to keep in frame. */
+  focus?: { x: number; y: number };
 }
 
 export interface FaceBox { x: number; y: number; w: number; h: number; confidence: number }
@@ -165,7 +167,7 @@ export function buildLayoutSegments(samples: readonly LayoutSample[], clipStart:
   }
   return runs.map((r) => {
     const own = samples.slice(r.a, r.b + 1).filter((s) => s.layout === r.layout && s.crops?.length);
-    const crops = r.layout === 'fill' ? undefined : medianCrops(own.map((s) => s.crops!));
+    const crops = medianCrops(own.map((s) => s.crops!));
     return { start: startOf(r), end: endOf(r), layout: r.layout, ...(crops ? { crops } : {}) };
   });
 }
@@ -226,4 +228,53 @@ export function boxEdgeScore(gray: Uint8Array, W: number, H: number, box: Rect01
   if (!near(y0, 0)) scores.push(best(false, y0, x0 + 2, x1 - 2));
   if (!near(y1, H)) scores.push(best(false, y1, x0 + 2, x1 - 2));
   return scores.length >= 2 ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
+}
+
+/**
+ * The shared part of a screen: the area that isn't plain dark border (black
+ * bars, an empty desktop edge). The host's camera box is ignored while
+ * looking, so it never widens the area. Fractions of the frame.
+ */
+export function screenContentArea(gray: Uint8Array, W: number, H: number, cam?: Rect01 | null): Rect01 {
+  const inCam = (x: number, y: number) => !!cam && x >= cam.x * W && x <= (cam.x + cam.w) * W && y >= cam.y * H && y <= (cam.y + cam.h) * H;
+  // Mostly near-black (small overlays like a logo or a player bar are allowed).
+  const isBorder = (vals: number[]) => {
+    if (vals.length < 4) return true;
+    let dark = 0;
+    for (const v of vals) if (v < 36) dark++;
+    return dark / vals.length >= 0.85;
+  };
+  const col = (x: number) => { const v: number[] = []; for (let y = 0; y < H; y += 3) if (!inCam(x, y)) v.push(gray[y * W + x]); return isBorder(v); };
+  const row = (y: number) => { const v: number[] = []; for (let x = 0; x < W; x += 3) if (!inCam(x, y)) v.push(gray[y * W + x]); return isBorder(v); };
+  let x0 = 0, x1 = W - 1, y0 = 0, y1 = H - 1;
+  while (x0 < x1 && col(x0)) x0++;
+  while (x1 > x0 && col(x1)) x1--;
+  while (y0 < y1 && row(y0)) y0++;
+  while (y1 > y0 && row(y1)) y1--;
+  const area = { x: x0 / W, y: y0 / H, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H };
+  // Too small to be the shared screen: keep the whole frame.
+  return area.w * area.h < 0.2 || area.w < 0.3 || area.h < 0.3 ? { x: 0, y: 0, w: 1, h: 1 } : area;
+}
+
+/**
+ * One person: a calm camera path along the face. It stays put while the face
+ * moves a little, pans when it moves more, and never jumps (smoothed).
+ */
+export function smoothFacePath(points: ReadonlyArray<{ t: number; x: number; y: number }>, deadZone = 0.05): Array<[number, number, number]> {
+  if (!points.length) return [];
+  let cx = points[0].x, cy = points[0].y;
+  const held: Array<[number, number, number]> = [];
+  for (const p of points) {
+    const dx = p.x - cx, dy = p.y - cy;
+    if (Math.abs(dx) > deadZone) cx += dx - Math.sign(dx) * deadZone;
+    if (Math.abs(dy) > deadZone * 1.5) cy += dy - Math.sign(dy) * deadZone * 1.5;
+    held.push([p.t, cx, cy]);
+  }
+  // Moving average (about 1.5 s) so pans start and stop gently.
+  const r = 2;
+  return held.map(([t], i) => {
+    let sx = 0, sy = 0, n = 0;
+    for (let j = Math.max(0, i - r); j <= Math.min(held.length - 1, i + r); j++) { sx += held[j][1]; sy += held[j][2]; n++; }
+    return [t, +(sx / n).toFixed(4), +(sy / n).toFixed(4)] as [number, number, number];
+  });
 }

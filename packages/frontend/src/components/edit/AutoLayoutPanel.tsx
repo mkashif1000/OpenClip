@@ -1,5 +1,5 @@
 import { Check, Loader2, Pencil, RotateCcw } from 'lucide-react';
-import type { AutoLayout, LayoutSegment } from '@viral-clipper/shared/rendering/geometry';
+import { clampSplit, type AutoLayout, type LayoutSegment } from '@viral-clipper/shared/rendering/geometry';
 import { cn } from '@/lib/cn';
 import { useStyleStore } from '@/stores/styleStore';
 import { AUTO_LAYOUT_NAMES, AUTO_LAYOUT_OPTIONS, autoLayoutChoices, autoLayoutPatch } from '@/lib/autoLayouts';
@@ -126,13 +126,26 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
                     <span className="ml-2 font-medium text-text">{AUTO_LAYOUT_NAMES[sg.layout]}</span>
                     {sg.edited && <span className="ml-1.5 text-text-dim">· adjusted</span>}
                   </button>
-                  {sg.layout !== 'fill' && (
+                  {(
                     <button type="button" onClick={() => onAdjust(index)}
                       className="flex min-h-10 items-center gap-1 rounded-md bg-white px-2.5 text-xs font-semibold text-black hover:bg-accent-hover">
                       <Pencil className="h-3 w-3" /> Move boxes
                     </button>
                   )}
                 </div>
+                {sg.layout === 'screen' && (
+                  <label className="mt-2 flex items-center gap-2 text-xs text-text-muted">
+                    <span className="shrink-0">Camera size</span>
+                    <input type="range" min={38} max={72} step={1} value={Math.round((1 - clampSplit(sg.split)) * 100)}
+                      aria-label="Camera size" className="min-w-0 flex-1 accent-[var(--color-accent)]"
+                      onChange={(e) => {
+                        const all = [...(clip.edits?.layoutSegments ?? [])];
+                        all[index] = { ...sg, split: 1 - Number(e.target.value) / 100, edited: true };
+                        onChange(all);
+                      }} />
+                    <span className="w-9 shrink-0 text-right font-mono tabular-nums">{Math.round((1 - clampSplit(sg.split)) * 100)}%</span>
+                  </label>
+                )}
                 <div role="radiogroup" aria-label={`Layout from ${fmt(start - clip.start_time)}`} className="mt-1.5 flex flex-wrap gap-1">
                   {ALL.map((l) => (
                     <button key={l} type="button" role="radio" aria-checked={sg.layout === l} title={AUTO_LAYOUT_NAMES[l]}
