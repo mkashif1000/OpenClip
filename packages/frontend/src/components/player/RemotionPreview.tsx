@@ -71,6 +71,8 @@ interface RemotionPreviewProps {
   sourceAspect?: number;
   /** Full frame: the point of the source to keep centred (from Edit, or found automatically). */
   frameFocus?: { x: number; y: number } | null;
+  /** A followed subject's path (Edit → Framing → Follow something). */
+  followPath?: Array<[number, number, number]> | null;
   /** Per-region source crops for split layouts (normalized [0,1], region order). */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>;
   /** Clip-relative window (seconds) the split layout applies in. */
@@ -122,6 +124,7 @@ export function RemotionPreview({
   regionCrops,
   sourceAspect,
   frameFocus,
+  followPath,
   frame,
   splitRange,
   titleWordColors,
@@ -166,6 +169,7 @@ export function RemotionPreview({
     ...(videoOffsetSec ? { videoOffsetSec } : {}),
     // Split-screen B-roll re-frames the speaker on the face; the seam line comes from the template.
     ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { faceFocus: frameFocus, sourceAspect } : {}),
+    ...(followPath?.length && sourceAspect && !boxed && !splitLayout ? { followPath, sourceAspect } : {}),
     ...(exp.split_line_color ? { splitLineColor: exp.split_line_color } : {}),
     ...(hasVideoGrade(exp) ? { videoGrade: { filter: videoGradeFilter(exp), vignette: videoVignette(exp) } } : {}),
     videoSrc: videoSegmentUrl,

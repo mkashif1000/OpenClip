@@ -30,6 +30,7 @@ function OutputClipCard({
   clip: ClipData; blob: Blob | undefined; idx: number; onPlay: () => void;
 }) {
   const url = useBlobUrl(blob);
+  const extras = useProcessingStore((s) => s.extraOutputs[clip.clip_id]) ?? [];
   return (
     <div
       className="group rounded-xl glass-subtle overflow-hidden border border-white/8 hover:border-white/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-pop animate-rise"
@@ -77,6 +78,16 @@ function OutputClipCard({
             <Download className="w-3 h-3" />
           </button>
         </div>
+        {extras.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {extras.map((x) => (
+              <button key={x.format} type="button" onClick={(e) => { e.stopPropagation(); downloadBlob(x.blob, x.filename); }} title={`Download ${x.filename}`}
+                className="flex items-center gap-1 rounded bg-white/[.06] px-1.5 py-0.5 text-[11px] text-text-muted hover:bg-white/10 hover:text-text">
+                <Download className="h-2.5 w-2.5" />{({ portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' } as Record<string, string>)[x.format] ?? x.format}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -190,8 +201,10 @@ function DownloadAllButton({ clips, blobs }: { clips: ClipData[]; blobs: Record<
       const { createZip } = await import('@/services/zip');
       const entries: Array<{ name: string; data: Uint8Array }> = [];
       const done = clips.filter((c) => blobs[c.clip_id]);
+      const extras = useProcessingStore.getState().extraOutputs;
       if (opts.videos) for (const clip of done) {
         entries.push({ name: `videos/${getClipFilename(clip, clip.index)}`, data: new Uint8Array(await blobs[clip.clip_id].arrayBuffer()) });
+        for (const x of extras[clip.clip_id] ?? []) entries.push({ name: `videos/${x.filename}`, data: new Uint8Array(await x.blob.arrayBuffer()) });
       }
       if (opts.thumbnails && videoId) {
         const [{ renderThumbnail, savedThumbStyle }] = await Promise.all([import('@/services/thumbnailStyle')]);

@@ -127,6 +127,10 @@ export interface ClipEdits {
    * Auto-generated when a template is applied; editable in the Edit tab.
    */
   titleColors?: number[];
+  /** The opening hook: a styled line over the first seconds. */
+  hook?: import('@viral-clipper/shared/rendering/hookStyles').ClipHook;
+  /** Name tags and location cards (source seconds). */
+  lowerThirds?: import('@viral-clipper/shared/rendering/lowerThirds').LowerThirdItem[];
   /** Free text on screen for a time range (source seconds). */
   textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
   /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
@@ -145,6 +149,8 @@ export interface ClipEdits {
   templateId?: string;
   /** Full-frame framing: the point of the source to keep centred (0–1). Unset = follow the speaker automatically. */
   frameFocus?: { x: number; y: number } | null;
+  /** Follow something you picked (Edit → Layout → Framing): the box you drew and the tracked path. */
+  follow?: { at: number; box: { x: number; y: number; w: number; h: number }; path: Array<[number, number, number]>; found: number; label?: string };
   /** Where the speaker's face was found (filled automatically; the preview's starting framing). */
   autoFocus?: { x: number; y: number } | null;
   /** Source second to take this clip's thumbnail from (set in Edit). */
@@ -171,6 +177,8 @@ export interface ClipData {
   output_file: string | null;
   /** Lightweight organization metadata for the clip library. */
   favorite?: boolean;
+  /** Your own groups this clip is in (Export → clip list). */
+  collections?: string[];
   tags?: string[];
   notes?: string;
   /** Per-clip user edits from the Edit tab (transcript cuts, title, B-roll). */
@@ -311,6 +319,8 @@ export interface TitleStyle {
 
 export interface ExportSettings {
   format: string;
+  /** Also render these sizes in the same export (format preset ids). */
+  extra_formats?: string[];
   width: number;
   height: number;
   codec: string;
@@ -321,6 +331,9 @@ export interface ExportSettings {
   normalize_audio?: boolean;
   /** Light speech cleanup before final AAC encoding. */
   clean_audio?: boolean;
+  /** Enhance speech amounts, 0–100 (default 50): background-noise removal and voice boost. */
+  clean_noise?: number;
+  clean_voice?: number;
   /** Preview-only social UI safe-zone overlay. */
   show_safe_zones?: boolean;
   /** Which app's interface to draw over previews (preview only). */
@@ -338,6 +351,8 @@ export interface ExportSettings {
   face_tracking_mode?: 'smart' | 'largest' | 'active';
   /** Split sustained, clear two-person shots after frame-by-frame verification. */
   auto_split_faces?: boolean;
+  /** Most people the automatic split shows: 2 (stacked), 3 (thirds) or 4 (2×2). Default 4. */
+  auto_split_people?: 2 | 3 | 4;
   /** Split verified screen shares into content above and an enlarged corner-webcam speaker below. */
   auto_split_screen_share?: boolean;
   /** Center enabled captions at the seam only while either automatic split mode is active. */

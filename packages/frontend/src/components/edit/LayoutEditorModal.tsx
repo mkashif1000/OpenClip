@@ -74,9 +74,9 @@ function getRegionDefs(layout: EditableLayout): RegionDef[] {
       ];
     case 'split-3':
       return [
-        { label: 'Left', out: { x: 0, y: 0, w: 1 / 3, h: 1 } },
-        { label: 'Center', out: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 } },
-        { label: 'Right', out: { x: 2 / 3, y: 0, w: 1 / 3, h: 1 } },
+        { label: 'Top (Speaker 1)', out: { x: 0, y: 0, w: 1, h: 1 / 3 } },
+        { label: 'Middle (Speaker 2)', out: { x: 0, y: 1 / 3, w: 1, h: 1 / 3 } },
+        { label: 'Bottom (Speaker 3)', out: { x: 0, y: 2 / 3, w: 1, h: 1 / 3 } },
       ];
     case 'split-4':
       return [
@@ -329,8 +329,8 @@ export function LayoutEditorModal({
                 : layout === 'gameplay' ? 'gameplay'
                 : layout === 'split-2v' ? 'side-by-side'
                 : layout === 'split-2h' ? 'two-speaker'
-                : layout === 'split-3' ? '3-way split'
-                : '4-way grid'} layout
+                : layout === 'split-3' ? 'three-speaker'
+                : 'four-speaker'} layout
             </h3>
             <p className="text-[13px] text-text-muted">
               Drag each box over what that part of the video should show. Drag a corner to zoom.

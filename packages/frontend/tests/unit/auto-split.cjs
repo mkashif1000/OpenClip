@@ -373,3 +373,48 @@ test('corner detector maps coordinates, deduplicates only same-face reports and 
   assert.equal(faces[1].boundingBox.originX, 459);
   assert.equal(JSON.stringify(full), original);
 });
+
+// ─── Three and four people ────────────────────────────────────────────────
+const three = () => [detection(80, .95, 70), detection(345, .95, 70), detection(610, .95, 70)];
+const four = () => [detection(40, .95, 60), detection(230, .95, 60), detection(430, .95, 60), detection(630, .95, 60)];
+
+test('three and four people split only when allowed, left to right, and each pane shows exactly one person', () => {
+  // The old two-person rule still holds by default: a confident third face cancels.
+  assert.equal(policy.selectAutoSplitFaces(three(), 768, 432), null);
+  for (const [faces, n] of [[three(), 3], [four(), 4]]) {
+    const picked = policy.selectAutoSplitFaces(faces, 768, 432, 4);
+    assert.ok(picked && picked.length === n, `${n} people are picked`);
+    for (let i = 1; i < n; i++) assert.ok(picked[i].x > picked[i - 1].x, 'sorted left to right');
+    const crops = policy.buildAutoSplitCrops(picked, 1920, 1080, 1080, 1920);
+    assert.ok(crops && crops.length === n, `${n} crops`);
+    const pane = policy.autoSplitPane(n);
+    crops.forEach((c, i) => {
+      assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 + 1e-9 && c.y + c.h <= 1 + 1e-9, 'inside the frame');
+      assert.ok(Math.abs((c.w * 1920) / (c.h * 1080) - (1080 * pane.w) / (1920 * pane.h)) < 1e-6, 'pane aspect');
+      assert.ok(policy.autoSplitRectsOverlap(c, picked[i]), 'own face in the pane');
+      picked.forEach((f, j) => { if (j !== i) assert.equal(policy.autoSplitRectsOverlap(c, { x: f.x + f.w * 0.2, y: f.y + f.h * 0.2, w: f.w * 0.6, h: f.h * 0.6 }), false, 'no other face'); });
+    });
+  }
+  // Four allowed, but a fifth confident face (a crowd) cancels the split.
+  assert.equal(policy.selectAutoSplitFaces([...four(), detection(700, .95, 50)], 768, 432, 4), null);
+  // Only up to the chosen number: three people with "up to 2" stays unsplit.
+  assert.equal(policy.selectAutoSplitFaces(three(), 768, 432, 2), null);
+});
+
+test('a run keeps its number of people: 2 → 3 people is a new layout, not a continuation', () => {
+  const p2 = policy.selectAutoSplitFaces(two(), 768, 432, 4);
+  const p3 = policy.selectAutoSplitFaces(three(), 768, 432, 4);
+  assert.equal(policy.isAutoSplitPairContinuous(p2, p3), false);
+  assert.ok(policy.isAutoSplitPairContinuous(p3, p3));
+});
+
+test('renderer draws three stacked thirds and a 2×2 grid for four', () => {
+  for (const [faces, n, panes] of [[three(), 3, [[0, 0, 720, 1280 / 3], [0, 1280 / 3, 720, 1280 / 3], [0, 2560 / 3, 720, 1280 / 3]]],
+    [four(), 4, [[0, 0, 360, 640], [360, 0, 360, 640], [0, 640, 360, 640], [360, 640, 360, 640]]]]) {
+    const r = renderer();
+    const crops = policy.buildAutoSplitCrops(policy.selectAutoSplitFaces(faces, 768, 432, 4), 1920, 1080, 720, 1280);
+    r.draw({ autoSplitFrame: { sourceTimestampUs: 1000000, crops } });
+    assert.equal(r.images.length, n);
+    r.images.forEach((img, i) => panes[i].forEach((v, k) => assert.ok(Math.abs(img[5 + k] - v) < 1e-6)));
+  }
+});

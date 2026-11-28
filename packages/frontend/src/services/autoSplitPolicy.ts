@@ -5,7 +5,8 @@ export interface AutoSplitCrop { x: number; y: number; w: number; h: number }
 /** One decision for one actual decoded source frame, never an interpolated track. */
 export interface AutoSplitFrame {
   sourceTimestampUs: number;
-  crops: [AutoSplitCrop, AutoSplitCrop];
+  /** One crop per pane: 2 people stacked, 3 stacked in thirds, 4 in a 2×2 grid (screen share: content, speaker). */
+  crops: AutoSplitCrop[];
   /** Missing kind is the original two-face layout. */
   kind?: 'faces' | 'screen-share';
   splitRatio?: number;
@@ -13,7 +14,18 @@ export interface AutoSplitFrame {
 }
 
 export interface AutoSplitFace extends AutoSplitCrop { confidence: number }
-export type AutoSplitFacePair = [AutoSplitFace, AutoSplitFace];
+/** The people in a split, left to right in the source (2–4). */
+export type AutoSplitFacePair = AutoSplitFace[];
+
+/** Pane size (fraction of the output) for a split of `n` people in a vertical frame. */
+export function autoSplitPane(n: number): { w: number; h: number } {
+  return n === 4 ? { w: 0.5, h: 0.5 } : { w: 1, h: 1 / Math.max(1, n) };
+}
+/** Where pane `i` of `n` sits in the output (fractions). */
+export function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: number; h: number } {
+  if (n === 4) return { x: (i % 2) * 0.5, y: Math.floor(i / 2) * 0.5, w: 0.5, h: 0.5 };
+  return { x: 0, y: i / n, w: 1, h: 1 / n };
+}
 
 /** Fixed precision on every device; performance profiles must not relax these. */
 export const AUTO_SPLIT_POLICY = {
@@ -59,7 +71,7 @@ export function autoSplitRectsOverlap(a: AutoSplitCrop, b: AutoSplitCrop): boole
  * this frame ambiguous: do not silently discard it and select the best two.
  */
 export function selectAutoSplitFaces(
-  detections: readonly FaceDetection[], width: number, height: number,
+  detections: readonly FaceDetection[], width: number, height: number, maxPeople = 2,
 ): AutoSplitFacePair | null {
   if (!finitePositive(width) || !finitePositive(height) || detections.length < 2) return null;
   const strong: AutoSplitFace[] = [];
@@ -90,6 +102,7 @@ export function selectAutoSplitFaces(
     strong.push({ x: clamp(face.x, 0, 1), y: clamp(face.y, 0, 1),
       w: Math.min(face.w, 1 - clamp(face.x, 0, 1)), h: Math.min(face.h, 1 - clamp(face.y, 0, 1)), confidence });
   }
+  if (strong.length > 2 && strong.length <= Math.min(4, maxPeople)) return selectGroup(strong);
   if (strong.length !== 2) return null;
   strong.sort((a, b) => center(a).x - center(b).x);
   const [left, right] = strong;
@@ -101,6 +114,26 @@ export function selectAutoSplitFaces(
   return [left, right];
 }
 
+/** Three or four people side by side (a panel, a group podcast): each must be clear, similar in size and separate. */
+function selectGroup(faces: AutoSplitFace[]): AutoSplitFacePair | null {
+  const sorted = [...faces].sort((a, b) => center(a).x - center(b).x);
+  const biggest = Math.max(...sorted.map(area));
+  const ys = sorted.map((f) => center(f).y).sort((a, b) => a - b);
+  const midY = ys[Math.floor(ys.length / 2)];
+  const minGap = Math.min(AUTO_SPLIT_POLICY.minHorizontalSeparation, 0.5 / sorted.length);
+  for (let i = 0; i < sorted.length; i++) {
+    const f = sorted[i];
+    if (area(f) / biggest < AUTO_SPLIT_POLICY.minPairAreaRatio * 0.75) return null;
+    if (Math.abs(center(f).y - midY) > AUTO_SPLIT_POLICY.maxVerticalSeparation) return null;
+    if (i > 0) {
+      const prev = sorted[i - 1];
+      if (autoSplitRectsOverlap(prev, f)) return null;
+      if (center(f).x - center(prev).x < Math.max(minGap, (prev.w + f.w) * 0.55)) return null;
+    }
+  }
+  return sorted;
+}
+
 function expandFace(face: AutoSplitCrop, amount: number): AutoSplitCrop {
   return { x: face.x - face.w * amount, y: face.y - face.h * amount,
     w: face.w * (1 + amount * 2), h: face.h * (1 + amount * 2) };
@@ -110,9 +143,11 @@ function expandFace(face: AutoSplitCrop, amount: number): AutoSplitCrop {
 export function buildAutoSplitCrops(
   faces: AutoSplitFacePair, sourceWidth: number, sourceHeight: number,
   outputWidth: number, outputHeight: number,
-): [AutoSplitCrop, AutoSplitCrop] | null {
+): AutoSplitCrop[] | null {
   if (![sourceWidth, sourceHeight, outputWidth, outputHeight].every(finitePositive)
     || outputWidth >= outputHeight) return null;
+  if (faces.length >= 3 && faces.length <= 4) return buildGroupCrops(faces, sourceWidth, sourceHeight, outputWidth, outputHeight);
+  if (faces.length !== 2) return null;
   const normalizedAspect = (outputWidth / (outputHeight / 2)) / (sourceWidth / sourceHeight);
   if (!finitePositive(normalizedAspect) || faces.some((face) =>
     ![face.x, face.y, face.w, face.h].every(Number.isFinite) || face.w <= 0 || face.h <= 0
@@ -146,14 +181,58 @@ export function buildAutoSplitCrops(
   return [crops[0], crops[1]];
 }
 
+/**
+ * Crops for 3–4 people: each pane shows one person (head and shoulders when
+ * there's room), squeezed between the neighbours so nobody shows up twice.
+ */
+function buildGroupCrops(
+  faces: AutoSplitFacePair, sourceWidth: number, sourceHeight: number, outputWidth: number, outputHeight: number,
+): AutoSplitCrop[] | null {
+  const n = faces.length;
+  const pane = autoSplitPane(n);
+  const aspect = ((outputWidth * pane.w) / (outputHeight * pane.h)) / (sourceWidth / sourceHeight);
+  if (!finitePositive(aspect) || faces.some((f) => ![f.x, f.y, f.w, f.h].every(Number.isFinite) || f.w <= 0 || f.h <= 0
+    || f.x < 0 || f.y < 0 || f.x + f.w > 1 || f.y + f.h > 1)) return null;
+  const crops: AutoSplitCrop[] = [];
+  for (let i = 0; i < n; i++) {
+    const face = faces[i];
+    const c = center(face);
+    // Room between the neighbours (a little overlap with their shoulders is fine, not their faces).
+    const left = i > 0 ? faces[i - 1].x + faces[i - 1].w * 0.9 : 0;
+    const right = i < n - 1 ? faces[i + 1].x + faces[i + 1].w * 0.1 : 1;
+    let h = Math.max(face.h * 2.6, face.w * 2.2 / aspect);
+    let w = h * aspect;
+    if (h > 1) { h = 1; w = h * aspect; }
+    if (w > 1) { w = 1; h = w / aspect; }
+    if (w > right - left) { w = right - left; h = w / aspect; }
+    // Too tight to show this face properly: no group split for this frame.
+    if (w < face.w * 1.1 || h < face.h * 1.1) return null;
+    const x = clamp(c.x - w / 2, left, right - w);
+    const y = clamp(c.y - h * 0.42, 0, 1 - h);
+    const crop = { x, y, w, h };
+    const own = expandFace(face, 0.04);
+    if (own.x < crop.x - 0.01 || own.x + own.w > crop.x + crop.w + 0.01
+      || own.y < crop.y - 0.01 || own.y + own.h > crop.y + crop.h + 0.01) return null;
+    for (let j = 0; j < n; j++) if (j !== i && autoSplitRectsOverlap(crop, expandFace(faces[j], -0.2))) return null;
+    crops.push(crop);
+  }
+  return crops;
+}
+
 /** No identity reassignment across crossings or large camera/subject jumps. */
 export function isAutoSplitPairContinuous(previous: AutoSplitFacePair, current: AutoSplitFacePair): boolean {
-  for (let index = 0; index < 2; index++) {
+  if (previous.length !== current.length || previous.length < 2) return false;
+  for (let index = 0; index < current.length; index++) {
     const before = previous[index], after = current[index];
     const a = center(before), b = center(after);
     const ownDistance = Math.hypot(b.x - a.x, b.y - a.y);
-    const other = center(current[1 - index]);
-    const otherDistance = Math.hypot(other.x - a.x, other.y - a.y);
+    // The nearest other person now: someone must not take this person's place.
+    let otherDistance = Infinity;
+    for (let k = 0; k < current.length; k++) {
+      if (k === index) continue;
+      const other = center(current[k]);
+      otherDistance = Math.min(otherDistance, Math.hypot(other.x - a.x, other.y - a.y));
+    }
     if (!Number.isFinite(ownDistance) || !Number.isFinite(otherDistance)
       || ownDistance > AUTO_SPLIT_POLICY.maxCenterStep
       || Math.abs(b.x - a.x) > Math.min(before.w, after.w) * 0.6

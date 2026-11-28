@@ -19,6 +19,8 @@ export interface AutoSplitAnalysisOptions {
   analysisStride?: number;
   autoSplitFaces?: boolean;
   autoSplitScreenShare?: boolean;
+  /** Most people a split shows: 2 (stacked), 3 (stacked thirds) or 4 (2×2 grid). */
+  maxPeople?: number;
   signal: AbortSignal;
   onProgress?: (done: number) => void;
 }
@@ -30,7 +32,7 @@ interface FrameAnalysis {
   faces: AutoSplitFacePair | null;
   screenShare: ScreenShareFrameAnalysis | null;
   kind: 'faces' | 'screen-share' | null;
-  crops: [AutoSplitCrop, AutoSplitCrop] | null;
+  crops: AutoSplitCrop[] | null;
   signature: Uint8ClampedArray;
 }
 
@@ -61,6 +63,7 @@ interface FrameRecord {
 export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Promise<(AutoSplitFrame | null)[]> {
   const { file, frameSrcTimes, fps, outputWidth, outputHeight, signal, onProgress,
     autoSplitFaces = true, autoSplitScreenShare = false } = opts;
+  const maxPeople = Math.max(2, Math.min(4, Math.round(opts.maxPeople ?? 2)));
   signal.throwIfAborted();
   const frames: (AutoSplitFrame | null)[] = new Array(frameSrcTimes.length).fill(null);
   if ((!autoSplitFaces && !autoSplitScreenShare) || frames.length === 0 || !Number.isFinite(fps) || fps <= 0
@@ -104,11 +107,11 @@ export async function buildAutoSplitFrames(opts: AutoSplitAnalysisOptions): Prom
       const detections = detector.detect(canvas).detections;
       let zoomed: ReturnType<typeof detectScreenShareFaces> | null = null;
       const zoomedDetections = () => (zoomed ??= detectScreenShareFaces(detector, canvas, width, height, zoomCanvas, detections));
-      let detectedFaces = autoSplitFaces ? selectAutoSplitFaces(detections, width, height) : null;
+      let detectedFaces = autoSplitFaces ? selectAutoSplitFaces(detections, width, height, maxPeople) : null;
       // Wide two-shots often have faces too small for the full-frame pass;
       // retry with the zoomed passes before giving up on this frame.
       if (autoSplitFaces && !detectedFaces && detections.length < 2) {
-        detectedFaces = selectAutoSplitFaces(zoomedDetections(), width, height);
+        detectedFaces = selectAutoSplitFaces(zoomedDetections(), width, height, maxPeople);
       }
       const screenShare = autoSplitScreenShare ? analyzeScreenShareFrame({
         detections: zoomedDetections(),
@@ -256,8 +259,10 @@ function fillRun(
   runStart: number, runEnd: number, radius: number,
 ): void {
   // Per-index crops: verified frames use their own; bridged frames are
-  // interpolated between the verified neighbours.
-  const pane0: AutoSplitCrop[] = [], pane1: AutoSplitCrop[] = [];
+  // interpolated between the verified neighbours. One list per pane (a run
+  // always has the same number of people: sameSubject checks it).
+  const paneCount = records[hits[0]].analysis!.crops!.length;
+  const panes: AutoSplitCrop[][] = Array.from({ length: paneCount }, () => []);
   const owner: FrameAnalysis[] = [];
   let h = 0;
   for (let idx = hits[0]; idx <= hits[hits.length - 1]; idx++) {
@@ -266,13 +271,12 @@ function fillRun(
     const nextIdx = hits[Math.min(h + 1, hits.length - 1)];
     const b = records[nextIdx].analysis!;
     const t = nextIdx === hits[h] ? 0 : (idx - hits[h]) / (nextIdx - hits[h]);
-    pane0.push(lerpAutoSplitCrop(a.crops![0], b.crops![0], t));
-    pane1.push(lerpAutoSplitCrop(a.crops![1], b.crops![1], t));
+    for (let k = 0; k < paneCount; k++) panes[k].push(lerpAutoSplitCrop(a.crops![k], (b.crops![k] ?? a.crops![k]), t));
     owner.push(a);
   }
   const faces = owner[0].kind === 'faces';
-  const s0 = faces ? smoothAutoSplitCrops(pane0, radius) : pane0;
-  const s1 = faces ? smoothAutoSplitCrops(pane1, radius) : pane1;
+  const smooth = panes.map((list) => (faces ? smoothAutoSplitCrops(list, radius) : list));
+  const s0 = smooth[0];
   for (let idx = runStart; idx < runEnd; idx++) {
     const off = idx - hits[0];
     const record = records[idx];
@@ -280,8 +284,8 @@ function fillRun(
     const a = owner[off];
     // The renderer matches this against the actual decoded frame timestamp.
     frames[idx] = a.screenShare
-      ? { sourceTimestampUs: record.timestampUs, crops: [s0[off], s1[off]], kind: 'screen-share',
+      ? { sourceTimestampUs: record.timestampUs, crops: [smooth[0][off], smooth[1][off]], kind: 'screen-share',
         splitRatio: a.screenShare.splitRatio, webcam: a.screenShare.webcam }
-      : { sourceTimestampUs: record.timestampUs, crops: [s0[off], s1[off]] };
+      : { sourceTimestampUs: record.timestampUs, crops: smooth.map((list) => list[off]) };
   }
 }

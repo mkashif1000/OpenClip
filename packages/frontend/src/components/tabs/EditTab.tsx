@@ -48,6 +48,9 @@ import { cn } from '@/lib/cn';
 import { useCustomFonts } from '@/lib/useCustomFonts';
 import { createPlayhead, LivePlayhead } from '@/lib/playhead';
 import { musicRangeOf, titleRangeOf } from '@/lib/musicPlan';
+import { FollowPicker } from '@/components/edit/FollowPicker';
+import { LowerThirdsTool } from '@/components/edit/LowerThirdsTool';
+import { HookTool } from '@/components/edit/HookTool';
 import { wordTimesForEntries } from '@viral-clipper/shared/rendering/wordTimes';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { computeOutputDims } from '@/lib/outputDims';
@@ -133,7 +136,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   // jumps over cuts don't stall on a big original; exports use the original.
   const previewSrc = usePreviewSource(clip);
   const colorHistory = useStudioHistory();
-  const clipPeaks = useClipPeaks(clip);
+  // About 12 bars a second, so the waveform stays detailed when the timeline is zoomed in.
+  const clipPeaks = useClipPeaks(clip, Math.round(Math.min(1500, Math.max(120, (clip?.duration ?? 10) * 12)) / 60) * 60);
   const screen = useEditLayout();
   // Library → "Add at playhead": B-roll for pictures, a sound effect for short sounds.
   const clipRef = useRef(clip);
@@ -268,6 +272,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const setPlayheadSec = playhead.set;
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedBrollId, setSelectedBrollId] = useState<string | null>(null);
+  // Follow something: the source second the picker shows (null = closed).
+  const [followAt, setFollowAt] = useState<number | null>(null);
   // Timeline replace buttons: which item the B-roll or Sounds tool should swap.
   const [replaceReq, setReplaceReq] = useState<{ kind: 'broll' | 'sfx' | 'music' | 'music-open'; id?: string; n: number } | null>(null);
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
@@ -766,6 +772,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   void updateClip(clip.clip_id, { start_time: s0, end_time: e0 });
                 }}
                 onAddBroll={(at, query, length) => { setPendingSlot({ at, query, length }); setTool('broll'); }}
+                onAddText={(text, start, end) => {
+                  // At least 1.2 s on screen so it can be read; time and words come from the selection.
+                  const e = Math.min(clip.end_time, Math.max(end, start + 1.2));
+                  void updateEdits({ textOverlays: [...(clip.edits?.textOverlays ?? []), { id: Math.random().toString(36).slice(2, 9), text, start, end: e, y: 34, look: 'bold' }] });
+                  setTool('text');
+                }}
                 onCorrect={async (fix) => {
                   const { correctTranscript } = await import('@/services/transcriptFix');
                   const next = await correctTranscript(project, useClipStore.getState().clips, fix, updateClip);
@@ -780,7 +792,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
               />
             )}
             {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} onOpenTemplates={onExport ? undefined : () => setActiveTab('style')} />}
+            {tool === 'text' && <HookTool clip={clip} updateEdits={updateEdits} />}
             {tool === 'text' && <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
+            {tool === 'text' && <LowerThirdsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'text' && (
               <details className="group mt-5 rounded-xl ring-1 ring-white/[.08]">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text [&::-webkit-details-marker]:hidden">
@@ -809,7 +823,13 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 auto={clip.edits?.autoFocus ?? null}
                 finding={findingFocus}
                 onChange={(f) => void updateEdits({ frameFocus: f })}
+                follow={clip.edits?.follow ?? null}
+                onFollow={() => { player?.pause?.(); setFollowAt(playhead.get()); }}
+                onStopFollow={() => void updateEdits({ follow: undefined })}
               />
+            )}
+            {followAt != null && videoOpfsId && (
+              <FollowPicker clip={clip} videoOpfsId={videoOpfsId} at={followAt} onClose={() => setFollowAt(null)} updateEdits={updateEdits} />
             )}
             {tool === 'broll' && (
               <BrollPanel
@@ -947,7 +967,8 @@ const EditPreview = memo(function EditPreview({
       overridePip={layout === 'pip' && edits?.pipConfig ? edits.pipConfig : undefined}
       splitLayout={split}
       sourceAspect={sourceAspect}
-      frameFocus={edits?.frameFocus ?? edits?.autoFocus ?? null}
+      frameFocus={edits?.follow?.path?.length ? null : edits?.frameFocus ?? edits?.autoFocus ?? null}
+      followPath={edits?.follow?.path ?? null}
       regionCrops={edits?.regionCrops}
       splitRange={edits?.layoutRange ?? null}
       titleFontName={edits?.titleFont}
@@ -1106,6 +1127,8 @@ const LAYOUTS: Array<{ id: NonNullable<ClipEdits['layout']>; label: string; hint
   { id: 'standard', label: 'Fill', hint: 'Speaker fills the frame', preview: <div className="h-full w-full rounded bg-white/25" /> },
   { id: 'boxed', label: 'Boxed', hint: 'Framed video on black', preview: <div className="flex h-full items-center"><div className="h-[45%] w-full rounded bg-white/25" /></div> },
   { id: 'split-2h', label: '2 speakers', hint: 'Stacked top / bottom', preview: <div className="flex h-full flex-col gap-0.5"><div className="flex-1 rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
+  { id: 'split-3', label: '3 speakers', hint: 'Stacked in thirds', preview: <div className="flex h-full flex-col gap-0.5"><div className="flex-1 rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/20" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
+  { id: 'split-4', label: '4 speakers', hint: 'A 2×2 grid', preview: <div className="grid h-full grid-cols-2 gap-0.5"><div className="rounded-sm bg-white/30" /><div className="rounded-sm bg-white/20" /><div className="rounded-sm bg-white/20" /><div className="rounded-sm bg-white/15" /></div> },
   { id: 'pip', label: 'Screen + face', hint: 'Content on top, speaker below', preview: <div className="flex h-full flex-col gap-0.5"><div className="h-[60%] rounded-sm bg-white/30" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
   { id: 'gameplay', label: 'Gameplay', hint: 'Facecam top, game below', preview: <div className="flex h-full flex-col gap-0.5"><div className="h-[36%] rounded-sm bg-white/35" /><div className="flex-1 rounded-sm bg-white/15" /></div> },
 ];
@@ -1144,11 +1167,15 @@ function LayoutTool({
 }
 
 /** Full frame: follow the speaker automatically, or set the framing by hand. */
-function FramingControl({ focus, auto, finding, onChange }: {
+function FramingControl({ focus, auto, finding, onChange, follow, onFollow, onStopFollow }: {
   focus: { x: number; y: number } | null; auto: { x: number; y: number } | null; finding: boolean;
   onChange: (f: { x: number; y: number } | null) => void;
+  /** Something picked to follow (how much of the clip it was found in). */
+  follow?: { found: number } | null; onFollow: () => void; onStopFollow: () => void;
 }) {
   const cur = focus ?? auto ?? { x: 0.5, y: 0.5 };
+  const following = !!follow;
+  if (following) focus = null;
   return (
     <div className="mt-4 space-y-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
       <div>
@@ -1156,15 +1183,22 @@ function FramingControl({ focus, auto, finding, onChange }: {
         <p className="mt-0.5 text-[13px] leading-4 text-text-muted">Which part of the video stays in the frame.</p>
       </div>
       <div role="radiogroup" aria-label="Framing" className="grid grid-cols-2 gap-1.5">
-        <button type="button" role="radio" aria-checked={!focus} onClick={() => onChange(null)}
-          className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', !focus ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
+        <button type="button" role="radio" aria-checked={!focus && !following} onClick={() => { if (following) onStopFollow(); onChange(null); }}
+          className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', !focus && !following ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
           <span className="block font-semibold">Follow the speaker</span>
           <span className="block text-text-dim">{finding ? 'Finding the face…' : auto ? 'Face found' : 'Download face detection in Settings → AI models'}</span>
         </button>
-        <button type="button" role="radio" aria-checked={!!focus} onClick={() => onChange(focus ?? cur)}
+        <button type="button" role="radio" aria-checked={!!focus} onClick={() => { if (following) onStopFollow(); onChange(focus ?? cur); }}
           className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', focus ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
           <span className="block font-semibold">Set by hand</span>
           <span className="block text-text-dim">Same framing all clip</span>
+        </button>
+        <button type="button" role="radio" aria-checked={following} onClick={onFollow}
+          className={cn('col-span-2 rounded-lg px-2.5 py-2 text-left text-xs ring-1', following ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
+          <span className="block font-semibold">Follow something</span>
+          <span className="block text-text-dim">{following
+            ? `Following what you picked${follow!.found < 0.6 ? ` · lost it for part of the clip (found ${Math.round(follow!.found * 100)}%)` : ''}. Tap to pick again.`
+            : 'Draw a box around anything: a person, a car, your character in a game.'}</span>
         </button>
       </div>
       {focus && <>

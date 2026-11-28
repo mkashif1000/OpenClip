@@ -203,8 +203,16 @@ export const ClipTimeline = memo(function ClipTimeline({
   // left and never scrolls before it (except while dragging the start handle
   // to make the clip longer). Zoomed out, the empty space is on the right.
   const span = baseSpan / zoom;
-  const minStart = trimmingStartRef.current ? Math.max(0, baseStart - 60) : baseStart;
-  const maxStart = Math.max(minStart, (videoDurD != null ? Math.min(videoDurD, baseEnd) : baseEnd) - span);
+  // The sliver before/after the clip (to grab the trim handles) is a small
+  // part of the VIEW, so zooming in never fills half the timeline with
+  // empty space before the clip.
+  const edgePad = (forSpan: number) => Math.min(basePad, forSpan * 0.03);
+  const clipStartD = W(anchorRef.current.start), clipEndD = W(anchorRef.current.end);
+  const edgesRef = useRef({ s: clipStartD, e: clipEndD, pad: basePad, dur: videoDurD });
+  edgesRef.current = { s: clipStartD, e: clipEndD, pad: basePad, dur: videoDurD };
+  const minStart = trimmingStartRef.current ? Math.max(0, baseStart - 60) : Math.max(0, clipStartD - edgePad(span));
+  const endLimit = Math.min(videoDurD ?? Infinity, clipEndD + edgePad(span));
+  const maxStart = Math.max(minStart, endLimit - span);
   const center = focalSec ?? minStart + span / 2;
   const railStart = Math.min(maxStart, Math.max(minStart, center - span / 2));
   const railEnd = railStart + span;
@@ -212,8 +220,10 @@ export const ClipTimeline = memo(function ClipTimeline({
 
   // Clamp a pan target (a window centre) to the allowed scroll range.
   const clampCenter = useCallback((c: number, forSpan: number) => {
-    const lo = (trimmingStartRef.current ? Math.max(0, baseStartRef.current - 60) : baseStartRef.current);
-    const hi = Math.max(lo, baseEndRef.current - forSpan);
+    const ed = edgesRef.current;
+    const pad = Math.min(ed.pad, forSpan * 0.03);
+    const lo = (trimmingStartRef.current ? Math.max(0, baseStartRef.current - 60) : Math.max(0, ed.s - pad));
+    const hi = Math.max(lo, Math.min(ed.dur ?? Infinity, ed.e + pad) - forSpan);
     return Math.min(hi, Math.max(lo, c - forSpan / 2)) + forSpan / 2;
   }, []);
 
@@ -678,7 +688,8 @@ export const ClipTimeline = memo(function ClipTimeline({
             if (pct < 0 || pct > 100) return null;
             return (
               <div key={t} className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center pointer-events-none" style={{ left: `${pct}%` }}>
-                <span className="text-[8px] text-text-dim font-mono leading-none mb-0.5">{fmtTick(t)}</span>
+                {/* Before the clip starts there's no time to read (it's outside the clip). */}
+                <span className={cn('text-[8px] text-text-dim font-mono leading-none mb-0.5', t < -1e-6 && 'invisible')}>{fmtTick(t)}</span>
                 <div className="w-px h-1.5 bg-white/25" />
               </div>
             );
@@ -932,8 +943,11 @@ export const ClipTimeline = memo(function ClipTimeline({
               style={{ left: `${stripClamped.left}%`, width: `${Math.max(0.5, stripClamped.width)}%` }}
               onClick={onSourceClick}
             >
-              <div className="absolute inset-x-2 bottom-1 top-1 flex items-center gap-px opacity-60 pointer-events-none" aria-hidden>
-                {(audioPeaks?.length ? audioPeaks : waveform).map((height, i) => <span key={i} className="flex-1 rounded-full bg-white/45" style={{ height: `${Math.max(4, height * 90)}%` }} />)}
+              <div className="absolute inset-x-0 bottom-1 top-1 opacity-60 pointer-events-none" aria-hidden>
+                {/* Only the visible slice of the clip, so zooming in shows detail instead of squashing the whole clip into view. */}
+                <PeaksCanvas peaks={audioPeaks?.length ? audioPeaks : waveform}
+                  from={stripWidth > 0 ? (stripClamped.left - stripLeft) / stripWidth : 0}
+                  to={stripWidth > 0 ? (stripClamped.left + stripClamped.width - stripLeft) / stripWidth : 1} />
               </div>
               <div className="absolute inset-0 flex items-center px-2 pointer-events-none">
                 <span className="rounded bg-black/40 px-1 text-[10px] text-text-muted font-medium">Video</span>
@@ -1135,4 +1149,44 @@ function LaneLabel({ icon: Icon, name, off, kind, onToggle }: {
       )}
     </div>
   );
+}
+
+/** The audio's loudness bars for the part of the clip in view (`from`–`to`, 0–1 of the clip). */
+function PeaksCanvas({ peaks, from, to }: { peaks: number[]; from: number; to: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el); setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    const c = ref.current; if (!c || !w || !peaks.length) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const h = c.clientHeight || 30;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    const a = Math.max(0, Math.min(1, from)) * peaks.length, b = Math.max(0, Math.min(1, to)) * peaks.length;
+    const span = Math.max(1e-6, b - a);
+    // About one bar every 4 px; each bar takes the loudest bin it covers.
+    const bars = Math.max(1, Math.floor(w / 4));
+    const bw = w / bars;
+    for (let i = 0; i < bars; i++) {
+      const s0 = a + (i / bars) * span, s1 = a + ((i + 1) / bars) * span;
+      let v = 0;
+      for (let k = Math.floor(s0); k <= Math.min(peaks.length - 1, Math.ceil(s1) - 1); k++) v = Math.max(v, peaks[k] ?? 0);
+      if (s1 - s0 < 1) v = peaks[Math.min(peaks.length - 1, Math.floor(s0))] ?? 0;
+      const bh = Math.max(2, v * 0.9 * h);
+      const x = i * bw + bw * 0.15;
+      const r = Math.min(1.5, (bw * 0.7) / 2);
+      ctx.beginPath();
+      ctx.roundRect(x, (h - bh) / 2, Math.max(1, bw * 0.7), bh, r);
+      ctx.fill();
+    }
+  }, [peaks, from, to, w]);
+  return <canvas ref={ref} className="block h-full w-full" />;
 }

@@ -609,12 +609,32 @@ export interface SfxTrack {
 let sourceVolume = 1;
 export function setSourceVolume(v: number): void { sourceVolume = Math.min(1, Math.max(0, v)); }
 
+/** Enhance speech amounts for the next extraction, 0–100 each. */
+let cleanNoise = 50, cleanVoice = 50;
+export function setCleanLevels(noise = 50, voice = 50): void {
+  cleanNoise = Math.min(100, Math.max(0, noise));
+  cleanVoice = Math.min(100, Math.max(0, voice));
+}
+
+/** Speech enhancement: cut rumble and hiss, reduce room noise, lift and even out the voice. */
+function cleanFilters(): string[] {
+  const f = ['highpass=f=80', 'lowpass=f=12000'];
+  // Noise reduction: 0 = off, 50 = the old default (about 12 dB), 100 = strong (30 dB).
+  if (cleanNoise > 0) f.push(`afftdn=nr=${(3 + cleanNoise * 0.27).toFixed(1)}:nf=-25`);
+  // Voice boost: presence lift and a compressor that brings quiet words up.
+  if (cleanVoice > 0) {
+    f.push(`equalizer=f=3000:t=q:w=1:g=${(cleanVoice * 0.06).toFixed(2)}`);
+    f.push(`acompressor=threshold=-20dB:ratio=${(1.5 + cleanVoice * 0.03).toFixed(2)}:attack=5:release=120:makeup=${(1 + cleanVoice * 0.02).toFixed(2)}`);
+  }
+  return f;
+}
+
 function audioFilter(normalize: boolean, clean: boolean): string {
   const filters: string[] = [];
   if (sourceVolume < 1) filters.push(`volume=${sourceVolume.toFixed(2)}`);
   // Speech enhancement: cut rumble and hiss, reduce steady room noise, then a
   // gentle compressor so quiet and loud words sit closer together.
-  if (clean) filters.push('highpass=f=80', 'lowpass=f=12000', 'afftdn=nf=-25', 'acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2');
+  if (clean) filters.push(...cleanFilters());
   if (normalize && loudness === 'shorts') filters.push('acompressor=threshold=-24dB:ratio=4:attack=5:release=120:makeup=3', 'loudnorm=I=-14:TP=-1.5:LRA=7');
   else if (normalize) filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
   return filters.join(',');

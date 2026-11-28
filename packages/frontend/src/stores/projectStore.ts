@@ -152,6 +152,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       status: 'idle',
     };
 
+    // Your export setup from earlier projects (auto-split, cleanup, quality…).
+    const { rememberedExportDefaults } = await import('@/lib/exportDefaults');
+    project.styles = { ...project.styles, export: { ...project.styles.export, ...rememberedExportDefaults() } };
     await dbSaveProject(project);
     await dbSaveStyles(id, project.styles);
     projectIdGlobal = id;

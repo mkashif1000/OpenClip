@@ -66,6 +66,9 @@ export interface RenderJob {
   /** 'shorts' = compressed, −14 LUFS. */
   loudness?: 'standard' | 'shorts';
   cleanAudio?: boolean;
+  /** Enhance speech amounts, 0–100. */
+  cleanNoise?: number;
+  cleanVoice?: number;
   pipConfig?: PIPConfig | null;
   layoutType: LayoutType;
   pipStartSec?: number;
@@ -189,7 +192,7 @@ export async function renderClip(
       const t0 = performance.now();
       autoSplitFrames = await buildAutoSplitFrames({
         file, frameSrcTimes, fps, outputWidth: outW, outputHeight: outH, signal,
-        autoSplitFaces, autoSplitScreenShare,
+        autoSplitFaces, autoSplitScreenShare, maxPeople: styleConfig.export?.auto_split_people ?? 4,
         // ~5 detections a second (3 on slow computers) instead of every frame.
         analysisStride: Math.max(1, Math.round(fps / (getPerformanceProfile().tier === 'low' ? 3 : 5))),
         onProgress: (done) => {
@@ -504,6 +507,7 @@ export async function renderClip(
   // Dubbing keeps the original quietly underneath for room sound and laughs.
   ffm.setSourceVolume(dubbing ? 0.12 : 1);
   ffm.setLoudness(job.loudness ?? 'standard');
+  ffm.setCleanLevels(job.cleanNoise, job.cleanVoice);
   if (!silentSources.has(videoOpfsId)) try {
     audioAac = await ffRetry('Getting the audio', () => (keeps
       ? extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })

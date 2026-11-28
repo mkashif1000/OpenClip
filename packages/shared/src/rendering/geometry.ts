@@ -108,10 +108,12 @@ export function getSplitRegions(
         { out: { x: 0, y: 0.5, w: 1, h: 0.5 }, src: { x: 0.5, y: 0.1, w: 0.5, h: 0.8 } },
       ];
     case 'split-3':
+      // Three speakers stacked in thirds (vertical video): left, middle and
+      // right person of a wide panel shot, top to bottom.
       return [
-        { out: { x: 0, y: 0, w: 1 / 3, h: 1 }, src: { x: 0, y: 0, w: 1 / 3, h: 1 } },
-        { out: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 }, src: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 } },
-        { out: { x: 2 / 3, y: 0, w: 1 / 3, h: 1 }, src: { x: 2 / 3, y: 0, w: 1 / 3, h: 1 } },
+        { out: { x: 0, y: 0, w: 1, h: 1 / 3 }, src: { x: 0, y: 0.1, w: 1 / 3, h: 0.6 } },
+        { out: { x: 0, y: 1 / 3, w: 1, h: 1 / 3 }, src: { x: 1 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
+        { out: { x: 0, y: 2 / 3, w: 1, h: 1 / 3 }, src: { x: 2 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
       ];
     case 'split-4':
       return [

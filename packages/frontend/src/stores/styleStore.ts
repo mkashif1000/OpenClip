@@ -55,6 +55,8 @@ export const useStyleStore = create<StyleState>((set, get) => ({
     set((state) => ({
       styles: { ...state.styles, export: { ...state.styles.export, ...s } },
     }));
+    // Remembered for new projects (set it up once).
+    void import('@/lib/exportDefaults').then((m) => m.rememberExportSettings(s));
     const pid = getCurrentProjectId();
     if (pid) debouncedSave(pid, get().styles);
   },

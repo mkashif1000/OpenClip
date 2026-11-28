@@ -289,3 +289,8 @@ button.import-source-help { background: none; border: 0; padding: 0; cursor: poi
 .import-source-card-ready .import-source-footer { margin-top: 10px; padding-left: 46px; }
 .import-source-card-ready .import-source-local { display: none; }
 @media (max-width: 520px) { .import-source-card-ready .import-source-ready, .import-source-card-ready .import-source-footer { padding-left: 0; } }
+.import-link-steps { margin-top: 8px; padding-left: 20px; list-style: decimal; display: grid; gap: 8px; font-size: 13px; line-height: 1.55; color: var(--color-text-muted); }
+.import-link-steps li::marker { color: var(--color-text); font-weight: 700; }
+.import-link-steps b { color: var(--color-text); }
+.import-link-steps code { font-size: 12px; }
+.import-link-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--color-text-dim); }

@@ -15,6 +15,10 @@ if not exist "node_modules\@ffmpeg\core\package.json" (
     call npm install
 )
 
+:: Link helper: lets OpenClip import YouTube/TikTok links with yt-dlp on this computer.
+powershell -Command "Get-NetTCPConnection -LocalPort 5199 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
+start "OpenClip link helper" /min cmd /c "cd /d %~dp0 && node tools\link-helper.mjs"
+
 if /I "%~1"=="dev" (
     echo Starting the developer server ^(slower, for working on the code^)...
     start "OpenClip" /min cmd /k "cd /d %~dp0 && npm run dev"
@@ -45,5 +49,5 @@ echo   Press any key to stop.
 echo ==========================================
 pause >nul
 
-powershell -Command "Get-NetTCPConnection -LocalPort 5173 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
+powershell -Command "Get-NetTCPConnection -LocalPort 5173,5199 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
 echo Stopped.

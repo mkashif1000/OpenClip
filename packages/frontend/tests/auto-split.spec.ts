@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test('Process parent and nested toggle persist independently and lock during processing', async ({ page }) => {
   await page.getByText('Framing', { exact: true }).click();
-  const parent = page.getByRole('checkbox', { name: /Auto-split two faces/ });
+  const parent = page.getByRole('checkbox', { name: /Auto-split when several people/ });
   const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
   const tracking = page.getByRole('checkbox', { name: /Auto-center speaker/ });
   await expect(parent).not.toBeChecked();
@@ -32,7 +32,7 @@ test('Process parent and nested toggle persist independently and lock during pro
 test('screen-share toggle works independently and enables the shared caption switch', async ({ page }) => {
   await page.getByText('Framing', { exact: true }).click();
   const screen = page.getByRole('checkbox', { name: /Auto-split screen share/ });
-  const faces = page.getByRole('checkbox', { name: /Auto-split two faces/ });
+  const faces = page.getByRole('checkbox', { name: /Auto-split when several people/ });
   const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
   await expect(screen).not.toBeChecked();
   await screen.check();

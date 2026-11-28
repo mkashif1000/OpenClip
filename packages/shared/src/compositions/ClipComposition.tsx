@@ -3,6 +3,7 @@ import type { SubtitleStyle as RenderSubtitleStyle, TitleStyle as RenderTitleSty
 import { VideoGradeContext, VignetteOverlay } from './gradeContext';
 import { coverFocusPosition, speakerBand } from '../rendering/brollFx';
 import { musicGainAt, type MusicPlan } from '../rendering/musicMix';
+import { pathAt, type FollowPath } from '../rendering/followPath';
 import { AbsoluteFill, Audio, Sequence, useCurrentFrame, useVideoConfig } from 'remotion';
 import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
@@ -75,6 +76,8 @@ export interface ClipCompositionProps {
   musicVolume?: number;
   /** When the music plays, its fades and lowering under speech (seconds from the clip start). */
   musicPlan?: MusicPlan;
+  /** A followed subject's path (absolute source seconds): the framing glides with it. Needs sourceAspect. */
+  followPath?: FollowPath;
   /** When the title shows (seconds from the clip start); overrides titleShowSeconds. */
   titleRange?: { start: number; end: number };
 
@@ -152,8 +155,13 @@ export function ClipComposition(props: ClipCompositionProps) {
     ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden', backgroundColor: '#000' }
     : split ? { position: 'absolute', left: 0, top: split.y * height, width, height: split.h * height, overflow: 'hidden', backgroundColor: '#000' }
     : { position: 'absolute', left: 0, top: 0, width, height, overflow: 'hidden' };
-  const splitPosition = split && props.faceFocus && props.sourceAspect
-    ? coverFocusPosition(props.faceFocus, props.sourceAspect, width / Math.max(1, split.h * height)) : null;
+  // Following a picked subject: where it is right now (else the fixed face/hand focus).
+  const followAt = props.followPath?.length && props.sourceAspect && !props.boxed
+    ? pathAt(props.followPath, clipStartSec + frameNo / fps) : null;
+  const focusNow = followAt ?? props.faceFocus;
+  const splitPosition = split && focusNow && props.sourceAspect
+    ? coverFocusPosition(focusNow, props.sourceAspect, width / Math.max(1, split.h * height)) : null;
+  const followPosition = followAt && !split ? coverFocusPosition(followAt, props.sourceAspect!, width / height) : null;
   const seamY = split ? (split.y > 0.01 ? split.y : split.y + split.h) * height : 0;
   const seamW = Math.max(2, Math.round(height * 0.004));
   return <AbsoluteFill style={{ backgroundColor: hk ? props.hook?.bg ?? '#000' : frameBackground(frame) }}>
@@ -169,7 +177,7 @@ export function ClipComposition(props: ClipCompositionProps) {
       <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} />
     </div> : <div style={videoBox}>
       <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 && !split ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
-        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? props.videoPosition} keeps={props.keeps} />
+        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? props.videoPosition} keeps={props.keeps} />
       </div>
     </div>}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {

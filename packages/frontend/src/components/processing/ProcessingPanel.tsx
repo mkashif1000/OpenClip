@@ -6,7 +6,7 @@ import {
   Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare,
   Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2,
   AudioLines, Film, Captions, Monitor, Wand2, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle,
-  Search, ArrowUpDown, Heart, Bookmark, ChevronDown,
+  Search, ArrowUpDown, Heart, Bookmark, ChevronDown, FolderPlus,
   ImageDown,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
@@ -14,6 +14,7 @@ import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { FORMAT_PRESETS, formatAspect } from '@/types';
+import type { ClipData } from '@/types';
 import { AspectGlyph } from '@/components/styles/ExportFormatPanel';
 import { TranslatePanel } from './TranslatePanel';
 import { dubVoiceFor } from '@/lib/dubVoice';
@@ -67,7 +68,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   ]);
 
   const [selectedClips, setSelectedClips] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState<'all' | 'pending' | 'completed' | 'favorite'>('all');
+  const [filter, setFilter] = useState<string>('all'); // 'all' | 'pending' | 'completed' | 'favorite' | 'col:<name>'
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'index' | 'score' | 'duration'>('index');
   const [resumeAvailable, setResumeAvailable] = useState(false);
@@ -125,8 +126,9 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     : 0;
 
   const allSelected = selectedClips.size === clips.length;
+  const allCollections = [...new Set(clips.flatMap((c) => c.collections ?? []))].sort((a, b) => a.localeCompare(b));
   const visibleClips = [...clips]
-    .filter((clip) => filter === 'all' || (filter === 'favorite' ? !!clip.favorite : clip.status === filter))
+    .filter((clip) => filter === 'all' || (filter === 'favorite' ? !!clip.favorite : filter.startsWith('col:') ? !!clip.collections?.includes(filter.slice(4)) : clip.status === filter))
     .filter((clip) => !query.trim() || `${clip.title} ${clip.preview_text}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => sortBy === 'score' ? b.score - a.score : sortBy === 'duration' ? b.duration - a.duration : a.index - b.index);
 
@@ -215,8 +217,9 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 <Search className="h-3.5 w-3.5" />
                 <input aria-label="Search clips" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search clips" className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-dim" />
               </label>
-              <Select ariaLabel="Filter clips" size="sm" value={filter} onChange={(v) => setFilter(v as typeof filter)}
-                options={[{ value: 'all', label: 'All clips' }, { value: 'pending', label: 'Pending' }, { value: 'completed', label: 'Completed' }, { value: 'favorite', label: 'Favorites' }]} />
+              <Select ariaLabel="Filter clips" size="sm" value={filter} onChange={(v) => setFilter(v)}
+                options={[{ value: 'all', label: 'All clips' }, { value: 'pending', label: 'Pending' }, { value: 'completed', label: 'Completed' }, { value: 'favorite', label: 'Favorites' },
+                  ...allCollections.map((c) => ({ value: `col:${c}`, label: c, group: 'Collections' }))]} />
               <Select ariaLabel="Sort clips" size="sm" icon={<ArrowUpDown />} value={sortBy} onChange={(v) => setSortBy(v as typeof sortBy)}
                 options={[{ value: 'index', label: 'Original order' }, { value: 'score', label: 'Highest score' }, { value: 'duration', label: 'Longest first' }]} />
             </div>
@@ -293,6 +296,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                             >
                               {compact ? <Bookmark className={cn('h-4 w-4', clip.favorite && 'fill-[#9aefc1] text-[#9aefc1]')} /> : <Heart className={cn('h-3.5 w-3.5', clip.favorite && 'fill-warning text-warning')} />}
                             </button>
+                            <CollectionsButton clip={clip} all={allCollections} />
                             <span className="text-xs text-text-dim shrink-0 px-1.5 py-0.5 rounded-md bg-white/5 border border-white/8">
                               {clip.duration.toFixed(0)}s
                             </span>
@@ -444,7 +448,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
             style={{ animationDelay: '40ms' }}
           >
             <h3 className="text-[15px] font-semibold text-text">Clip options</h3>
-            <p className="mt-1 mb-3 text-[13px] text-text-dim">Applied to every clip you export. All processing runs on this computer.</p>
+            <p className="mt-1 mb-3 text-[13px] text-text-dim">Applied to every clip you export. All processing runs on this computer. Set them up once: new projects start with the same choices.</p>
             <div role="radiogroup" aria-label="Clip shape" className="grid grid-cols-4 gap-1.5 pb-3">
               {SHAPES.map((shape) => {
                 const active = (styles.export.format || 'match_source') === shape.key
@@ -497,11 +501,23 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               <div role="group" aria-label="Automatic split options" className="flex flex-col divide-y divide-border">
                 <OptionToggle
                   icon={<Layers className="w-3.5 h-3.5" />}
-                  title="Auto-split two faces"
-                  subtitle="When two people are on screen, shows them stacked. Checked frame by frame, so exports take longer. Clips with a layout you set in Edit keep it."
+                  title="Auto-split when several people are on screen"
+                  subtitle="Two people stacked, three in thirds, four in a grid, each framed on their face. Decided shot by shot, so one clip can switch between full frame, split and screen share. Checked frame by frame, so exports take longer. Clips with a layout you set in Edit keep it."
                   checked={!!styles.export.auto_split_faces}
                   onChange={(v) => setExportSettings({ auto_split_faces: v })}
                   disabled={isProcessing}
+                  extra={styles.export.auto_split_faces ? (
+                    <div role="radiogroup" aria-label="Most people in a split" className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-xs text-text-dim">Up to</span>
+                      {([2, 3, 4] as const).map((n) => (
+                        <button key={n} type="button" role="radio" aria-checked={(styles.export.auto_split_people ?? 4) === n}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setExportSettings({ auto_split_people: n }); }}
+                          className={cn('rounded-full px-2.5 py-1 text-xs font-medium ring-1', (styles.export.auto_split_people ?? 4) === n ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
+                          {n} people
+                        </button>
+                      ))}
+                    </div>
+                  ) : undefined}
                 />
                 <OptionToggle
                   icon={<Monitor className="w-3.5 h-3.5" />}
@@ -584,6 +600,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 checked={!!styles.export.clean_audio}
                 onChange={(v) => setExportSettings({ clean_audio: v })}
                 disabled={isProcessing}
+                extra={styles.export.clean_audio ? <SpeechSliders /> : undefined}
               />
               <OptionToggle
                 icon={<Volume2 className="w-3.5 h-3.5" />}
@@ -659,7 +676,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               <OptionToggle
                 icon={<ScanEye className="w-3.5 h-3.5" />}
                 title="Track the subject when there’s no face"
-                subtitle={`For pets, products, sports or someone facing away: follows the main person or object instead. Needs a ${OBJECT_MODEL.sizeMB} MB model and adds a few seconds per clip.`}
+                subtitle={<>For pets, products, sports or someone facing away: follows the main person or object instead. Needs a {OBJECT_MODEL.sizeMB} MB model and adds a few seconds per clip. For games, or to choose exactly what to follow, use Edit → Layout → <b>Follow something</b>.</>}
                 checked={!!styles.export.subject_tracking}
                 onChange={(v) => setExportSettings({ subject_tracking: v })}
                 disabled={isProcessing}
@@ -840,6 +857,21 @@ function QualityBlock({ disabled }: { disabled: boolean }) {
         </div>
         <p className="text-[11px] text-text-dim">H.264 MP4, plays everywhere. Higher quality means bigger files; uploads re-compress anyway.</p>
       </div>
+      <div className="space-y-1.5">
+        <p className="text-xs text-text-muted">Also export as</p>
+        <div role="group" aria-label="Also export as" className="flex flex-wrap gap-1.5">
+          {([['portrait_4_5', '4:5 feed'], ['square', '1:1 square'], ['horizontal', '16:9 wide']] as const).filter(([v]) => v !== exp.format).map(([v, l]) => {
+            const on = (exp.extra_formats ?? []).includes(v);
+            return (
+              <button key={v} type="button" aria-pressed={on} disabled={disabled} className={chip(on)}
+                onClick={() => { const cur = exp.extra_formats ?? []; const next = on ? cur.filter((x) => x !== v) : [...cur, v]; set({ extra_formats: next.length ? next : undefined }); }}>{l}</button>
+            );
+          })}
+        </div>
+        <p className="text-[11px] text-text-dim">{exp.extra_formats?.length
+          ? `Each clip is also made in ${exp.extra_formats.length === 1 ? 'that size' : 'those sizes'}, reframed on the speaker. Takes ${exp.extra_formats.length + 1}× as long.`
+          : 'Make other sizes of every clip in the same export (feed posts, YouTube).'}</p>
+      </div>
     </div>
   );
 }
@@ -904,5 +936,58 @@ function DuckExtra() {
         </p>
       )}
     </div>
+  );
+}
+
+/** How much noise to remove and how much to lift the voice (Enhance speech). */
+function SpeechSliders() {
+  const exp = useStyleStore((s) => s.styles.export);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const row = (label: string, key: 'clean_noise' | 'clean_voice') => (
+    <label className="flex items-center gap-2 text-xs text-text-muted" onClick={(e) => { e.preventDefault(); stop(e); }}>
+      <span className="w-28 shrink-0">{label}</span>
+      <input type="range" min={0} max={100} step={5} value={exp[key] ?? 50} aria-label={label}
+        onPointerDown={stop} onClick={stop}
+        onChange={(e) => setExportSettings({ [key]: Number(e.target.value) })}
+        className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+      <span className="w-8 text-right font-mono text-text">{exp[key] ?? 50}</span>
+    </label>
+  );
+  return <div className="space-y-1.5 pt-1">{row('Noise reduction', 'clean_noise')}{row('Voice boost', 'clean_voice')}</div>;
+}
+
+/** Put a clip in your own collections ("For TikTok", "Client A"…). */
+function CollectionsButton({ clip, all }: { clip: ClipData; all: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const mine = clip.collections ?? [];
+  const toggle = (c: string) => {
+    const next = mine.includes(c) ? mine.filter((x) => x !== c) : [...mine, c];
+    void useClipStore.getState().updateClip(clip.clip_id, { collections: next.length ? next : undefined });
+  };
+  return (
+    <span className="relative shrink-0">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label="Collections" title={mine.length ? `In: ${mine.join(', ')}` : 'Add to a collection'}
+        className={cn('flex items-center gap-0.5 rounded p-0.5 text-text-dim hover:text-text', mine.length > 0 && 'text-accent')}>
+        <FolderPlus className="h-3.5 w-3.5" />{mine.length > 0 && <span className="text-[10px]">{mine.length}</span>}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-6 z-30 w-52 space-y-1 rounded-lg bg-[#16181d] p-2 shadow-xl ring-1 ring-white/15" role="dialog" aria-label="Collections">
+          {all.length === 0 && <p className="px-1 text-[11px] text-text-dim">No collections yet. Name one below.</p>}
+          {all.map((c) => (
+            <label key={c} className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-xs text-text hover:bg-white/5">
+              <input type="checkbox" checked={mine.includes(c)} onChange={() => toggle(c)} /> <span className="truncate">{c}</span>
+            </label>
+          ))}
+          <form className="flex gap-1 pt-1" onSubmit={(e) => { e.preventDefault(); const n = name.trim(); if (n && !mine.includes(n)) toggle(n); setName(''); }}>
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New collection" aria-label="New collection name"
+              className="min-w-0 flex-1 rounded bg-black/30 px-2 py-1 text-[11px] text-text ring-1 ring-white/10 focus:outline-none focus:ring-white/30" />
+            <button type="submit" disabled={!name.trim()} className="rounded bg-white/10 px-2 text-[11px] text-text disabled:opacity-40">Add</button>
+          </form>
+          <button type="button" onClick={() => setOpen(false)} className="w-full pt-1 text-right text-[11px] text-text-muted hover:text-text">Done</button>
+        </div>
+      )}
+    </span>
   );
 }

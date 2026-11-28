@@ -20,7 +20,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Playhead } from '@/lib/playhead';
 import {
-  Loader2, FileQuestion, Search, Scissors, RotateCcw, X, Play, Copy, Wand2, ChevronDown, Clapperboard, ArrowRightToLine, ArrowLeftToLine, PencilLine, Undo2, Eye, EyeOff, Check,
+  Loader2, FileQuestion, Search, Scissors, RotateCcw, X, Play, Copy, Wand2, ChevronDown, Clapperboard, ArrowRightToLine, ArrowLeftToLine, PencilLine, Undo2, Eye, EyeOff, Check, Type,
 } from 'lucide-react';
 import type { ClipData } from '@/types';
 import type { WhisperWord } from '@/services/whisperService';
@@ -45,6 +45,8 @@ interface Props {
   onCorrect?: (fix: { from: string; to: string; t0?: number }) => Promise<void>;
   onAddBroll?: (at: number, query: string, length: number) => void;
   onSetBounds?: (b: { start?: number; end?: number }) => void;
+  /** Put the selected words on screen as text for as long as they're said. */
+  onAddText?: (text: string, start: number, end: number) => void;
   /** Everything the export removes (automatic silence and filler cuts plus your own). Shown struck through. */
   autoCuts?: Range[];
 }
@@ -53,7 +55,7 @@ const SENTENCE_GAP = 0.7;
 const fmt = (sec: number) => { const c = Math.max(0, sec); return `${Math.floor(c / 60)}:${Math.floor(c % 60).toString().padStart(2, '0')}`; };
 
 export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
-  const { clip, words, loading, approximate, playhead, onCutsChange, onSeek, onSpeakersChange, onPlayRange, onCorrect, onAddBroll, onSetBounds } = props;
+  const { clip, words, loading, approximate, playhead, onCutsChange, onSeek, onSpeakersChange, onPlayRange, onCorrect, onAddBroll, onSetBounds, onAddText } = props;
   const cuts = useMemo(() => clip.edits?.cutRanges ?? [], [clip.edits?.cutRanges]);
   const autoKey = JSON.stringify(props.autoCuts ?? []);
   const autoCuts = useMemo(() => props.autoCuts ?? [], [autoKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -342,6 +344,7 @@ export const TranscriptEditor = memo(function TranscriptEditor(props: Props) {
           <Bar onClick={cutSelection} icon={selAllCut ? RotateCcw : Scissors} label={selAllCut ? 'Restore' : 'Cut'} hint="Delete" primary />
           {onPlayRange && <Bar onClick={() => onPlayRange(selRange.start, selRange.end)} icon={Play} label="Play" />}
           {onAddBroll && <Bar onClick={() => onAddBroll(selRange.start, flat.slice(selIdx[0], selIdx[1] + 1).map((w) => w.text.replace(/[^\p{L}\p{N}' ]/gu, '')).join(' ').slice(0, 40), Math.max(1.5, Math.min(6, selRange.end - selRange.start)))} icon={Clapperboard} label="B-roll here" />}
+          {onAddText && <Bar onClick={() => { onAddText(flat.slice(selIdx[0], selIdx[1] + 1).map((w) => w.text.trim()).join(' '), selRange.start, selRange.end); setSel(null); }} icon={Type} label="Add as text" />}
           <MoreMenu items={[
             ...(onSetBounds ? [
               { label: 'Clip starts here', icon: ArrowRightToLine, run: () => { onSetBounds({ start: selRange.start }); setSel(null); } },

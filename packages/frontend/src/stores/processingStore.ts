@@ -4,7 +4,7 @@ import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { create } from 'zustand';
 import type { RenderProgress } from '@/services/renderService';
 import type { StyleConfig, PIPConfig, Template } from '@/types';
-import { pickLookExport, isPortraitFormat } from '@/types';
+import { pickLookExport, isPortraitFormat, FORMAT_PRESETS } from '@/types';
 import type { LayoutType } from '@/services/canvasRenderer';
 import { renderClip, cancelRender, downloadBlob, getClipFilename, onRenderCancel } from '@/services/renderService';
 import { useClipStore, flushPendingClipWrites } from './clipStore';
@@ -26,6 +26,9 @@ interface ProcessingState {
   failedClips: number;
   totalClips: number;
   outputBlobs: Record<string, Blob>;   // clipId → rendered Blob
+  /** Extra sizes rendered in the same export (Export → Also export as). */
+  extraOutputs: Record<string, Array<{ format: string; filename: string; blob: Blob }>>;
+  downloadExtra: (clipId: string, format: string) => void;
 
   renderClips: (clipIds: string[], overrides?: Record<string, ClipOverride>) => Promise<void>;
   cancelRendering: () => void;
@@ -63,6 +66,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
   failedClips: 0,
   totalClips: 0,
   outputBlobs: {},
+  extraOutputs: {},
 
   renderClips: async (clipIds, overrides = {}) => {
     await flushPendingClipWrites().catch(() => {});
@@ -78,7 +82,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // Only drop in-memory outputs for the clips being (re-)rendered — other
       // clips' rendered outputs stay visible in the gallery.
       const outputBlobs = { ...s.outputBlobs };
-      for (const id of clipIds) delete outputBlobs[id];
+      const extraOutputs = { ...s.extraOutputs };
+      for (const id of clipIds) { delete outputBlobs[id]; delete extraOutputs[id]; }
       return {
         isProcessing: true,
         clipProgress: {},
@@ -86,6 +91,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         failedClips: 0,
         totalClips: targetClips.length,
         outputBlobs,
+        extraOutputs,
       };
     });
 
@@ -110,7 +116,12 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       for (const t of await dbGetTemplates()) templateMap.set(t.template_id, t);
     } catch { /* no templates available */ }
 
-    for (const rawClip of targetClips) {
+    // Each clip in the main size, then any extra sizes (Export → Also export as).
+    const extraFormats = (baseStyles.export.extra_formats ?? []).filter((f) => f !== baseStyles.export.format && FORMAT_PRESETS[f]);
+    const jobs: Array<{ rawClip: typeof targetClips[number]; fmt?: string }> = [];
+    for (const c of targetClips) { jobs.push({ rawClip: c }); for (const f of extraFormats) jobs.push({ rawClip: c, fmt: f }); }
+    if (extraFormats.length) set({ totalClips: jobs.length });
+    for (const { rawClip, fmt: extraFmt } of jobs) {
       // Lanes switched off on the timeline (B-roll, sounds, captions, title, music) stay out of the export.
       const clip = withLanes(rawClip);
       if (!get().isProcessing) break; // cancelled
@@ -149,6 +160,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         // not shadow them. Box geometry is the exception (layout, not encode).
         export: { ...baseStyles.export, ...boxGeom },
       };
+      // An extra size: the same clip reframed for that shape.
+      if (extraFmt) {
+        const pr = FORMAT_PRESETS[extraFmt];
+        styleConfig.export = { ...styleConfig.export, format: extraFmt, width: pr.width, height: pr.height };
+      }
 
       const exportS = styleConfig.export;
       const vertical = isPortraitFormat(exportS.format);
@@ -245,7 +261,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         : (clipMusic ? tracks.find((t) => t.path === clipMusic) : undefined) ?? fallbackTrack;
       const musicOpfsId = selectedTrack?.path || null;  // path stores OPFS id in new arch
 
-      useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
+      if (!extraFmt) useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
 
       // Silence/filler removal + user-disabled transcript words. Both merge
       // into one cut list. Works from Whisper word timings when available and
@@ -296,9 +312,15 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // Face tracking pre-pass (auto-center the speaker).
       let faceTrack: { at(t: number): { x: number; y: number } | null } | null = null;
       // Framing set by hand in Edit: hold that point in frame for the whole clip.
-      const handFocus = (clip.edits?.layout ?? 'standard') === 'standard' ? clip.edits?.frameFocus : null;
-      if (handFocus) faceTrack = { at: () => ({ x: handFocus.x, y: handFocus.y }) } as typeof faceTrack;
-      if (!handFocus && styleConfig.export.face_tracking !== false) {
+      const standard = (clip.edits?.layout ?? 'standard') === 'standard';
+      const handFocus = standard ? clip.edits?.frameFocus : null;
+      // Something you picked to follow (Edit → Framing): its tracked path.
+      const followPath = standard ? clip.edits?.follow?.path : null;
+      if (followPath?.length) {
+        const { pathAt } = await import('@viral-clipper/shared/rendering/followPath');
+        faceTrack = { at: (t: number) => pathAt(followPath, t) };
+      } else if (handFocus) faceTrack = { at: () => ({ x: handFocus.x, y: handFocus.y }) } as typeof faceTrack;
+      if (!handFocus && !followPath?.length && styleConfig.export.face_tracking !== false) {
         try {
           set((s) => ({
             clipProgress: {
@@ -422,6 +444,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             musicUrl: !musicOpfsId && clipMusic !== 'none' ? musicBedUrl(styleConfig.export.music_bed) : null,
             musicDuck: styleConfig.export.music_duck,
             cleanAudio: !!styleConfig.export.clean_audio,
+            cleanNoise: styleConfig.export.clean_noise,
+            cleanVoice: styleConfig.export.clean_voice,
             outputWidth,
             outputHeight,
             fps,
@@ -449,6 +473,21 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         );
 
         completed++;
+        if (extraFmt) {
+          const label = ({ portrait_4_5: '4x5', square: '1x1', horizontal: '16x9' } as Record<string, string>)[extraFmt] ?? extraFmt;
+          const extraName = getClipFilename(clip, clip.index).replace(/(\.\w+)$/, `_${label}$1`);
+          set((s) => ({
+            extraOutputs: { ...s.extraOutputs, [clip.clip_id]: [...(s.extraOutputs[clip.clip_id] ?? []).filter((x) => x.format !== extraFmt), { format: extraFmt, filename: extraName, blob }] },
+            completedClips: s.completedClips + 1,
+            clipProgress: { ...s.clipProgress, [clip.clip_id]: { percent: 100, eta: 0, currentFps: 0, phase: 'done' } },
+          }));
+          try {
+            const outId = `${projectId}_out_${clip.clip_id}_${extraFmt}`;
+            const { opfsWriteBytes } = await import('@/services/opfs');
+            await opfsWriteBytes(outId, new Uint8Array(await blob.arrayBuffer()));
+          } catch (err) { console.warn('Failed to keep the extra size:', err); }
+          continue;
+        }
         const snapshot = readQueue();
         if (snapshot?.projectId === projectId) { snapshot.completed.push(clip.clip_id); writeQueue(snapshot); }
         const filename = getClipFilename(clip, clip.index);
@@ -490,8 +529,9 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         }
       } catch (err: any) {
         if (err?.name === 'AbortError') break;
-        console.error(`Render failed for clip ${clip.clip_id}:`, err);
+        console.error(`Render failed for clip ${clip.clip_id}${extraFmt ? ` (${extraFmt})` : ''}:`, err);
         failed++;
+        if (extraFmt) { set((s) => ({ failedClips: s.failedClips + 1 })); continue; } // the main size is still fine
         const snapshot = readQueue();
         if (snapshot?.projectId === projectId) { snapshot.failed.push(clip.clip_id); writeQueue(snapshot); }
         useClipStore.getState().updateClipStatus(clip.clip_id, 'failed');
@@ -537,6 +577,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
     if (blob && clip) {
       downloadBlob(blob, getClipFilename(clip, clip.index));
     }
+  },
+
+  downloadExtra: (clipId, format) => {
+    const x = get().extraOutputs[clipId]?.find((e) => e.format === format);
+    if (x) downloadBlob(x.blob, x.filename);
   },
 
   // Reload persisted rendered outputs from OPFS (after a page refresh or

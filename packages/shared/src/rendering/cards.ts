@@ -12,6 +12,8 @@
 
 import { fontStack, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
+import { drawLowerThird, type LowerThirdItem } from './lowerThirds';
+import { drawHook, type ClipHook } from './hookStyles';
 
 export interface TextOverlayItem {
   id: string;
@@ -49,6 +51,10 @@ export interface ClipExtras {
   intro?: { title: string; sec?: number; color?: string; dim?: number } | null;
   outro?: { text: string; handle?: string; sec?: number; color?: string; accent?: string; dim?: number } | null;
   overlays?: TextOverlayItem[];
+  /** Name tags and location cards. */
+  lowerThirds?: LowerThirdItem[];
+  /** The opening hook (first seconds). */
+  hook?: ClipHook | null;
   /** Template labels, shown the whole clip. */
   labels?: TextLabel[];
   fade?: boolean;
@@ -143,6 +149,14 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
   }
   ctx.globalAlpha = 1;
 
+  // Opening hook over the first seconds.
+  if (ex.hook) drawHook(ctx, ex.hook, rel, width, height);
+  ctx.globalAlpha = 1;
+
+  // Lower thirds: name tags and location cards.
+  for (const lt of ex.lowerThirds ?? []) drawLowerThird(ctx, lt, srcT, width, height);
+  ctx.globalAlpha = 1;
+
   // Intro card: the hook over a darkened opening.
   const introSec = ex.intro?.sec ?? INTRO_SEC;
   if (ex.intro?.title && rel >= 0 && rel < introSec) {
@@ -190,5 +204,5 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
 
 /** True when there is anything to draw (lets renderers skip the pass). */
 export function hasClipExtras(ex: ClipExtras | null | undefined): ex is ClipExtras {
-  return !!ex && (!!ex.intro?.title || !!ex.outro?.text || !!ex.overlays?.length || !!ex.labels?.length || !!ex.fade);
+  return !!ex && (!!ex.intro?.title || !!ex.outro?.text || !!ex.overlays?.length || !!ex.lowerThirds?.length || !!ex.hook?.text || !!ex.labels?.length || !!ex.fade);
 }

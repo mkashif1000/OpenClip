@@ -24,6 +24,12 @@ export function frameOptionsFrom(exp?: StyleConfig['export'] | null): FrameOptio
 
 import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { AutoSplitCrop, AutoSplitFrame } from './autoSplitPolicy';
+
+/** Pane `i` of an `n`-person split (same as autoSplitPaneRect): thirds stacked, or a 2×2 grid. */
+function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: number; h: number } {
+  if (n === 4) return { x: (i % 2) * 0.5, y: Math.floor(i / 2) * 0.5, w: 0.5, h: 0.5 };
+  return { x: 0, y: i / n, w: 1, h: 1 / n };
+}
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
@@ -304,7 +310,8 @@ function drawAutoSplitLayout(
   if (!candidate || typeof (video as HTMLVideoElement).videoWidth === 'number'
     || typeof timestamp !== 'number' || !Number.isFinite(timestamp)
     || !Number.isFinite(candidate.sourceTimestampUs) || timestamp !== candidate.sourceTimestampUs
-    || !Array.isArray(candidate.crops) || candidate.crops.length !== 2) return null;
+    || !Array.isArray(candidate.crops) || candidate.crops.length < 2 || candidate.crops.length > 4
+    || (candidate.kind === 'screen-share' && candidate.crops.length !== 2)) return null;
   const { w: vw, h: vh } = sourceSize(video);
   if (![vw, vh, width, height].every((v) => Number.isFinite(v) && v > 0)) return null;
   const [a, b] = candidate.crops;
@@ -366,11 +373,32 @@ function drawAutoSplitLayout(
     || exportConfig?.auto_split_faces !== true || candidate.webcam !== undefined
     || (candidate.splitRatio !== undefined && candidate.splitRatio !== 0.5)) return null;
 
-  const halfHeight = height / 2;
-  for (let i = 0; i < 2; i++) {
-    drawAutoSplitCover(ctx, video, candidate.crops[i], vw, vh, 0, i * halfHeight, width, halfHeight);
+  const n = candidate.crops.length;
+  if (n === 2) {
+    const halfHeight = height / 2;
+    for (let i = 0; i < 2; i++) {
+      drawAutoSplitCover(ctx, video, candidate.crops[i], vw, vh, 0, i * halfHeight, width, halfHeight);
+    }
+    return halfHeight;
   }
-  return halfHeight;
+  // Three people stacked in thirds, four in a 2×2 grid; a thin dark line between panes.
+  if (candidate.crops.some((c) => !isAutoSplitCrop(c))) return null;
+  for (let i = 0; i < n; i++) {
+    const r = autoSplitPaneRect(n, i);
+    drawAutoSplitCover(ctx, video, candidate.crops[i], vw, vh, r.x * width, r.y * height, r.w * width, r.h * height);
+  }
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.85)';
+  const line = Math.max(2, Math.round(height * 0.002));
+  if (n === 4) {
+    ctx.fillRect(width / 2 - line / 2, 0, line, height);
+    ctx.fillRect(0, height / 2 - line / 2, width, line);
+  } else {
+    for (let i = 1; i < n; i++) ctx.fillRect(0, (i * height) / n - line / 2, width, line);
+  }
+  ctx.restore();
+  // Captions centred on a split go where the panes meet in the middle.
+  return n === 4 ? height / 2 : (2 * height) / 3;
 }
 
 function isAutoSplitCrop(crop: AutoSplitCrop | null | undefined): crop is AutoSplitCrop {

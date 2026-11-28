@@ -78,7 +78,8 @@ test('layout geometry and zero-valued style settings stay stable', async ({ page
       subtitle: g.resolveSubtitleStyle({ marginV: 0, outlineWidth: 0 }, 1080, 1920) };
   });
   expect(result.regions).toEqual([
-    { x: 0, y: 0, w: 121, h: 640 }, { x: 121, y: 0, w: 120, h: 640 }, { x: 241, y: 0, w: 121, h: 640 },
+    // Three speakers stacked in thirds (vertical video).
+    { x: 0, y: 0, w: 362, h: 213 }, { x: 0, y: 213, w: 362, h: 214 }, { x: 0, y: 427, w: 362, h: 213 },
   ]);
   expect(result.title.fontSize).toBe(32);
   expect(result.subtitle.fontSize).toBe(46);
