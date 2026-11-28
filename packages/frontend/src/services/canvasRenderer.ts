@@ -33,7 +33,7 @@ function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: num
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
-import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
+import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
@@ -146,6 +146,9 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
     drawSplitLayout(ctx, video, segmentSplit.layout as LayoutType, width, height, faceCenter, segmentSplit.crops);
+    const { w: svw, h: svh } = sourceSize(video);
+    const inset = screenPaneInset(segmentSplit, svw / svh, width, height);
+    if (inset) { ctx.fillStyle = '#000'; ctx.fillRect(inset.x * width, inset.y * height, inset.w * width, inset.h * height); }
   } else if ((layoutType === 'hybrid') && relativeTime >= pipStartSec && relativeTime <= pipEndSec && pipConfig) {
     drawPIPLayout(ctx, video, pipConfig, width, height, faceCenter);
   } else if (layoutType === 'pip' && pipConfig) {

@@ -134,7 +134,7 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
         frameTimes: { at: (j) => recheck[j], total: recheck.length },
         onFrame: (frame, j) => {
           ctx.drawImage(frame, 0, 0, W, H);
-          if (boxEdgeScore(grayOf(), W, H, cam) >= 0.5) {
+          if (boxEdgeScore(grayOf(), W, H, cam) >= 0.6) {
             const i = unsure[j];
             samples[i] = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [FULL, cam] : [cam, FULL] };
           }
@@ -156,17 +156,25 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
     const b = segments[k].start;
     // Look from a little before the guessed switch (the first moments of a
     // new shot are sometimes missed) to the next sample after it.
-    const t0 = Math.max(segments[k - 1].start, b - 1.25), t1 = Math.min(segments[k].end, b + 0.5);
+    // Longer clips are sampled further apart, so the window grows with the step.
+    const t0 = Math.max(segments[k - 1].start, b - Math.max(1.25, step * 2.5)), t1 = Math.min(segments[k].end, b + Math.max(0.5, step));
     if (!(t1 - t0 > 0.1)) continue;
     const n = Math.max(2, Math.round((t1 - t0) * 30));
     const frameTimes = Array.from({ length: n + 1 }, (_, j) => t0 + ((t1 - t0) * j) / n);
     const sigs: Uint8ClampedArray[] = [];
     const stamps: number[] = [];
+    // Into a screen share: the host's camera box often fades in after the
+    // cut. Switch when the box is really there, not on an empty corner.
+    const into = segments[k].layout === insetLayout ? segments[k].crops?.[insetIdx] : undefined;
+    const camScores: number[] = [];
     try {
       await decodeClipFrames({
         file, startSec: t0, durationSec: t1 - t0 + 1 / 30, fps: 30, signal,
         frameTimes: { at: (j) => frameTimes[j], total: frameTimes.length },
-        onFrame: (frame, j) => { tctx.drawImage(frame, 0, 0, THUMB_W, THUMB_H); sigs[j] = tctx.getImageData(0, 0, THUMB_W, THUMB_H).data; stamps[j] = frame.timestamp / 1e6; },
+        onFrame: (frame, j) => {
+          tctx.drawImage(frame, 0, 0, THUMB_W, THUMB_H); sigs[j] = tctx.getImageData(0, 0, THUMB_W, THUMB_H).data; stamps[j] = frame.timestamp / 1e6;
+          if (into) { ctx.drawImage(frame, 0, 0, W, H); camScores[j] = boxEdgeScore(grayOf(), W, H, into); }
+        },
       });
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') throw err;
@@ -182,9 +190,16 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
     }
     // The cut is the change that clearly stands out from the rest of this half-second.
     const typical = [...diffs].sort((a, b) => a - b)[Math.floor(diffs.length / 2)] ?? 0;
-    if (best > 0 && bestD >= 0.02 && bestD >= typical * 4) {
-      // Switch on the first frame of the new shot (its real timestamp).
-      const cut = Number.isFinite(stamps[best]) ? stamps[best] : frameTimes[best];
+    let pick = best > 0 && bestD >= 0.02 && bestD >= typical * 4 ? best : -1;
+    if (into) {
+      // First frame (from the cut on) where the box shows for three frames running.
+      for (let j = Math.max(1, pick); j + 2 < camScores.length; j++) {
+        if (camScores[j] >= 0.6 && camScores[j + 1] >= 0.6 && camScores[j + 2] >= 0.6) { pick = j; break; }
+      }
+    }
+    if (pick > 0) {
+      // Switch on that frame (its real timestamp).
+      const cut = Number.isFinite(stamps[pick]) ? stamps[pick] : frameTimes[pick];
       if (cut > segments[k - 1].start && cut < segments[k].end) { segments[k - 1].end = cut; segments[k].start = cut; }
     }
   }

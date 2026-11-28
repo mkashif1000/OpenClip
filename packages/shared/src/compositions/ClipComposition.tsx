@@ -9,7 +9,7 @@ import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { useEffect, useState } from 'react';
-import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, type LayoutSegment } from '../rendering/geometry';
+import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, type LayoutSegment } from '../rendering/geometry';
 import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
@@ -154,7 +154,7 @@ export function ClipComposition(props: ClipCompositionProps) {
   const r = hk?.rect;
   const p = hk?.p ?? 1;
   const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
-  const segNow = !props.boxed ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
+  const segNow = !props.boxed && !hk ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
   const seam = segNow && props.centerCaptionsOnSplit ? layoutSeam(segNow.layout) : null;
   const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle
     : seam != null ? { ...props.subtitleStyle, visualCenterY: seam * height } as RenderSubtitleStyle : props.subtitleStyle;
@@ -188,7 +188,7 @@ export function ClipComposition(props: ClipCompositionProps) {
         <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? props.videoPosition} keeps={props.keeps} />
       </div>
     </div>}
-    {!props.boxed && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} /> : null}
+    {!props.boxed && !hk && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} /> : null}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
@@ -234,6 +234,11 @@ function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect }:
               return <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={start} muted out={out}
                 crop={coverCrop(sg.crops?.[i] ?? region.src, sourceAspect ?? 16 / 9, out.w / out.h)} />;
             })}
+            {(() => {
+              // The host shows large below: hide their small box inside the screen.
+              const m = screenPaneInset(sg, sourceAspect ?? 16 / 9, width, height);
+              return m ? <div style={{ position: 'absolute', left: m.x * width, top: m.y * height, width: m.w * width, height: m.h * height, background: '#000' }} /> : null;
+            })()}
           </AbsoluteFill>
         </Sequence>
       );

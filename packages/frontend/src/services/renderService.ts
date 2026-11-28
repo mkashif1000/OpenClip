@@ -183,29 +183,20 @@ export async function renderClip(
   const autoSplitFrames: (AutoSplitFrame | null)[] | null = null;
   let renderClip = clip;
   if (outH > outW && job.layoutType === 'standard') {
-    const { autoLayoutChoices, needsLayoutCheck } = await import('@/lib/autoLayouts');
+    const { needsLayoutCheck } = await import('@/lib/autoLayouts');
     if (needsLayoutCheck(clip, styleConfig.export)) {
       signal.throwIfAborted();
       onProgress({ clipId: clip.clip_id, percent: 2, eta: 0, currentFps: 0, phase: 'finding layouts' });
+      const { layoutsForExport, useLayoutCheck } = await import('@/stores/layoutCheckStore');
+      const unsub = useLayoutCheck.subscribe((st) => {
+        const f = st.progress[clip.clip_id];
+        if (f !== undefined) onProgress({ clipId: clip.clip_id, percent: 2 + 8 * f, eta: 0, currentFps: 0, phase: 'finding layouts' });
+      });
       try {
-        const { useProjectStore } = await import('@/stores/projectStore');
-        const vf = useProjectStore.getState().currentProject?.video_file;
-        const file = await opfsReadFile(videoOpfsId);
-        const { detectLayouts } = await import('./layoutDetect');
-        const segments = await detectLayouts({
-          file, clipStart: clip.start_time, clipEnd: clip.end_time,
-          sourceWidth: vf?.width ?? 1920, sourceHeight: vf?.height ?? 1080,
-          choices: autoLayoutChoices(styleConfig.export), signal,
-          onProgress: (f) => onProgress({ clipId: clip.clip_id, percent: 2 + 8 * f, eta: 0, currentFps: 0, phase: 'finding layouts' }),
-        });
-        renderClip = { ...clip, edits: { ...(clip.edits ?? {}), layoutSegments: segments } };
-        const { useClipStore } = await import('@/stores/clipStore');
-        void useClipStore.getState().updateClipEdits(clip.clip_id, { layoutSegments: segments });
-      } catch (err) {
-        signal.throwIfAborted();
-        if ((err as Error)?.name === 'AbortError') throw err;
-        console.warn('Automatic layout unavailable; rendering full frame:', err);
-      }
+        const segments = await layoutsForExport(clip);
+        if (segments) renderClip = { ...clip, edits: { ...(clip.edits ?? {}), layoutSegments: segments } };
+      } finally { unsub(); }
+      signal.throwIfAborted();
     }
   }
 

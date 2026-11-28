@@ -167,7 +167,7 @@ function renderer() {
   const images = [], subtitles = [], fills = [];
   const geometry = { SPLIT_LAYOUTS: new Set(), getSplitRegions: () => [],
     getBoxRect: (w, h) => ({ x: 0, y: 0, w, h, radius: 0 }), roundRect() {},
-    layoutSegmentAt: () => null, layoutSeam: () => null };
+    layoutSegmentAt: () => null, layoutSeam: () => null, screenPaneInset: () => null };
   const { renderFrame } = loadTs('canvasRenderer.ts', {
     '@viral-clipper/shared/rendering/subtitleConfig': { subtitleStyleFromConfig: style => ({ ...style }) },
     '@viral-clipper/shared/rendering/titleConfig': { titleStyleFromConfig: style => style },

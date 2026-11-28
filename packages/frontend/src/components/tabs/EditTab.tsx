@@ -35,7 +35,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { ModelNeeded, useModelStatus } from '@/components/models/ModelControls';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
 import { autoLayoutChoices, needsLayoutCheck } from '@/lib/autoLayouts';
-import { runLayoutCheck } from '@/stores/layoutCheckStore';
+import { runLayoutCheck, stopLayoutCheck } from '@/stores/layoutCheckStore';
 import { FACE_MODEL } from '@/services/modelManager';
 import { useDraft } from '@/lib/useDraft';
 import { useProcessingStore } from '@/stores/processingStore';
@@ -311,7 +311,10 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const { ready: faceModelReady } = useModelStatus(FACE_MODEL);
   const layoutCheckDue = needsLayoutCheck(clip, exportStyles);
   useEffect(() => {
-    if (layoutCheckDue && faceModelReady && clip?.clip_id) void runLayoutCheck(clip.clip_id);
+    const id = clip?.clip_id;
+    if (layoutCheckDue && faceModelReady && id) void runLayoutCheck(id);
+    // Leaving the clip stops its check (unless an export is waiting for it).
+    return () => { if (id) stopLayoutCheck(id); };
   }, [layoutCheckDue, faceModelReady, clip?.clip_id]);
   const editorRef = useRef<HTMLDivElement>(null);
   const lastTickRef = useRef(0);

@@ -67,13 +67,18 @@ test('the camera box is found from its four straight edges', () => {
   assert.ok(planner.boxEdgeScore(plain, W, H, box) < 0.2);
 });
 
-test('boxes moved by hand survive a new check', () => {
+test('what you changed by hand survives a new check', () => {
   const fresh = [{ start: 0, end: 10, layout: 'fill' }, { start: 10, end: 20, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0.6, w: 0.3, h: 0.3 }] }];
-  const old = [{ start: 9, end: 20, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.1, y: 0.5, w: 0.3, h: 0.3 }], edited: true }];
+  // Boxes moved on a screen-share stretch, and a stretch switched by hand to screen share.
+  const old = [
+    { start: 3, end: 6, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.2, y: 0.5, w: 0.3, h: 0.3 }], edited: true },
+    { start: 12, end: 20, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.1, y: 0.5, w: 0.3, h: 0.3 }], edited: true },
+  ];
   const merged = planner.keepEditedSegments(fresh, old);
-  assert.equal(merged[1].crops[1].x, 0.1);
-  assert.equal(merged[1].edited, true);
-  assert.equal(merged[0].edited, undefined);
+  assert.deepEqual(merged.map((s) => [s.layout, s.start, s.end, !!s.edited]),
+    [['fill', 0, 3, false], ['screen', 3, 6, true], ['fill', 6, 10, false], ['screen', 10, 12, false], ['screen', 12, 20, true]]);
+  assert.equal(merged[4].crops[1].x, 0.1);
+  assert.deepEqual(planner.keepEditedSegments(fresh, undefined), fresh);
 });
 
 test('the segment at a time, and the screen-share layout regions', () => {

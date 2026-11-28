@@ -62,7 +62,9 @@ export function AutoLayoutChoices({ disabled, className, compact }: { disabled?:
       </div>
       <p className="text-[12px] leading-5 text-text-dim">
         Pick the layouts your videos have. Each clip switches between them by itself, even in the middle of a clip.
+        {list.includes('screen') && list.includes('gameplay') && ' When a corner camera shows, it’s treated as a screen share.'}
       </p>
+      {list.length > 0 && <ModelNeeded model={FACE_MODEL} />}
     </div>
   );
 }
@@ -97,7 +99,6 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
         <p className="mt-0.5 text-[13px] leading-5 text-text-muted">Same choice for every clip.</p>
       </div>
       <AutoLayoutChoices disabled={busy} compact />
-      <ModelNeeded model={FACE_MODEL} />
       <div className="flex items-center justify-between gap-2 border-t border-white/[.07] pt-3">
         <h3 className="text-sm font-medium text-text">In this clip</h3>
         <button type="button" onClick={() => void runLayoutCheck(clip.clip_id)} disabled={busy || !choices.length}
@@ -120,19 +121,19 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
               <li key={`${sg.start}-${sg.layout}`} className="rounded-lg bg-black/20 p-2 ring-1 ring-white/[.06]">
                 <div className="flex items-center justify-between gap-2">
                   <button type="button" onClick={() => onSeek(start + 0.05)} title="Play from here"
-                    className="min-h-8 text-left text-xs text-text-muted hover:text-text">
+                    className="min-h-10 text-left text-xs text-text-muted hover:text-text">
                     <span className="font-mono tabular-nums">{fmt(start - clip.start_time)}–{fmt(end - clip.start_time)}</span>
                     <span className="ml-2 font-medium text-text">{AUTO_LAYOUT_NAMES[sg.layout]}</span>
                     {sg.edited && <span className="ml-1.5 text-text-dim">· adjusted</span>}
                   </button>
                   {sg.layout !== 'fill' && (
                     <button type="button" onClick={() => onAdjust(index)}
-                      className="flex min-h-8 items-center gap-1 rounded-md bg-white px-2 text-[11px] font-semibold text-black hover:bg-accent-hover">
+                      className="flex min-h-10 items-center gap-1 rounded-md bg-white px-2.5 text-xs font-semibold text-black hover:bg-accent-hover">
                       <Pencil className="h-3 w-3" /> Move boxes
                     </button>
                   )}
                 </div>
-                <div role="radiogroup" aria-label={`Layout from ${fmt(start - clip.start_time)}`} className="mt-1.5 flex gap-1">
+                <div role="radiogroup" aria-label={`Layout from ${fmt(start - clip.start_time)}`} className="mt-1.5 flex flex-wrap gap-1">
                   {ALL.map((l) => (
                     <button key={l} type="button" role="radio" aria-checked={sg.layout === l} title={AUTO_LAYOUT_NAMES[l]}
                       aria-label={AUTO_LAYOUT_NAMES[l]}
@@ -142,7 +143,7 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
                         all[index] = { start: sg.start, end: sg.end, layout: l, edited: true };
                         onChange(all);
                       }}
-                      className={cn('flex h-9 w-8 items-center justify-center rounded-md ring-1',
+                      className={cn('flex h-10 w-10 items-center justify-center rounded-md ring-1',
                         sg.layout === l ? 'bg-accent/15 text-accent ring-accent' : 'text-text-dim ring-white/10 hover:text-text')}>
                       <LayoutGlyph id={l} className="w-3.5" />
                     </button>

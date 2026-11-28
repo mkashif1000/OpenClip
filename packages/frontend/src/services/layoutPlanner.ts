@@ -178,15 +178,31 @@ export function thumbDifference(a: ArrayLike<number>, b: ArrayLike<number>): num
   return d / (a.length / 4);
 }
 
-/** Keep boxes you moved by hand when the clip is checked again. */
+/**
+ * Keep what you changed by hand when the clip is checked again: a stretch you
+ * edited (another layout, or boxes moved) stays exactly as you left it, and
+ * the fresh result only fills the time around it.
+ */
 export function keepEditedSegments(fresh: LayoutSegment[], old: readonly LayoutSegment[] | undefined): LayoutSegment[] {
-  const edited = (old ?? []).filter((s) => s.edited);
+  const edited = (old ?? []).filter((s) => s.edited).sort((a, b) => a.start - b.start);
   if (!edited.length) return fresh;
-  return fresh.map((s) => {
-    const mid = (s.start + s.end) / 2;
-    const hand = edited.find((e) => e.layout === s.layout && mid >= e.start && mid < e.end);
-    return hand ? { ...s, crops: hand.crops, edited: true } : s;
-  });
+  const out: LayoutSegment[] = [];
+  for (const f of fresh) {
+    // The parts of this fresh stretch not covered by an edited one.
+    let pieces: Array<[number, number]> = [[f.start, f.end]];
+    for (const e of edited) {
+      pieces = pieces.flatMap(([a, b]) => {
+        if (e.end <= a || e.start >= b) return [[a, b] as [number, number]];
+        const keep: Array<[number, number]> = [];
+        if (e.start > a) keep.push([a, e.start]);
+        if (e.end < b) keep.push([e.end, b]);
+        return keep;
+      });
+    }
+    for (const [a, b] of pieces) if (b - a > 0.04) out.push({ ...f, start: a, end: b });
+  }
+  out.push(...edited.map((e) => ({ ...e })));
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /**

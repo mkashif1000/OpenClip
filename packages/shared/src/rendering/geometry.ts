@@ -206,3 +206,22 @@ export function layoutSeam(layout: AutoLayout): number | null {
     default: return null;
   }
 }
+
+/**
+ * Screen share: the host's camera box appears inside the screen pane too.
+ * Returns that box in output fractions (to black it out), or null.
+ */
+export function screenPaneInset(segment: LayoutSegment, sourceAspect: number, outW: number, outH: number): Rect01 | null {
+  if (segment.layout !== 'screen' || !segment.crops?.[1]) return null;
+  const pane = getSplitRegions('screen')[0];
+  const out = { x: pane.out.x * outW, y: pane.out.y * outH, w: pane.out.w * outW, h: pane.out.h * outH };
+  const src = coverCrop(segment.crops[0] ?? pane.src, sourceAspect, out.w / out.h);
+  const cam = segment.crops[1];
+  const x0 = Math.max(cam.x, src.x), y0 = Math.max(cam.y, src.y);
+  const x1 = Math.min(cam.x + cam.w, src.x + src.w), y1 = Math.min(cam.y + cam.h, src.y + src.h);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return {
+    x: (out.x + ((x0 - src.x) / src.w) * out.w) / outW, y: (out.y + ((y0 - src.y) / src.h) * out.h) / outH,
+    w: (((x1 - x0) / src.w) * out.w) / outW, h: (((y1 - y0) / src.h) * out.h) / outH,
+  };
+}
