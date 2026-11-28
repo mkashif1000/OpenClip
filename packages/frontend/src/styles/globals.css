@@ -16,7 +16,7 @@
 
   --color-text: #eceef2;
   --color-text-muted: #a3a8b3;
-  --color-text-dim: #7d828e;
+  --color-text-dim: #9097a4; /* 4.5:1+ on the lighter panels (was #7d828e) */
 
   --color-accent: #ffd43b;
   --color-accent-hover: #ffde66;

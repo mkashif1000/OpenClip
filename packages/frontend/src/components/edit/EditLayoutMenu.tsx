@@ -33,9 +33,9 @@ export function EditLayoutMenu() {
   );
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Arrange this screen"
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Arrange this screen" aria-label="Arrange this screen"
         className="flex h-10 items-center gap-2 rounded-xl border border-white/10 px-3 text-sm text-text-muted hover:bg-white/8 hover:text-text">
-        <PanelsTopLeft className="h-4 w-4" /> <span className="hidden sm:inline">Layout</span>
+        <PanelsTopLeft className="h-4 w-4" /> <span className="hidden sm:inline">View</span>
       </button>
       {open && (
         <div className="absolute right-0 z-40 mt-2 w-80 rounded-2xl bg-panel p-3 shadow-2xl ring-1 ring-white/10">

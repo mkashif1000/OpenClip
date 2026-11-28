@@ -100,3 +100,11 @@ After each stage:
 - The Get clips card asks how many clips and how long before anything runs (shared with the clip finder, remembered).
 - The "Fix words the transcript gets wrong" feature is removed.
 - Design skills for this work live in `.claude/skills/` (local): frontend-design, design-critique, ux-copy, accessibility-review, design-system, and openclip-ux (these rules).
+
+## 6. Stage 2 — Edit (2026-11-28)
+
+- Phone/tablet: preview capped (42vh / 50vh), play bar wraps, tools come right after the preview; checks and timeline follow.
+- Tool tabs show full names (fit at 375 px, scroll sideways below that).
+- Screen-arrangement menu renamed "View" (was a second "Layout").
+- No redirects: caption style shown open in Text; "Change caption & title style" (jumped to Templates) removed; face detection downloads inside Framing and the B-roll cut-out; AI key box opens over the editor.
+- Accessibility: dim text colour raised to 4.5:1 on panels; 44 px back-to-start and tool tabs; 36 px safe-area buttons.

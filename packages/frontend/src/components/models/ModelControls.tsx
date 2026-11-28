@@ -122,3 +122,9 @@ export function ModelRow({ model, note }: { model: ModelInfo; note?: string }) {
     </li>
   );
 }
+
+/** The download box, shown only while the model isn't on this computer. */
+export function ModelNeeded({ model, className }: { model: ModelInfo; className?: string }) {
+  const { ready } = useModelStatus(model);
+  return ready === false ? <ModelPrompt model={model} compact className={className} /> : null;
+}

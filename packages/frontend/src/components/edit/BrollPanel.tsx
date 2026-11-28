@@ -30,6 +30,8 @@ import { SlotSearch, type BrollSlot } from '@/components/broll/SlotSearch';
 import { BrollCropModal } from '@/components/broll/BrollCropModal';
 import { assignTracks, placeBroll, rowBounds, fitsInTrack, MAX_BROLL_TRACKS } from '@/lib/brollTimeline';
 import { Crop as CropIcon, RefreshCw } from 'lucide-react';
+import { ModelNeeded } from '@/components/models/ModelControls';
+import { FACE_MODEL } from '@/services/modelManager';
 
 interface Props {
   project: Project;
@@ -640,7 +642,8 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
           <input aria-label="Big word behind the person" value={item.bigWord ?? ''} placeholder="e.g. ROBBED (empty = off)"
             onChange={(e) => onPatch({ bigWord: e.target.value || undefined })}
             className="w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-          <p className="text-xs text-text-dim">The person is cut out so the word sits behind them (needs face detection in Settings → AI models; otherwise the word sits over the photo).</p>
+          <p className="text-xs text-text-dim">The person is cut out so the word sits behind them. Without face detection the word sits over the photo.</p>
+          <ModelNeeded model={FACE_MODEL} />
         </Drop>
       )}
 

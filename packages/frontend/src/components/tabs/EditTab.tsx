@@ -27,11 +27,13 @@ import {
   LayoutGrid, Clapperboard, Eraser, Pencil, EyeOff, Eye,
   AudioWaveform,
   LayoutTemplate,
-  SunMedium, Copy, CopyPlus, ChevronDown, Plus, Check,
+  SunMedium, Copy, CopyPlus, Plus, Check,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { ModelNeeded } from '@/components/models/ModelControls';
+import { FACE_MODEL } from '@/services/modelManager';
 import { useDraft } from '@/lib/useDraft';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useUIStore } from '@/stores/uiStore';
@@ -611,12 +613,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       <div className={cn('flex flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:gap-4', screen.toolsLeft ? 'lg:grid-cols-[var(--side-w)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_var(--side-w)]')}
         style={{ '--side-w': `${sideW}px` } as React.CSSProperties}>
         {/* Preview column */}
-        <div className="flex min-w-0 flex-col gap-2.5 lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden">
-          <div className="flex items-center justify-center rounded-2xl glass p-2 sm:p-3 lg:min-h-0 lg:flex-1">
+        <div className="flex min-w-0 flex-col gap-2.5 max-lg:contents lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden">
+          <div className="flex items-center justify-center rounded-2xl glass p-2 max-lg:order-1 sm:p-3 lg:min-h-0 lg:flex-1">
             {videoUrl ? (
               <div
                 className={cn('relative max-w-full overflow-hidden rounded-lg bg-black ring-1 ring-white/10',
-                  formatAspect(exportStyles.format) <= 1.01 ? 'h-[min(62vh,640px)] lg:h-full lg:max-h-full' : 'w-full max-h-[62vh] lg:max-h-full')}
+                  formatAspect(exportStyles.format) <= 1.01 ? 'h-[min(42vh,640px)] sm:h-[min(50vh,640px)] lg:h-full lg:max-h-full' : 'w-full max-h-[42vh] sm:max-h-[50vh] lg:max-h-full')}
                 style={{ aspectRatio: String(formatAspect(exportStyles.format)) }}>
                 <EditPreview
                   keeps={previewKeeps}
@@ -668,7 +670,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           </div>
 
           {/* Play bar */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-2 max-lg:order-2">
             <button
               onClick={togglePlay}
               disabled={!player}
@@ -680,13 +682,13 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             <button
               onClick={() => { player?.pause(); seekToSrcSec(clip.start_time); }}
               disabled={!player}
-              className="rounded-lg p-2 text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-30"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-text-muted hover:bg-white/8 hover:text-text disabled:opacity-30"
               title="Back to start"
               aria-label="Back to start"
             >
               <RotateCcw className="h-4 w-4" />
             </button>
-            <span className="font-mono text-xs tabular-nums text-text-muted">
+            <span className="whitespace-nowrap font-mono text-xs tabular-nums text-text-muted">
               <LivePlayhead playhead={playhead}>{(t) => fmt(t - clip.start_time)}</LivePlayhead> <span className="text-text-dim">/ {fmt(clip.duration)}</span>
             </span>
             {cutInfo.ranges.length > 0 && (
@@ -704,6 +706,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             {formatAspect(exportStyles.format) < 0.7 && <SafeAreaPicker className="ml-auto" />}
           </div>
 
+          <div className="flex min-w-0 flex-col gap-2.5 max-lg:order-4 lg:contents">
           {screen.showChecklist && <ClipReadiness clip={clip} wordsExact={wordSource === 'words'} cutSec={clip.duration - exportedLen}
             hasMusic={!!musicBlobUrl || (!!exportStyles.music_bed && clip.edits?.musicTrack !== 'none')} />}
           <SfxPreviewPlayer sfx={laneClip.edits?.sfx} playhead={playhead} />
@@ -723,14 +726,15 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           />
           )}
           {!screen.timelineFull && timelineEl}
+          </div>
         </div>
 
         {/* Tools column (drag its edge to make it wider) */}
-        <div className={cn('relative flex h-[72vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass lg:h-auto lg:min-h-0', screen.toolsLeft && 'lg:order-first')}>
+        <div className={cn('relative flex h-[62vh] min-h-[420px] min-w-0 flex-col overflow-hidden rounded-2xl glass max-lg:order-3 lg:h-auto lg:min-h-0', screen.toolsLeft && 'lg:order-first')}>
           <div role="separator" aria-orientation="vertical" aria-label="Drag to resize the side panel" title="Drag to resize · double-click to reset"
             onPointerDown={startSideResize} onDoubleClick={() => setSideWidth(400)}
             className="absolute inset-y-0 left-0 z-30 hidden w-2 cursor-col-resize hover:bg-accent/40 active:bg-accent/60 lg:block" />
-          <div role="tablist" aria-label="Editing tools" className="grid shrink-0 grid-cols-7 gap-1 border-b border-white/8 p-1.5">
+          <div role="tablist" aria-label="Editing tools" className="edit-tool-tabs flex shrink-0 gap-0.5 overflow-x-auto border-b border-white/8 p-1 sm:gap-1 sm:p-1.5">
             {TOOL_TABS.map(({ id, label, icon: Icon, group }, k) => (
               <button
                 key={id}
@@ -739,12 +743,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 onClick={() => setTool(id)}
                 title={group === 'cut' ? 'Edit what’s in the clip' : 'How it looks'}
                 className={cn(
-                  k > 0 && TOOL_TABS[k - 1].group !== group && 'ml-1.5 before:absolute before:-left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-white/15',
-                  'relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[11px] font-medium tracking-tight',
+                  k > 0 && TOOL_TABS[k - 1].group !== group && 'ml-1 sm:ml-1.5 before:absolute before:-left-[5px] before:top-2 before:bottom-2 before:w-px before:bg-white/15',
+                  'relative flex min-h-11 min-w-11 flex-auto shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 text-[11px] font-medium sm:px-1.5',
                   tool === id ? 'bg-white text-black' : 'text-text-muted hover:bg-white/8 hover:text-text',
                 )}
               >
-                <Icon className="h-4 w-4" /><span className="max-w-full truncate">{label}</span>
+                <Icon className="h-4 w-4" /><span className="whitespace-nowrap">{label}</span>
                 {id === 'broll' && (clip.edits?.brolls?.length ?? 0) > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
                 {id === 'sounds' && (clip.edits?.sfx?.length ?? 0) > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
                 {id === 'cleanup' && exportStyles.remove_silences && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-success" />}
@@ -791,17 +795,16 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 }}
               />
             )}
-            {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} onOpenTemplates={onExport ? undefined : () => setActiveTab('style')} />}
+            {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} />}
             {tool === 'text' && <HookTool clip={clip} updateEdits={updateEdits} />}
             {tool === 'text' && <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'text' && <LowerThirdsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'text' && (
-              <details className="group mt-5 rounded-xl ring-1 ring-white/[.08]">
-                <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text [&::-webkit-details-marker]:hidden">
-                  Caption style (every clip)<ChevronDown className="h-3.5 w-3.5 text-text-dim transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="px-3 pb-3"><CaptionsPanel history={colorHistory} /></div>
-              </details>
+              <section aria-label="Caption style" className="mt-5 rounded-xl p-3 ring-1 ring-white/[.08]">
+                <h3 className="text-sm font-medium text-text">Caption style</h3>
+                <p className="mb-3 mt-0.5 text-[13px] leading-5 text-text-muted">Changes the captions on every clip.</p>
+                <CaptionsPanel history={colorHistory} />
+              </section>
             )}
             {tool === 'layout' && (
               <LayoutTool
@@ -1182,11 +1185,12 @@ function FramingControl({ focus, auto, finding, onChange, follow, onFollow, onSt
         <p className="text-sm font-medium text-text">Framing</p>
         <p className="mt-0.5 text-[13px] leading-4 text-text-muted">Which part of the video stays in the frame.</p>
       </div>
+      <ModelNeeded model={FACE_MODEL} />
       <div role="radiogroup" aria-label="Framing" className="grid grid-cols-2 gap-1.5">
         <button type="button" role="radio" aria-checked={!focus && !following} onClick={() => { if (following) onStopFollow(); onChange(null); }}
           className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', !focus && !following ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
           <span className="block font-semibold">Follow the speaker</span>
-          <span className="block text-text-dim">{finding ? 'Finding the face…' : auto ? 'Face found' : 'Download face detection in Settings → AI models'}</span>
+          <span className="block text-text-dim">{finding ? 'Finding the face…' : auto ? 'Face found' : 'Needs face detection (below)'}</span>
         </button>
         <button type="button" role="radio" aria-checked={!!focus} onClick={() => { if (following) onStopFollow(); onChange(focus ?? cur); }}
           className={cn('rounded-lg px-2.5 py-2 text-left text-xs ring-1', focus ? 'bg-accent/10 text-text ring-accent/70' : 'text-text-muted ring-white/10 hover:text-text')}>
@@ -1432,7 +1436,7 @@ function CommentQuestions({ clip }: { clip: ClipData }) {
         {hasAI && <button type="button" onClick={() => void write()} disabled={busy} className="text-xs text-text-muted hover:text-text disabled:opacity-50">{busy ? 'Writing…' : qs.length ? 'New ones' : 'Write with AI'}</button>}
       </div>
       {!qs.length ? (
-        <p className="text-xs leading-5 text-text-dim">{hasAI ? 'Questions that get people commenting. Pin one as the first comment.' : 'Find clips again with the latest prompt to get questions that get people commenting, or add a free AI model in Settings → AI chat.'}</p>
+        <p className="text-xs leading-5 text-text-dim">{hasAI ? 'Questions that get people commenting. Pin one as the first comment.' : <>Questions that get people commenting. <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="text-text-muted underline underline-offset-2 hover:text-text">Add a free AI key</button> to write them.</>}</p>
       ) : (
         <ul className="space-y-1">
           {qs.map((q, i) => (
