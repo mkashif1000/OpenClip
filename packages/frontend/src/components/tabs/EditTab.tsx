@@ -499,10 +499,15 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           const wrap = e.currentTarget.parentElement as HTMLElement;
           const y0 = e.clientY, h0 = wrap.offsetHeight;
           // Never taller than the room left in its column, keeping at least 180 px of preview.
-          const col = wrap.parentElement as HTMLElement;
+          // Wrappers with `display: contents` have no box: measure the real column
+          // and the boxes inside it (the preview is its first child).
+          const isContents = (el: Element) => getComputedStyle(el).display === 'contents';
+          let col = wrap.parentElement as HTMLElement | null;
+          while (col && isContents(col)) col = col.parentElement;
+          const boxes = (el: Element): HTMLElement[] => [...el.children].flatMap((k) => (isContents(k) ? boxes(k) : [k as HTMLElement]));
           let max = window.innerHeight * 0.6;
           if (!screen.timelineFull && col) {
-            const kids = [...col.children] as HTMLElement[];
+            const kids = boxes(col);
             const gap = parseFloat(getComputedStyle(col).rowGap || '0') || 0;
             const others = kids.filter((k) => k !== wrap && k !== kids[0]).reduce((sum, k) => sum + k.offsetHeight + gap, 0);
             max = col.clientHeight - others - gap - 180;
