@@ -130,6 +130,8 @@ export interface ClipEdits {
   layoutSegments?: import('@viral-clipper/shared/rendering/geometry').LayoutSegment[];
   /** A layout was picked by hand for this clip: the automatic layout leaves it alone. */
   layoutManual?: boolean;
+  /** Show the title on this clip even when the template has titles off. */
+  titleShow?: boolean;
   /** Which layout choices the last check used (checked again when they change). */
   layoutCheckedFor?: string;
   /**

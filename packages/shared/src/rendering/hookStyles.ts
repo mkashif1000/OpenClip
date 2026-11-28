@@ -17,6 +17,15 @@ export interface ClipHook {
   color?: string;
   /** Small line above the text, for the kicker style ("WATCH THIS"). */
   kicker?: string;
+  /** Where its middle sits, from the top (0–1). Default: the style's own spot. */
+  y?: number;
+  /** Size, 1 = normal. */
+  scale?: number;
+}
+
+/** Where each hook style sits by default (its middle, fraction of the frame height). */
+export function hookDefaultY(style: HookStyle): number {
+  return style === 'big' ? 0.42 : style === 'stamp' ? 0.33 : 0.3;
 }
 
 export const HOOK_STYLES: Array<{ id: HookStyle; label: string }> = [
@@ -57,6 +66,11 @@ export function drawHook(ctx: Ctx, hook: ClipHook, rel: number, width: number, h
   const cx = width / 2;
   const maxW = width * 0.82;
   ctx.save();
+  // Your position and size, applied around the style's own spot (same in preview and export).
+  const baseY = hookDefaultY(hook.style) * height;
+  const k = Math.min(2.5, Math.max(0.4, hook.scale ?? 1));
+  const dy = ((hook.y ?? hookDefaultY(hook.style)) * height) - baseY;
+  if (dy || k !== 1) { ctx.translate(cx, baseY + dy); ctx.scale(k, k); ctx.translate(-cx, -baseY); }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const font = (size: number, weight = 900) => { ctx.font = `${weight} ${size}px ${fontStack('Inter')}`; };

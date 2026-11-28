@@ -34,7 +34,7 @@ function Tile({ t, layout }: { t: TitleStyle; layout: TitleLayout }) {
 export function TitleLayoutPicker({ t, onPick }: { t: TitleStyle; onPick: (l: TitleLayout | undefined) => void }) {
   const cur = t.layout ?? 'block';
   return (
-    <div role="radiogroup" aria-label="Title layout" className="grid grid-cols-2 gap-2">
+    <div role="radiogroup" aria-label="Title layout" className="grid grid-cols-[repeat(auto-fill,minmax(78px,1fr))] gap-1.5">
       {TITLE_LAYOUTS.map((l) => (
         <button key={l.id} type="button" role="radio" aria-checked={cur === l.id} title={l.hint}
           onClick={() => onPick(l.id === 'block' ? undefined : l.id)}

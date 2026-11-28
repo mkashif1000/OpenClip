@@ -6,6 +6,8 @@ import { goTo } from '@/lib/navigate';
 import { drawnBox } from '@viral-clipper/shared/rendering/drawnBounds';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared/rendering/hook';
+import { hookDefaultY, type ClipHook } from '@viral-clipper/shared/rendering/hookStyles';
+import { useClipStore } from '@/stores/clipStore';
 
 /**
  * Move and resize text right on the preview (like CapCut): tap the title, the
@@ -13,14 +15,16 @@ import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared
  * make it bigger or smaller. Sizes are in the template's units (px on a
  * 1080-tall frame) and positions in % of the frame, so preview and export agree.
  */
-type Target = { kind: 'title' } | { kind: 'captions' } | { kind: 'label'; id: string };
+type Target = { kind: 'title' } | { kind: 'captions' } | { kind: 'hook' } | { kind: 'label'; id: string };
 type Box = { target: Target; label: string; cx: number; cy: number; w: number; h: number };
 
 const REF_H = 1080;
 
-export function TextHandles({ hasTitle, history, aspect, context = 'studio', clip, relTime = 0 }: { hasTitle: boolean; history?: StudioHistory; aspect: number; context?: 'studio' | 'edit';
+export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'studio', clip, relTime = 0 }: { hasTitle: boolean;
+  /** This clip shows its title even though the template has titles off. */
+  titleOn?: boolean; history?: StudioHistory; aspect: number; context?: 'studio' | 'edit';
   /** With the opening card on, captions sit under the card: the box follows them. */
-  clip?: { entries?: Array<{ start: string; end: string; text: string }>; start_time: number } | null; relTime?: number }) {
+  clip?: { clip_id?: string; entries?: Array<{ start: string; end: string; text: string }>; start_time: number; edits?: { hook?: ClipHook } } | null; relTime?: number }) {
   const styles = useStyleStore((s) => s.styles);
   const setTitle = useStyleStore((s) => s.setTitleStyle);
   const setSub = useStyleStore((s) => s.setSubtitleStyle);
@@ -55,7 +59,7 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
 
   // Boxes in fractions of the frame (width 1 = frame width, height 1 = frame height).
   const boxes: Box[] = [];
-  if (hasTitle && t.enabled !== false) {
+  if (hasTitle && (t.enabled !== false || titleOn)) {
     const fs = (t.font_size ?? 32) / REF_H;
     const lines = t.line2_color ? 2.4 : 1.6;
     const m = measured('title');
@@ -80,7 +84,20 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
     const w = Math.min(0.95, Math.max(0.12, l.text.length * fh * 0.55 / aspect));
     boxes.push({ target: { kind: 'label', id: l.id }, label: l.text || 'Text', cx: (l.x ?? 50) / 100, cy: l.y / 100, w, h: fh * 1.5 });
   }
+  // The opening hook (this clip), while it shows: drag to move, corner to resize.
+  const hook = clip?.edits?.hook;
+  if (context === 'edit' && hook?.text?.trim() && relTime <= (hook.sec ?? 2.5)) {
+    const k = hook.scale ?? 1;
+    const big = hook.style === 'big';
+    boxes.push({ target: { kind: 'hook' }, label: 'Hook', cx: 0.5, cy: hook.y ?? hookDefaultY(hook.style),
+      w: Math.min(0.96, 0.84 * k), h: Math.min(0.5, (big ? 0.16 : 0.07) * k) });
+  }
   const keyOf = (b: Box) => (b.target.kind === 'label' ? `label:${b.target.id}` : b.target.kind);
+  const setHook = (patch: Partial<ClipHook>) => {
+    const c = clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id) : null;
+    if (!c?.edits?.hook) return;
+    void useClipStore.getState().updateClipEdits(c.clip_id, { hook: { ...c.edits.hook, ...patch } });
+  };
 
   useEffect(() => {
     const move = (ev: PointerEvent) => {
@@ -100,6 +117,7 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
         const p = d.pos;
         const px = Math.round(clamp(p.x + mx * 100, 3, 97) * 10) / 10;
         if (d.box.target.kind === 'title') setTitle({ position_x: px, position_y: Math.round(clamp(p.y + my * 100, 2, 98) * 10) / 10 });
+        else if (d.box.target.kind === 'hook') setHook({ y: Math.round(clamp(p.y + my * 100, 5, 90)) / 100 });
         else if (d.box.target.kind === 'captions') setSub({ position_x: px, margin_v: Math.round(clamp(p.y - my * REF_H, 0, REF_H)) });
         else {
           const id = d.box.target.id;
@@ -111,6 +129,7 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
         const start = d.start as number;
         const size = Math.round(clamp(start * k, 8, 260));
         if (d.box.target.kind === 'title') setTitle({ font_size: size });
+        else if (d.box.target.kind === 'hook') setHook({ scale: Math.round(clamp(start * k, 50, 200)) / 100 });
         else if (d.box.target.kind === 'captions') setSub({ font_size: size });
         else { const id = d.box.target.id; setExp({ text_labels: (st.export.text_labels ?? []).map((l) => (l.id === id ? { ...l, size } : l)) }); }
       }
@@ -128,11 +147,13 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
     setSel(key);
     history?.record(`drag:${key}:${mode}`);
     const st = useStyleStore.getState().styles;
-    const start = b.target.kind === 'title' ? st.title.font_size ?? 32 : b.target.kind === 'captions' ? st.subtitle.font_size ?? 46
+    const curHook = clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id)?.edits?.hook : undefined;
+    const start = b.target.kind === 'title' ? st.title.font_size ?? 32 : b.target.kind === 'hook' ? Math.round((curHook?.scale ?? 1) * 100) : b.target.kind === 'captions' ? st.subtitle.font_size ?? 46
       : (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id)?.size ?? 30;
     // Where the item is now, in its own units: moves are added to this.
     const lbl = b.target.kind === 'label' ? (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id) : null;
     const pos = b.target.kind === 'title' ? { x: st.title.position_x ?? 50, y: st.title.position_y ?? 20 }
+      : b.target.kind === 'hook' ? { x: 50, y: ((curHook?.y ?? (curHook ? hookDefaultY(curHook.style) : 0.3)) * 100) }
       : b.target.kind === 'captions' ? { x: st.subtitle.position_x ?? 50, y: st.subtitle.margin_v ?? 380 }
       : { x: lbl?.x ?? 50, y: lbl?.y ?? 50 };
     drag.current = { key, mode, x: ev.clientX, y: ev.clientY, box: b, start, pos };
@@ -153,7 +174,8 @@ export function TextHandles({ hasTitle, history, aspect, context = 'studio', cli
             {on && <>
               <span className="pointer-events-none absolute -top-5 left-0 whitespace-nowrap rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-black">{b.label}</span>
               <button type="button" onPointerDown={(ev) => ev.stopPropagation()}
-                onClick={() => goTo(b.target.kind === 'title' ? (context === 'edit' ? { tool: 'text' } : { tab: 'style', studio: 'title' })
+                onClick={() => goTo(context === 'edit' ? { tool: 'text' }
+                  : b.target.kind === 'title' ? { tab: 'style', studio: 'title' }
                   : b.target.kind === 'captions' ? { tab: 'style', studio: 'captions' } : { tab: 'style', studio: 'brand' })}
                 className="absolute -top-5 right-0 whitespace-nowrap rounded bg-white px-1.5 py-0.5 text-[10px] font-semibold text-black shadow">Edit style</button>
               <span role="button" aria-label={`Resize ${b.label}`} onPointerDown={(ev) => begin(ev, b, 'size')}

@@ -107,15 +107,15 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
               </button>
             ))}
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(78px,1fr))] gap-1.5">
             {[...TITLE_LOOKS, ...saved]
               .filter((l) => cat === 'All' || (cat === 'Favourites' ? favs.has(l.id) : l.category === cat))
               .map((l, i) => ({ l, i })).sort((a, b) => Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i).map(({ l }) => (
               <div key={l.id} className="group relative min-w-0">
                 <button type="button" onClick={() => choose(l)} aria-label={`Use title style ${l.name}`}
-                  className="block w-full overflow-hidden rounded-xl text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
+                  className="block w-full overflow-hidden rounded-lg text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
                   <TitleSwatch style={l.style} />
-                  <span className="block truncate px-2.5 py-2 text-xs font-medium text-text-muted">{l.name}</span>
+                  <span className="block truncate px-1.5 py-1 text-[10px] font-medium text-text-muted">{l.name}</span>
                 </button>
                 <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
                 {l.category === 'Saved' && (

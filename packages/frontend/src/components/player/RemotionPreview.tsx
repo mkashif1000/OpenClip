@@ -181,8 +181,8 @@ export function RemotionPreview({
     ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: clip?.entries ?? [], zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus) } : {}),
     clipStartSec: clip?.start_time ?? 0,
     // Title style
-    titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
-    titleEnabled: title.enabled,
+    titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, ...(clip?.edits?.titleShow ? { enabled: true } : {}), font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
+    titleEnabled: title.enabled || !!clip?.edits?.titleShow,
     titleShowSeconds: title.show_seconds,
     ...(clip?.edits?.titleRange ? { titleRange: (() => { const r = titleRangeOf(clip, title.show_seconds); return { start: r.start - clip.start_time, end: r.end - clip.start_time }; })() } : {}),
     titleFontSize: title.font_size ?? undefined,

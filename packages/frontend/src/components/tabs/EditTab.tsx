@@ -27,13 +27,15 @@ import {
   LayoutGrid, Clapperboard, Eraser, Pencil, EyeOff, Eye,
   AudioWaveform,
   LayoutTemplate,
-  SunMedium, Copy, CopyPlus, Plus, Check,
+  SunMedium, Copy, CopyPlus, Plus, Check, ChevronDown,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { ModelNeeded, useModelStatus } from '@/components/models/ModelControls';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
+import { TitlePanel } from '@/components/studio/TitlePanel';
+import { TITLE_LOOKS } from '@/data/titleLooks';
 import { autoLayoutChoices, needsLayoutCheck } from '@/lib/autoLayouts';
 import { screenSplitOf } from '@viral-clipper/shared/rendering/geometry';
 import { runLayoutCheck, stopLayoutCheck } from '@/stores/layoutCheckStore';
@@ -682,7 +684,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   </LivePlayhead>
                 )}
                 {formatAspect(exportStyles.format) < 0.7 && <PlatformOverlay platform={safePlatformOf(exportStyles)} />}
-                {!isPlaying && <TextHandles context="edit" hasTitle={!!(clip.edits?.customTitle ?? clip.title)} aspect={formatAspect(exportStyles.format)} clip={clip} relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS} />}
+                {!isPlaying && <TextHandles context="edit" hasTitle={!!(clip.edits?.customTitle ?? clip.title)} titleOn={!!clip.edits?.titleShow} aspect={formatAspect(exportStyles.format)} clip={clip} relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS} />}
                 <button
                   type="button"
                   onClick={togglePlay}
@@ -829,16 +831,27 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 }}
               />
             )}
-            {tool === 'text' && <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} />}
-            {tool === 'text' && <HookTool clip={clip} updateEdits={updateEdits} />}
-            {tool === 'text' && <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
-            {tool === 'text' && <LowerThirdsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />}
             {tool === 'text' && (
-              <section aria-label="Caption style" className="mt-5 rounded-xl p-3 ring-1 ring-white/[.08]">
-                <h3 className="text-sm font-medium text-text">Caption style</h3>
-                <p className="mb-3 mt-0.5 text-[13px] leading-5 text-text-muted">Changes the captions on every clip.</p>
-                <CaptionsPanel history={colorHistory} />
-              </section>
+              <div className="-mt-1">
+                <TextSection id="title" title="Title" hint="The words on top of this clip" defaultOpen>
+                  <TitleTool key={clip.clip_id} clip={clip} updateEdits={updateEdits} />
+                </TextSection>
+                <TextSection id="title-style" title="Title style" hint="Font, colours, size and position · every clip">
+                  <TitlePanel history={colorHistory} clip={clip} />
+                </TextSection>
+                <TextSection id="hook" title="Opening hook" hint="A line over the first seconds" defaultOpen={!!clip.edits?.hook}>
+                  <HookTool clip={clip} updateEdits={updateEdits} bare />
+                </TextSection>
+                <TextSection id="overlays" title="Text on screen" hint="Labels, stats, jokes" defaultOpen={!!clip.edits?.textOverlays?.length}>
+                  <TextOverlaysTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
+                </TextSection>
+                <TextSection id="lower-thirds" title="Name tags & places" hint="Who's talking, where you are">
+                  <LowerThirdsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
+                </TextSection>
+                <TextSection id="captions" title="Caption style" hint="Changes the captions on every clip">
+                  <CaptionsPanel history={colorHistory} />
+                </TextSection>
+              </div>
             )}
             {tool === 'layout' && (
               <LayoutTool
@@ -1096,11 +1109,32 @@ function ClipSelector({
 
 const FONT_OPTIONS = ['Inter', 'Montserrat', 'Poppins', 'Archivo Black', 'Bebas Neue', 'Anton', 'Arial', 'Georgia', 'Impact'];
 
+/** A collapsible group in the Text tool; remembers whether you left it open. */
+function TextSection({ id, title, hint, defaultOpen, children }: { id: string; title: string; hint?: string; defaultOpen?: boolean; children: React.ReactNode }) {
+  const key = `openclip_textsec_${id}`;
+  const [open, setOpen] = useState(() => { try { const v = localStorage.getItem(key); return v == null ? !!defaultOpen : v === '1'; } catch { return !!defaultOpen; } });
+  const toggle = () => setOpen((o) => { try { localStorage.setItem(key, o ? '0' : '1'); } catch { /* optional */ } return !o; });
+  return (
+    <section className="border-b border-white/[.07] last:border-b-0">
+      <button type="button" onClick={toggle} aria-expanded={open}
+        className="flex min-h-12 w-full items-center justify-between gap-3 py-2.5 text-left">
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-text">{title}</span>
+          {hint && <span className="block truncate text-[12px] text-text-dim">{hint}</span>}
+        </span>
+        <ChevronDown className={cn('h-4 w-4 shrink-0 text-text-dim transition-transform', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open && <div className="pb-4 [&>div:first-child]:mt-0 [&>div:first-child]:border-t-0 [&>div:first-child]:pt-0">{children}</div>}
+    </section>
+  );
+}
+
 function TitleTool({
   clip, updateEdits, onOpenTemplates,
 }: { clip: ClipData; updateEdits: (p: Partial<ClipEdits>) => Promise<void>; onOpenTemplates?: () => void }) {
   const customFonts = useCustomFonts();
-  const hidden = clip.edits?.customTitle === '';
+  const templateTitleOn = useStyleStore((st) => st.styles.title.enabled !== false);
+  const hidden = clip.edits?.customTitle === '' || (!templateTitleOn && !clip.edits?.titleShow);
   const value = clip.edits?.customTitle ?? clip.title;
   const title = useDraft(hidden ? '' : value, (v) => void updateEdits({ customTitle: v === clip.title ? undefined : v, titleColors: autoTitleColors(v) }));
   const tStyle = useStyleStore((st) => st.styles.title);
@@ -1140,7 +1174,21 @@ function TitleTool({
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => void updateEdits({ customTitle: hidden ? undefined : '' })}
+            onClick={() => {
+              // A template with titles off has no real title look (tiny, no background):
+              // give it a readable one, changeable under "Title style".
+              if (hidden && !templateTitleOn) {
+                const st = useStyleStore.getState();
+                const tt = st.styles.title;
+                if (!tt.font_size || tt.font_size < 40) {
+                  const box = TITLE_LOOKS.find((l) => l.id === 'black-box') ?? TITLE_LOOKS[0];
+                  st.setTitleStyle({ ...box.style, enabled: tt.enabled, position_y: tt.position_y ?? 20, max_width: tt.max_width ?? box.style.max_width });
+                }
+              }
+              void updateEdits(hidden
+                ? { customTitle: clip.edits?.customTitle === '' ? undefined : clip.edits?.customTitle, titleShow: templateTitleOn ? undefined : true }
+                : { customTitle: '', titleShow: undefined });
+            }}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-white/8 hover:text-text"
           >
             {hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}

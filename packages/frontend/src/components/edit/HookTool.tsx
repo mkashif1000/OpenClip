@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/cn';
-import { drawHook, HOOK_STYLES, type ClipHook, type HookStyle } from '@viral-clipper/shared/rendering/hookStyles';
+import { drawHook, hookDefaultY, HOOK_STYLES, type ClipHook, type HookStyle } from '@viral-clipper/shared/rendering/hookStyles';
 import type { ClipData, ClipEdits } from '@/types';
 
 const SWATCHES = ['#FFD43B', '#FF4D4D', '#3B82F6', '#22C55E', '#FFFFFF'];
@@ -23,7 +23,7 @@ function HookThumb({ style, color }: { style: HookStyle; color: string }) {
 }
 
 /** The clip's opening hook: a styled line over the first seconds. */
-export function HookTool({ clip, updateEdits }: { clip: ClipData; updateEdits: (patch: Partial<ClipEdits>) => void | Promise<void> }) {
+export function HookTool({ clip, updateEdits, bare }: { clip: ClipData; updateEdits: (patch: Partial<ClipEdits>) => void | Promise<void>; /** Inside a section that already has the heading. */ bare?: boolean }) {
   const hook = clip.edits?.hook;
   const fallbackText = clip.hook_text || clip.edits?.customTitle || clip.title || '';
   const set = (patch: Partial<ClipHook> | null) => {
@@ -32,14 +32,14 @@ export function HookTool({ clip, updateEdits }: { clip: ClipData; updateEdits: (
   };
   const color = hook?.color ?? '#FFD43B';
   return (
-    <div className="mt-5 space-y-3 border-t border-white/8 pt-5" data-testid="hook-tool">
-      <div>
+    <div className={cn('space-y-3', !bare && 'mt-5 border-t border-white/8 pt-5')} data-testid="hook-tool">
+      {!bare && <div>
         <p className="text-xs font-semibold text-text-dim">Opening hook</p>
         <p className="mt-0.5 text-[11px] text-text-dim">A line over the first seconds that makes people stay.</p>
-      </div>
-      <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Hook style">
+      </div>}
+      <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Hook style">
         <button type="button" role="radio" aria-checked={!hook} onClick={() => set(null)}
-          className={cn('flex aspect-[216/160] items-center justify-center rounded-md text-xs ring-1', !hook ? 'ring-2 ring-accent text-text' : 'text-text-muted ring-white/10 hover:ring-white/30')}>None</button>
+          className={cn('flex aspect-[216/160] items-center justify-center rounded-md text-[11px] ring-1', !hook ? 'ring-2 ring-accent text-text' : 'text-text-muted ring-white/10 hover:ring-white/30')}>None</button>
         {HOOK_STYLES.map((h) => (
           <button key={h.id} type="button" role="radio" aria-checked={hook?.style === h.id} aria-label={h.label} title={h.label} onClick={() => set({ style: h.id })}
             className={cn('overflow-hidden rounded-md ring-1', hook?.style === h.id ? 'ring-2 ring-accent' : 'ring-white/10 hover:ring-white/30')}>
@@ -67,6 +67,21 @@ export function HookTool({ clip, updateEdits }: { clip: ClipData; updateEdits: (
                 className="w-14 rounded border border-white/10 bg-white/5 px-1.5 py-1 text-text" />
             </label>
           </div>
+          <label className="flex items-center gap-2 text-xs text-text-muted">
+            <span className="w-14 shrink-0">Position</span>
+            <input type="range" min={5} max={90} step={1} aria-label="Hook position from the top"
+              value={Math.round((hook.y ?? hookDefaultY(hook.style)) * 100)}
+              onChange={(e) => set({ y: Number(e.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+            <span className="w-9 text-right font-mono tabular-nums">{Math.round((hook.y ?? hookDefaultY(hook.style)) * 100)}%</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-text-muted">
+            <span className="w-14 shrink-0">Size</span>
+            <input type="range" min={50} max={200} step={5} aria-label="Hook size"
+              value={Math.round((hook.scale ?? 1) * 100)}
+              onChange={(e) => set({ scale: Number(e.target.value) / 100 })} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+            <span className="w-9 text-right font-mono tabular-nums">{Math.round((hook.scale ?? 1) * 100)}%</span>
+          </label>
+          <p className="text-[11px] text-text-dim">You can also drag it on the preview while it shows (pause in the first seconds).</p>
         </div>
       )}
     </div>

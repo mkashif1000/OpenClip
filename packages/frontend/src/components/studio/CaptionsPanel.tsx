@@ -120,17 +120,17 @@ export function CaptionsPanel({ history }: { history: StudioHistory }) {
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(78px,1fr))] gap-1.5">
           {looks.map((l, i) => {
             const active = activeLookId ? activeLookId === l.id : false;
             return (
               <div key={l.id} className="group relative min-w-0">
                 <button type="button" onClick={() => choose(l)} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
                   onMouseEnter={() => setHover(l.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(l.id)} onBlur={() => setHover(null)}
-                  className={cn('block w-full overflow-hidden rounded-xl text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                  className={cn('block w-full overflow-hidden rounded-lg text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                     active ? 'ring-2 ring-accent' : 'ring-white/[0.08] hover:ring-white/25')}>
                   <LookThumb style={l.style} playing={hover === l.id} background={THUMB_BG[i % THUMB_BG.length]} />
-                  <span className={cn('block truncate px-2.5 py-2 text-xs font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
+                  <span className={cn('block truncate px-1.5 py-1 text-[10px] font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
                 </button>
                 <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
                 {(l.category as string) === 'Saved' && (

@@ -272,7 +272,8 @@ export function renderFrame(job: FrameRenderJob): void {
   }
 
   // ─── Title overlay ──────────────────────────────────────────────────────────
-  const titleStyle = styleConfig.title;
+  // This clip's title can be on even when the template has titles off.
+  const titleStyle = clip.edits?.titleShow ? { ...styleConfig.title, enabled: true } : styleConfig.title;
   // On a post card the title is the post text (drawn with the frame).
   // With a hook card the title belongs to the card: it shows with it and slides away as it grows.
   const titleRange = clip.edits?.titleRange;
