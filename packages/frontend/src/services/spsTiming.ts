@@ -158,6 +158,10 @@ export function annexBWithTiming(stream: Uint8Array, fps: number): Uint8Array | 
     const s = starts[k], end = k + 1 < starts.length ? starts[k + 1].at : stream.length;
     const nal = stream.subarray(s.at + s.len, end);
     parts.push(stream.subarray(s.at, s.at + s.len));
+    // B-frames (some hardware encoders use them): a plain copy into the MP4
+    // would play frames out of order on Instagram & co. (looks like low fps).
+    // Return null so the caller re-encodes with x264, which uses none.
+    if (nal.length && ((nal[0] & 0x1f) === 1 || (nal[0] & 0x1f) === 5) && isBSlice(nal)) return null;
     if (nal.length && (nal[0] & 0x1f) === 7) {
       const fixed = spsWithTiming(nal, fps);
       if (!fixed) return null;
@@ -171,4 +175,21 @@ export function annexBWithTiming(stream: Uint8Array, fps: number): Uint8Array | 
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
+}
+
+/** Whether a slice NAL is a B slice (slice_type 1 or 6), read from the first bytes of its header. */
+export function isBSlice(nal: Uint8Array): boolean {
+  // Unescape the first bytes (drop emulation-prevention 0x03 after 0x0000).
+  const head: number[] = [];
+  for (let i = 1, zeros = 0; i < nal.length && head.length < 16; i++) {
+    const b = nal[i];
+    if (zeros >= 2 && b === 3) { zeros = 0; continue; }
+    head.push(b);
+    zeros = b === 0 ? zeros + 1 : 0;
+  }
+  try {
+    const r = new BitReader(Uint8Array.from(head));
+    r.ue(); // first_mb_in_slice
+    return r.ue() % 5 === 1;
+  } catch { return false; }
 }

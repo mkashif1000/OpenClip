@@ -230,3 +230,30 @@ function editListShift(mp4: unknown, trackId: number): number {
     return sec > 0 && sec < 1 ? sec : 0;
   } catch { return 0; }
 }
+
+const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60];
+
+/**
+ * The video's real frame rate, from the MP4 header only (no decoding; a big
+ * file's sample data is skipped). Snapped to the usual rates. Null when the
+ * file isn't an MP4/MOV or has no video track.
+ */
+export async function probeFrameRate(file: File): Promise<number | null> {
+  const mp4 = createFile();
+  let ready = false, failed = false;
+  mp4.onReady = () => { ready = true; };
+  mp4.onError = () => { failed = true; };
+  let pos = 0;
+  while (!ready && !failed && pos < file.size) {
+    const end = Math.min(pos + CHUNK, file.size);
+    const ab = await file.slice(pos, end).arrayBuffer();
+    const next = mp4.appendBuffer(MP4BoxBuffer.fromArrayBuffer(ab, pos));
+    pos = typeof next === 'number' && next > end ? next : end;
+  }
+  if (!ready) return null;
+  const t = mp4.getInfo().videoTracks?.[0];
+  if (!t?.nb_samples || !t.duration || !t.timescale) return null;
+  const raw = t.nb_samples / (t.duration / t.timescale);
+  if (!Number.isFinite(raw) || raw < 5 || raw > 240) return null;
+  return COMMON_FPS.find((c) => Math.abs(c - raw) / c < 0.01) ?? Math.round(raw * 100) / 100;
+}

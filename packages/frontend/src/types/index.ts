@@ -10,6 +10,8 @@ export interface FileUpload {
   width?: number;
   height?: number;
   fps?: number;
+  /** The frame rate was read from the file (older imports assumed 30). */
+  fps_probed?: boolean;
 }
 
 export interface SubtitleEntry {

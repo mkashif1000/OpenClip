@@ -25,6 +25,21 @@ const MAX_HEAL_BYTES = 500 * 1024 * 1024;
 const healing = new Set<string>();
 const proxyJobs = new Set<string>();
 
+async function healFrameRate(projectId: string, videoFile: FileUpload): Promise<void> {
+  try {
+    const [{ opfsReadFile }, { probeFrameRate }] = await Promise.all([import('@/services/opfs'), import('@/services/mp4Decoder')]);
+    const fps = await probeFrameRate(await opfsReadFile(videoFile.path));
+    if (projectIdGlobal !== projectId) return;
+    const store = useProjectStore.getState();
+    const current = store.currentProject?.project_id === projectId ? store.currentProject.video_file : null;
+    const updated: FileUpload = { ...(current ?? videoFile), ...(fps ? { fps } : {}), fps_probed: true };
+    await dbUpdateProject(projectId, { video_file: updated });
+    if (store.currentProjectId === projectId && store.currentProject) {
+      useProjectStore.setState({ currentProject: { ...store.currentProject, video_file: updated } });
+    }
+  } catch { /* keep the stored rate */ }
+}
+
 async function healVideoMetadata(projectId: string, videoFile: FileUpload): Promise<void> {
   if (healing.has(projectId)) return;
   if (videoFile.size_bytes && videoFile.size_bytes > MAX_HEAL_BYTES) return;
@@ -210,6 +225,9 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     // the result.
     if (project?.video_file?.path && (!project.video_file.width || !project.video_file.height)) {
       void healVideoMetadata(id, project.video_file);
+    } else if (project?.video_file?.path && !project.video_file.fps_probed) {
+      // Older imports assumed 30 fps: read the real rate once (header only, quick).
+      void healFrameRate(id, project.video_file);
     }
   },
 
@@ -269,7 +287,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     if (fileType === 'video') {
       try {
         const info = await probeVideoFile(file);
-        fileData = { ...fileData, duration: info.duration, width: info.width, height: info.height, fps: info.fps };
+        fileData = { ...fileData, duration: info.duration, width: info.width, height: info.height, fps: info.fps, fps_probed: true };
       } catch (err) {
         console.warn('Video probe failed:', err);
       }

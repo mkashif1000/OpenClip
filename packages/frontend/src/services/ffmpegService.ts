@@ -355,7 +355,13 @@ async function probeVideoFileImpl(file: File): Promise<VideoInfo> {
   // remains the accuracy fallback for fps/codec when native metadata is absent.
   try {
     const native = await probeVideoElement(file);
-    if (native.width && native.height && native.duration > 0) return native;
+    if (native.width && native.height && native.duration > 0) {
+      // The browser can't tell the frame rate: read it from the file itself,
+      // or 24 fps footage would export at 30 with repeated frames (stutter).
+      const { probeFrameRate } = await import('./mp4Decoder');
+      const fps = await probeFrameRate(file).catch(() => null);
+      return fps ? { ...native, fps } : native;
+    }
   } catch {
     // Fall through to FFmpeg for unusual containers/codecs.
   }
@@ -687,7 +693,7 @@ async function extractAudioImpl(
     '-t', String(durationSec),
     '-vn',              // no video
     ...((normalize || cleanAudio || sourceVolume < 1) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
-    '-acodec', 'aac',
+    '-acodec', 'aac', '-ar', '48000',
     '-b:a', '128k',
     OUT,
   ];
@@ -801,7 +807,7 @@ async function extractAudioWithExtras(
       '-t', String(durationSec),
       '-filter_complex', filterParts.join(';'),
       '-map', '[a]',
-      '-acodec', 'aac', '-b:a', '128k',
+      '-acodec', 'aac', '-ar', '48000', '-b:a', '128k',
       OUT,
     );
     await run(ff, args, { onStat: statToFrac(durationSec, onFrac) });
@@ -1090,7 +1096,7 @@ async function extractConcatAudioAacImpl(
           ...inputs,
           '-filter_complex', filterParts.join(';'),
           '-map', '[a]',
-          '-acodec', 'aac', '-b:a', '128k',
+          '-acodec', 'aac', '-ar', '48000', '-b:a', '128k',
           'concat_out.aac',
         ], { onStat: statToFrac(totalDur, (f) => onFrac?.(0.75 + 0.25 * f)) });
         const result = await ff.readFile('concat_out.aac') as Uint8Array;
@@ -1114,7 +1120,7 @@ async function extractConcatAudioAacImpl(
     '-f', 'f32le', '-ar', String(SR), '-ac', '2',
      '-i', 'concat.pcm',
      ...((normalize || cleanAudio || sourceVolume < 1) ? ['-af', audioFilter(normalize, cleanAudio)] : []),
-    '-acodec', 'aac', '-b:a', '128k',
+    '-acodec', 'aac', '-ar', '48000', '-b:a', '128k',
     'concat_out.aac',
   ], { onStat: statToFrac(totalDur, (f) => onFrac?.(0.75 + 0.25 * f)) });
   const result = await ff.readFile('concat_out.aac') as Uint8Array;
@@ -1381,7 +1387,7 @@ async function bleepAacImpl(aac: Uint8Array, ranges: Array<{ start: number; end:
   await run(ff, [
     '-y', '-i', 'bleep_in.aac', '-f', 'f32le', '-ar', String(SR), '-ac', '2', '-i', 'bleep_tone.pcm',
     '-filter_complex', `[0:a]volume='if(${expr},0,1)':eval=frame[m];[m][1:a]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
-    '-map', '[a]', '-c:a', 'aac', '-b:a', '128k', 'bleep_out.aac',
+    '-map', '[a]', '-c:a', 'aac', '-ar', '48000', '-b:a', '128k', 'bleep_out.aac',
   ]);
   const out = await ff.readFile('bleep_out.aac') as Uint8Array;
   for (const f of ['bleep_in.aac', 'bleep_tone.pcm', 'bleep_out.aac']) await ff.deleteFile(f).catch(() => {});
