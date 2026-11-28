@@ -4,7 +4,7 @@
  * gameplay), then turn the guesses into segments whose switches land on the
  * real cut frame. Runs on this computer with the face-detection model.
  */
-import { fillCrop, screenSplitFor, type LayoutSegment, type Rect01 } from '@viral-clipper/shared/rendering/geometry';
+import { fillCrop, type LayoutSegment, type Rect01 } from '@viral-clipper/shared/rendering/geometry';
 import { getFaceDetector } from './faceTracker';
 import { decodeClipFrames } from './mp4Decoder';
 import { detectScreenShareFaces } from './screenShareDetector';
@@ -232,10 +232,6 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
     if (sg.layout !== 'fill') continue;
     const pts = samples.filter((p) => p?.layout === 'fill' && p.focus && p.t >= sg.start && p.t < sg.end).map((p) => ({ t: p.t, ...p.focus! }));
     if (pts.length >= 2) sg.path = smoothFacePath(pts);
-  }
-  // Screen share: the screen pane is as tall as the shared area needs to fill the width.
-  for (const sg of segments) {
-    if (sg.layout === 'screen' && sg.crops?.[0]) sg.split = screenSplitFor(sg.crops[0], sourceWidth / sourceHeight);
   }
   onProgress?.(1);
   return segments;

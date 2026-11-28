@@ -23,6 +23,7 @@
  * canvasRenderer + MultiSplitComposition at render / preview time.
  */
 
+import { screenSplitFor } from '@viral-clipper/shared/rendering/geometry';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, RotateCcw, Check, Play, Pause } from 'lucide-react';
@@ -109,6 +110,8 @@ interface Props {
   layout: EditableLayout;
   /** Screen share: height of the screen pane (the camera gets the rest). */
   split?: number;
+  /** Boxes can take any shape (screen share: the layout follows the screen box's shape). */
+  freeAspect?: boolean;
   /** Source video blob URL (must be readable / decodable). */
   videoUrl: string | null;
   /** Frame to seek to as the preview (usually clip.start_time). */
@@ -128,7 +131,7 @@ interface Props {
 }
 
 export function LayoutEditorModal({
-  open, layout, split, videoUrl, previewSec, sourceAspect, outputAspect,
+  open, layout, split, freeAspect, videoUrl, previewSec, sourceAspect, outputAspect,
   initialCrops, clipDuration, initialRange, onApply, onClose,
 }: Props) {
   const regions = getRegionDefs(layout, split);
@@ -266,6 +269,15 @@ export function LayoutEditorModal({
       if (drag.mode === 'move') {
         next.x = Math.max(0, Math.min(1 - o.w, o.x + dx_n));
         next.y = Math.max(0, Math.min(1 - o.h, o.y + dy_n));
+      } else if (freeAspect) {
+        // Free resize: each edge follows the pointer (the corner opposite stays put).
+        const corner = drag.corner!;
+        let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+        if (corner === 'tl' || corner === 'bl') x0 = Math.max(0, Math.min(x1 - 0.05, o.x + dx_n));
+        else x1 = Math.min(1, Math.max(x0 + 0.05, o.x + o.w + dx_n));
+        if (corner === 'tl' || corner === 'tr') y0 = Math.max(0, Math.min(y1 - 0.05, o.y + dy_n));
+        else y1 = Math.min(1, Math.max(y0 + 0.05, o.y + o.h + dy_n));
+        next = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       } else {
         // Aspect-locked resize. The grow direction is determined by the
         // corner. We pick whichever delta moved the box's diagonal further,
@@ -314,7 +326,7 @@ export function LayoutEditorModal({
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
     };
-  }, [drag, ratiosWnHn]);
+  }, [drag, ratiosWnHn, freeAspect]);
 
   const reset = () => {
     setCrops(regions.map((_, i) => defaultCrop(i)));
@@ -345,7 +357,9 @@ export function LayoutEditorModal({
                 : 'four-speaker'} layout
             </h3>
             <p className="text-[13px] text-text-muted">
-              Drag each box over what that part of the video should show. Drag a corner to zoom.
+              {freeAspect && layout === 'screen'
+                ? <>Drag a corner to choose exactly what to show; any shape works. The screen is shown whole, the camera fills the rest: <strong className="text-text">screen {Math.round(screenSplitFor(crops[0] ?? { x: 0, y: 0, w: 1, h: 1 }, sourceAspect, outputAspect) * 100)}% · camera {100 - Math.round(screenSplitFor(crops[0] ?? { x: 0, y: 0, w: 1, h: 1 }, sourceAspect, outputAspect) * 100)}%</strong>.</>
+                : 'Drag each box over what that part of the video should show. Drag a corner to zoom.'}
             </p>
           </div>
           <button

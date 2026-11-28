@@ -35,6 +35,7 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { ModelNeeded, useModelStatus } from '@/components/models/ModelControls';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
 import { autoLayoutChoices, needsLayoutCheck } from '@/lib/autoLayouts';
+import { screenSplitOf } from '@viral-clipper/shared/rendering/geometry';
 import { runLayoutCheck, stopLayoutCheck } from '@/stores/layoutCheckStore';
 import { FACE_MODEL } from '@/services/modelManager';
 import { useDraft } from '@/lib/useDraft';
@@ -56,7 +57,7 @@ import { musicRangeOf, titleRangeOf } from '@/lib/musicPlan';
 import { FollowPicker } from '@/components/edit/FollowPicker';
 import { LowerThirdsTool } from '@/components/edit/LowerThirdsTool';
 import { HookTool } from '@/components/edit/HookTool';
-import { wordTimesForEntries } from '@viral-clipper/shared/rendering/wordTimes';
+import { dropCutWords, wordTimesForEntries } from '@viral-clipper/shared/rendering/wordTimes';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { computeOutputDims } from '@/lib/outputDims';
 import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
@@ -356,8 +357,11 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
         setPlayheadSec(srcSec);
         return;
       }
+      // Jump one frame early: the next frame would be inside a cut, so the
+      // player never has to show a frame from it.
+      const ahead = player.isPlaying() ? 1.5 / PREVIEW_FPS : 0;
       for (const r of cutsRef.current) {
-        if (srcSec >= r.start && srcSec < r.end - 0.03) {
+        if (srcSec + ahead >= r.start && srcSec < r.end - 0.03) {
           const skipFrame = Math.ceil((r.end - clip.start_time) * PREVIEW_FPS);
           if (skipFrame >= Math.round(clip.duration * PREVIEW_FPS)) { player.seekTo(0); return; }
           player.seekTo(skipFrame);
@@ -501,6 +505,12 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   }
   if (!clip) return null;
   const laneClip = withLanes(clip);
+  // Captions show only what's still said: words cut from the transcript (or by
+  // cleanup) are left out of their caption line, like the export does.
+  const captionCut = previewKeeps && (!exportStyles.caption_language || exportStyles.caption_language === 'original')
+    ? dropCutWords(laneClip.entries, previewWordTimes, previewKeeps) : null;
+  const captionClip = captionCut ? { ...laneClip, entries: captionCut.entries } : laneClip;
+  const captionWordTimes = captionCut ? captionCut.wordTimes : previewWordTimes;
   // Auto: the clip switches layouts by itself (unless a layout was picked by hand).
   const autoLayoutOn = !clip.edits?.layoutManual && (clip.edits?.layout ?? 'standard') === 'standard'
     && (clip.edits?.layoutSegments !== undefined || autoLayoutChoices(exportStyles).length > 0);
@@ -647,7 +657,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                 <EditPreview
                   keeps={previewKeeps}
                   videoOffsetSec={previewMedia.offsetSec}
-                  clip={laneClip}
+                  clip={captionClip}
                   videoUrl={videoUrl}
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
@@ -659,7 +669,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   box={exportStyles}
                   sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined}
                   onPlayer={setPlayer}
-                  wordTimes={previewWordTimes}
+                  wordTimes={captionWordTimes}
                 />
                 {tool === 'broll' && selectedBroll?.placement && !isPlaying && (
                   <LivePlayhead playhead={playhead}>
@@ -915,7 +925,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
           <LayoutEditorModal
             open
             layout={sg.layout as EditableLayout}
-            split={sg.split}
+            split={sg.layout === 'screen' ? screenSplitOf(sg, project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : 16 / 9) : undefined}
+            freeAspect={sg.layout === 'screen'}
             videoUrl={videoUrl}
             previewSec={Math.max(sg.start, clip.start_time) + 0.2 - previewMedia.offsetSec}
             sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : 16 / 9}

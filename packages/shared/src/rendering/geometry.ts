@@ -242,27 +242,57 @@ export function layoutSeam(layout: AutoLayout, split?: number): number | null {
   }
 }
 
-/**
- * Screen share: the host's camera box appears inside the screen pane too.
- * Returns that box in output fractions (to black it out), or null.
- */
-export function screenPaneInset(segment: LayoutSegment, sourceAspect: number, outW: number, outH: number): Rect01 | null {
-  if (segment.layout !== 'screen' || !segment.crops?.[1]) return null;
-  const pane = getSplitRegions('screen', null, segment.split)[0];
-  const out = { x: pane.out.x * outW, y: pane.out.y * outH, w: pane.out.w * outW, h: pane.out.h * outH };
-  const src = coverCrop(segment.crops[0] ?? pane.src, sourceAspect, out.w / out.h);
-  const cam = segment.crops[1];
-  const x0 = Math.max(cam.x, src.x), y0 = Math.max(cam.y, src.y);
-  const x1 = Math.min(cam.x + cam.w, src.x + src.w), y1 = Math.min(cam.y + cam.h, src.y + src.h);
-  if (x1 <= x0 || y1 <= y0) return null;
-  return {
-    x: (out.x + ((x0 - src.x) / src.w) * out.w) / outW, y: (out.y + ((y0 - src.y) / src.h) * out.h) / outH,
-    w: (((x1 - x0) / src.w) * out.w) / outW, h: (((y1 - y0) / src.h) * out.h) / outH,
-  };
-}
 
 /** One person, full frame: the box shown (a 9:16-shaped area of the source), centred on `focus`. */
 export function fillCrop(focus: { x: number; y: number }, sourceAspect: number, outAspect = 9 / 16): Rect01 {
   const w = Math.min(1, outAspect / sourceAspect), h = Math.min(1, (w * sourceAspect) / outAspect);
   return { x: Math.min(1 - w, Math.max(0, focus.x - w / 2)), y: Math.min(1 - h, Math.max(0, focus.y - h / 2)), w, h };
+}
+
+const FULL01: Rect01 = { x: 0, y: 0, w: 1, h: 1 };
+const DEFAULT_CAM: Rect01 = { x: 0.02, y: 0.6, w: 0.35, h: 0.37 };
+
+/** Screen share: how tall the screen pane is, from the shape of the screen box (whole screen, full width). */
+export function screenSplitOf(segment: LayoutSegment, sourceAspect: number, outAspect = 9 / 16): number {
+  return screenSplitFor(segment.crops?.[0] ?? FULL01, sourceAspect, outAspect);
+}
+
+/**
+ * Screen share, drawn the same way by the preview and the export (pixels):
+ * the screen box is shown whole (never zoomed or cut), as wide as the frame;
+ * the host's camera fills everything below it. Together they fill the frame.
+ */
+export function screenLayoutPanes(segment: LayoutSegment, sourceAspect: number, outW: number, outH: number): {
+  screen: { out: Rect01; src: Rect01 }; camera: { out: Rect01; src: Rect01 }; mask: Rect01 | null; seam: number;
+} {
+  const area = segment.crops?.[0] ?? FULL01;
+  const cam = segment.crops?.[1] ?? DEFAULT_CAM;
+  const paneH = Math.round(screenSplitOf(segment, sourceAspect, outW / outH) * outH);
+  const areaAspect = (area.w * sourceAspect) / area.h;
+  // Fit the whole screen box in the pane (width first).
+  let w = outW, h = outW / areaAspect;
+  if (h > paneH) { h = paneH; w = paneH * areaAspect; }
+  const screenOut = { x: (outW - w) / 2, y: (paneH - h) / 2, w, h };
+  const camOut = { x: 0, y: paneH, w: outW, h: outH - paneH };
+  // The screen is shown exactly as recorded (a black patch over the small
+  // camera box looked like a glitch); trim it out with the screen box if wanted.
+  const mask: Rect01 | null = null;
+  return {
+    screen: { out: screenOut, src: area },
+    camera: { out: camOut, src: coverCrop(cam, sourceAspect, camOut.w / Math.max(1, camOut.h)) },
+    mask, seam: paneH / outH,
+  };
+}
+
+/**
+ * Screen share "camera size": make the screen box narrower (or wider) around
+ * its centre so the screen pane changes height; the screen is never zoomed.
+ */
+export function screenAreaForCameraShare(area: Rect01, cameraShare: number, sourceAspect: number, outAspect = 9 / 16): Rect01 {
+  const split = clampSplit(1 - cameraShare);
+  const wantAspect = outAspect / split; // screen box shape (pixels) that fills the width at this height
+  let h = area.h, w = (h * wantAspect) / sourceAspect;
+  if (w > 1) { w = 1; h = Math.min(1, (w * sourceAspect) / wantAspect); }
+  const cx = area.x + area.w / 2, cy = area.y + area.h / 2;
+  return { x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0, cy - h / 2)), w, h };
 }

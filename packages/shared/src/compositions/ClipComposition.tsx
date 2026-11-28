@@ -9,7 +9,7 @@ import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { useEffect, useState } from 'react';
-import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, screenPaneInset, fillFocusAt, type LayoutSegment } from '../rendering/geometry';
+import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, screenLayoutPanes, screenSplitOf, fillFocusAt, type LayoutSegment } from '../rendering/geometry';
 import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
@@ -155,7 +155,8 @@ export function ClipComposition(props: ClipCompositionProps) {
   const p = hk?.p ?? 1;
   const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
   const segNow = !props.boxed && !hk ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
-  const seam = segNow && props.centerCaptionsOnSplit ? layoutSeam(segNow.layout, segNow.split) : null;
+  const seam = segNow && props.centerCaptionsOnSplit
+    ? (segNow.layout === 'screen' ? screenSplitOf(segNow, props.sourceAspect ?? 16 / 9, width / height) : layoutSeam(segNow.layout)) : null;
   // One person: the box found for this stretch (or moved by hand) keeps the face in frame.
   const segFocus = segNow ? fillFocusAt(segNow, clipStartSec + frameNo / fps) : null;
   const segPosition = segFocus && props.sourceAspect ? coverFocusPosition(segFocus, props.sourceAspect, width / height) : null;
@@ -229,29 +230,35 @@ function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect, k
   // Each split stretch, cut into the kept parts it covers. Every piece has its
   // own pre-loaded pane videos, like the main video, so nothing has to seek.
   const parts = keeps && keeps.length >= 2 ? keeps : [{ start: clipStartSec, end: Infinity }];
-  const pieces: Array<{ sg: LayoutSegment; start: number; end: number }> = [];
+  const pieces: Array<{ sg: LayoutSegment; start: number; end: number; showFrom: number }> = [];
   for (const sg of segments) {
     if (sg.layout === 'fill') continue;
-    for (const k of parts) {
+    parts.forEach((k, i) => {
       const start = Math.max(sg.start, k.start, clipStartSec), end = Math.min(sg.end, k.end);
-      if (end - start > 0.5 / fps) pieces.push({ sg, start, end });
-    }
+      if (end - start <= 0.5 / fps) return;
+      // Like the main video: a piece that opens a kept part also covers the cut before it.
+      const gapStart = i > 0 && start === k.start ? Math.max(sg.start, parts[i - 1].end) : start;
+      pieces.push({ sg, start, end, showFrom: Math.min(start, gapStart) });
+    });
   }
   return <>
-    {pieces.map(({ sg, start, end }) => {
-      const from = Math.round((start - clipStartSec) * fps);
-      const len = Math.max(1, Math.round((end - start) * fps));
-      const mask = screenPaneInset(sg, aspect, width, height);
+    {pieces.map(({ sg, start, end, showFrom }) => {
+      const from = Math.round((showFrom - clipStartSec) * fps);
+      const len = Math.max(1, Math.round((end - showFrom) * fps));
+      const sc = sg.layout === 'screen' ? screenLayoutPanes(sg, aspect, width, height) : null;
       return (
         <Sequence key={`${sg.layout}-${start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
-          <AbsoluteFill>
-            {getSplitRegions(sg.layout as Exclude<LayoutSegment['layout'], 'fill'>, null, sg.split).map((region, i) => {
+          <AbsoluteFill style={{ backgroundColor: '#000' }}>
+            {sc ? <>
+              {/* Screen share: the whole screen box (never zoomed), the camera fills the rest. */}
+              <CroppedVideoRegion src={videoSrc} clipStartSec={showFrom} muted out={sc.screen.out} crop={sc.screen.src} />
+              <CroppedVideoRegion src={videoSrc} clipStartSec={showFrom} muted out={sc.camera.out} crop={sc.camera.src} />
+              {sc.mask && <div style={{ position: 'absolute', left: sc.mask.x, top: sc.mask.y, width: sc.mask.w, height: sc.mask.h, background: '#000' }} />}
+            </> : getSplitRegions(sg.layout as Exclude<LayoutSegment['layout'], 'fill'>).map((region, i) => {
               const out = getRegionRect(region.out, width, height);
-              return <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={start} muted out={out}
+              return <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={showFrom} muted out={out}
                 crop={coverCrop(sg.crops?.[i] ?? region.src, aspect, out.w / out.h)} />;
             })}
-            {/* The host shows large below: hide their small box inside the screen. */}
-            {mask && <div style={{ position: 'absolute', left: mask.x * width, top: mask.y * height, width: mask.w * width, height: mask.h * height, background: '#000' }} />}
           </AbsoluteFill>
         </Sequence>
       );
@@ -264,12 +271,17 @@ function CutVideo({ videoSrc, clipStartSec, position, keeps }: { videoSrc: strin
   const { fps } = useVideoConfig();
   if (!keeps || keeps.length < 2) return <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={position} />;
   return <>
-    {keeps.map((k) => {
-      const from = Math.max(0, Math.round((k.start - clipStartSec) * fps));
-      const len = Math.max(1, Math.round((k.end - k.start) * fps));
+    {keeps.map((k, i) => {
+      // Each part also covers the cut before it (playing from the start of that
+      // cut, so it's in step after the jump): the player can land on a frame
+      // inside a cut just before it jumps over it, and that frame must never
+      // be empty (it was a black flash).
+      const showFrom = i > 0 ? Math.min(k.start, keeps[i - 1].end) : k.start;
+      const from = Math.max(0, Math.round((showFrom - clipStartSec) * fps));
+      const len = Math.max(1, Math.round((k.end - showFrom) * fps));
       return (
         <Sequence key={`${k.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
-          <VideoLayer videoSrc={videoSrc} clipStartSec={k.start} position={position} />
+          <VideoLayer videoSrc={videoSrc} clipStartSec={showFrom} position={position} />
         </Sequence>
       );
     })}

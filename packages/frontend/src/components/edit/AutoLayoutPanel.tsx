@@ -1,5 +1,6 @@
 import { Check, Loader2, Pencil, RotateCcw } from 'lucide-react';
-import { clampSplit, type AutoLayout, type LayoutSegment } from '@viral-clipper/shared/rendering/geometry';
+import { screenAreaForCameraShare, screenSplitOf, type AutoLayout, type LayoutSegment } from '@viral-clipper/shared/rendering/geometry';
+import { useProjectStore } from '@/stores/projectStore';
 import { cn } from '@/lib/cn';
 import { useStyleStore } from '@/stores/styleStore';
 import { AUTO_LAYOUT_NAMES, AUTO_LAYOUT_OPTIONS, autoLayoutChoices, autoLayoutPatch } from '@/lib/autoLayouts';
@@ -92,6 +93,8 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
   const error = useLayoutCheck((s) => s.error[clip.clip_id]);
   const segments = (clip.edits?.layoutSegments ?? []).filter((s) => s.end > clip.start_time && s.start < clip.end_time);
   const busy = progress !== undefined;
+  const vf = useProjectStore((s) => s.currentProject?.video_file);
+  const aspect = vf?.width && vf?.height ? vf.width / vf.height : 16 / 9;
   return (
     <section aria-label="Automatic layout" className="space-y-3 rounded-xl border border-white/10 bg-white/[.03] p-3.5">
       <div>
@@ -136,14 +139,16 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
                 {sg.layout === 'screen' && (
                   <label className="mt-2 flex items-center gap-2 text-xs text-text-muted">
                     <span className="shrink-0">Camera size</span>
-                    <input type="range" min={38} max={72} step={1} value={Math.round((1 - clampSplit(sg.split)) * 100)}
+                    <input type="range" min={38} max={72} step={1} value={Math.round((1 - screenSplitOf(sg, aspect)) * 100)}
                       aria-label="Camera size" className="min-w-0 flex-1 accent-[var(--color-accent)]"
                       onChange={(e) => {
+                        // A smaller camera = a narrower slice of the screen (shown whole, never zoomed).
                         const all = [...(clip.edits?.layoutSegments ?? [])];
-                        all[index] = { ...sg, split: 1 - Number(e.target.value) / 100, edited: true };
+                        const area = screenAreaForCameraShare(sg.crops?.[0] ?? { x: 0, y: 0, w: 1, h: 1 }, Number(e.target.value) / 100, aspect);
+                        all[index] = { ...sg, crops: [area, sg.crops?.[1] ?? { x: 0.02, y: 0.6, w: 0.35, h: 0.37 }], edited: true };
                         onChange(all);
                       }} />
-                    <span className="w-9 shrink-0 text-right font-mono tabular-nums">{Math.round((1 - clampSplit(sg.split)) * 100)}%</span>
+                    <span className="w-9 shrink-0 text-right font-mono tabular-nums">{Math.round((1 - screenSplitOf(sg, aspect)) * 100)}%</span>
                   </label>
                 )}
                 <div role="radiogroup" aria-label={`Layout from ${fmt(start - clip.start_time)}`} className="mt-1.5 flex flex-wrap gap-1">

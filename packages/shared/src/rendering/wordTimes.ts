@@ -24,3 +24,31 @@ export function wordTimesForEntries(
     return inside.map((w) => [w.t0, w.t1] as [number, number]);
   });
 }
+
+/**
+ * Captions without the words you cut: a word whose middle falls outside every
+ * kept part of the clip is dropped from its line (and a line with nothing left
+ * is dropped), so captions show only what's still said. Lines without real
+ * word timing are left as they are. Returns new arrays (index-aligned).
+ */
+export function dropCutWords<E extends { text: string }>(
+  entries: E[],
+  wordTimes: Array<Array<[number, number]> | null> | null | undefined,
+  keeps: Array<{ start: number; end: number }> | null | undefined,
+): { entries: E[]; wordTimes: Array<Array<[number, number]> | null> | undefined } {
+  if (!keeps?.length || !wordTimes) return { entries, wordTimes: wordTimes ?? undefined };
+  const kept = (a: number, b: number) => { const m = (a + b) / 2; return keeps.some((k) => m >= k.start && m < k.end); };
+  const outE: E[] = [];
+  const outW: Array<Array<[number, number]> | null> = [];
+  entries.forEach((e, i) => {
+    const wt = wordTimes[i];
+    const parts = e.text.trim().split(/\s+/).filter(Boolean);
+    if (!wt || wt.length !== parts.length) { outE.push(e); outW.push(wt ?? null); return; }
+    const keep = wt.map(([a, b]) => kept(a, b));
+    if (keep.every(Boolean)) { outE.push(e); outW.push(wt); return; }
+    if (!keep.some(Boolean)) return;
+    outE.push({ ...e, text: parts.filter((_, j) => keep[j]).join(' ') });
+    outW.push(wt.filter((_, j) => keep[j]));
+  });
+  return { entries: outE, wordTimes: outW };
+}

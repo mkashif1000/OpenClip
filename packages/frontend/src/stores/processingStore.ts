@@ -306,6 +306,14 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           const { timeToSeconds } = await import('@viral-clipper/shared/utils');
           renderedClip.word_times = wordTimesForEntries(
             clip.entries.map((e) => ({ start: timeToSeconds(e.start), end: timeToSeconds(e.end), text: e.text })), tl.words);
+          // Captions show only what's still said: cut words leave their caption line (same as the preview).
+          const lang = styleConfig.export.caption_language;
+          if (keepSegments && (!lang || lang === 'original')) {
+            const { dropCutWords } = await import('@viral-clipper/shared/rendering/wordTimes');
+            const dropped = dropCutWords(renderedClip.entries, renderedClip.word_times, keepSegments);
+            renderedClip.entries = dropped.entries;
+            renderedClip.word_times = dropped.wordTimes;
+          }
         }
       } catch { /* estimate word timing instead */ }
 
