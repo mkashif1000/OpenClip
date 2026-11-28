@@ -128,3 +128,10 @@ export function useUndoState(): { canUndo: boolean; canRedo: boolean } {
   useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => version, () => version);
   return { canUndo: past.length > 0, canRedo: future.length > 0 };
 }
+
+/** An automatic change (not something you did, e.g. layouts found for a clip): no undo step for it. */
+export async function withoutUndo<T>(fn: () => Promise<T>): Promise<T> {
+  const was = restoring;
+  restoring = true;
+  try { return await fn(); } finally { restoring = was; current = take(); }
+}

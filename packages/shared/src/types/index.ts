@@ -67,6 +67,11 @@ export interface ExportSettings {
   auto_split_screen_share?: boolean;
   /** Center enabled captions at the seam only while either automatic split mode is active. */
   auto_split_center_captions?: boolean;
+  /**
+   * Layouts your videos have (picked once): each clip is checked and switches
+   * between them by itself, shot by shot. One person full screen is always on.
+   */
+  auto_layouts?: Array<'split-2h' | 'split-3' | 'split-4' | 'screen' | 'gameplay'>;
 }
 
 export interface StyleConfig {

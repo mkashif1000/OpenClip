@@ -9,7 +9,8 @@ import { autoZoomAt, keywordSet } from '../rendering/captionExtras';
 import { VideoLayer } from './VideoLayer';
 import { CompositionOverlays } from './CompositionOverlays';
 import { useEffect, useState } from 'react';
-import { getBoxRect } from '../rendering/geometry';
+import { getBoxRect, getSplitRegions, getRegionRect, coverCrop, layoutSegmentAt, layoutSeam, type LayoutSegment } from '../rendering/geometry';
+import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
 import { hookCaptionCenter, hookRectAt, type HookOptions } from '../rendering/hook';
@@ -122,6 +123,10 @@ export interface ClipCompositionProps {
   hook?: HookOptions | null;
   /** When the card starts growing (seconds from clip start). */
   hookEndSec?: number;
+  /** Automatic layout, stretch by stretch (absolute source seconds). */
+  layoutSegments?: LayoutSegment[];
+  /** Captions move to the seam while a split stretch shows. */
+  centerCaptionsOnSplit?: boolean;
 }
 
 export function ClipComposition(props: ClipCompositionProps) {
@@ -149,7 +154,10 @@ export function ClipComposition(props: ClipCompositionProps) {
   const r = hk?.rect;
   const p = hk?.p ?? 1;
   const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
-  const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle : props.subtitleStyle;
+  const segNow = !props.boxed ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
+  const seam = segNow && props.centerCaptionsOnSplit ? layoutSeam(segNow.layout) : null;
+  const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle
+    : seam != null ? { ...props.subtitleStyle, visualCenterY: seam * height } as RenderSubtitleStyle : props.subtitleStyle;
   const hookTitle = hk ? { ...props.titleStyle, offsetY: -p * height * 0.3, alpha: 1 - p } as RenderTitleStyle : props.titleStyle;
   const videoBox: React.CSSProperties = r
     ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden', backgroundColor: '#000' }
@@ -180,6 +188,7 @@ export function ClipComposition(props: ClipCompositionProps) {
         <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? props.videoPosition} keeps={props.keeps} />
       </div>
     </div>}
+    {!props.boxed && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} /> : null}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
@@ -201,6 +210,35 @@ export function ClipComposition(props: ClipCompositionProps) {
       titleRange={hk ? undefined : props.titleRange}
       titleEnabled={post ? false : props.hook ? !!hk && props.titleEnabled !== false : props.titleEnabled} />
   </AbsoluteFill>;
+}
+
+/**
+ * Automatic layout: during each split stretch (two people, screen share…) the
+ * panes cover the normal video, which keeps playing underneath for the sound.
+ * Same regions and crops as the export (getSplitRegions + coverCrop).
+ */
+function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect }: {
+  segments: LayoutSegment[]; videoSrc: string; clipStartSec: number; sourceAspect?: number;
+}) {
+  const { fps, width, height } = useVideoConfig();
+  return <>
+    {segments.filter((sg) => sg.layout !== 'fill' && sg.end > clipStartSec).map((sg) => {
+      const start = Math.max(sg.start, clipStartSec);
+      const from = Math.round((start - clipStartSec) * fps);
+      const len = Math.max(1, Math.round((sg.end - start) * fps));
+      return (
+        <Sequence key={`${sg.layout}-${sg.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
+          <AbsoluteFill style={{ backgroundColor: '#000' }}>
+            {getSplitRegions(sg.layout as Exclude<LayoutSegment["layout"], "fill">).map((region, i) => {
+              const out = getRegionRect(region.out, width, height);
+              return <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={start} muted out={out}
+                crop={coverCrop(sg.crops?.[i] ?? region.src, sourceAspect ?? 16 / 9, out.w / out.h)} />;
+            })}
+          </AbsoluteFill>
+        </Sequence>
+      );
+    })}
+  </>;
 }
 
 /** The source video, or one pre-loaded video per kept part when cuts are previewed. */

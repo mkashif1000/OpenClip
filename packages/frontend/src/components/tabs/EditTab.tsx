@@ -32,7 +32,10 @@ import {
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { ModelNeeded } from '@/components/models/ModelControls';
+import { ModelNeeded, useModelStatus } from '@/components/models/ModelControls';
+import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
+import { autoLayoutChoices, needsLayoutCheck } from '@/lib/autoLayouts';
+import { runLayoutCheck } from '@/stores/layoutCheckStore';
 import { FACE_MODEL } from '@/services/modelManager';
 import { useDraft } from '@/lib/useDraft';
 import { useProcessingStore } from '@/stores/processingStore';
@@ -303,6 +306,13 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const [tool, setTool] = useState<ToolTab>(() => (takeNav('tool') as ToolTab | null) ?? 'transcript');
   useEffect(() => onNav((w) => { if (w.tool) setTool(w.tool as ToolTab); }), []);
   const [editingLayout, setEditingLayout] = useState<EditableLayout | null>(null);
+  // Automatic layout: a stretch whose boxes are being moved, and the check that runs when a clip opens.
+  const [editingSeg, setEditingSeg] = useState<number | null>(null);
+  const { ready: faceModelReady } = useModelStatus(FACE_MODEL);
+  const layoutCheckDue = needsLayoutCheck(clip, exportStyles);
+  useEffect(() => {
+    if (layoutCheckDue && faceModelReady && clip?.clip_id) void runLayoutCheck(clip.clip_id);
+  }, [layoutCheckDue, faceModelReady, clip?.clip_id]);
   const editorRef = useRef<HTMLDivElement>(null);
   const lastTickRef = useRef(0);
 
@@ -485,6 +495,9 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   }
   if (!clip) return null;
   const laneClip = withLanes(clip);
+  // Auto: the clip switches layouts by itself (unless a layout was picked by hand).
+  const autoLayoutOn = !clip.edits?.layoutManual && (clip.edits?.layout ?? 'standard') === 'standard'
+    && (clip.edits?.layoutSegments !== undefined || autoLayoutChoices(exportStyles).length > 0);
   // The timeline, with a drag handle on top to make it taller or shorter.
   const timelineEl = (
     <div className="relative flex shrink-0 flex-col"
@@ -814,16 +827,26 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
             {tool === 'layout' && (
               <LayoutTool
                 layout={layout}
+                autoOn={autoLayoutOn}
+                onAuto={() => void updateEdits({ layout: 'standard', regionCrops: undefined, layoutRange: undefined, pipConfig: undefined,
+                  layoutManual: undefined, layoutSegments: clip.edits?.layoutSegments ?? [] })}
                 hasCrops={!!clip.edits?.regionCrops?.length}
                 onPick={(l) => {
                   // Crops belong to a specific layout; switching layouts must
-                  // not inherit boxes shaped for different regions.
-                  const changed = l !== (clip.edits?.layout ?? 'standard');
-                  void updateEdits(changed ? { layout: l, regionCrops: undefined, layoutRange: undefined, pipConfig: undefined } : { layout: l });
+                  // not inherit boxes shaped for different regions. Picking by hand turns Auto off for this clip.
+                  const changed = l !== (clip.edits?.layout ?? 'standard') || autoLayoutOn;
+                  void updateEdits(changed ? { layout: l, regionCrops: undefined, layoutRange: undefined, pipConfig: undefined,
+                    layoutSegments: undefined, layoutCheckedFor: undefined, layoutManual: true } : { layout: l });
                   if (l && l !== 'standard' && l !== 'boxed') setEditingLayout(l as EditableLayout);
                 }}
                 onAdjust={() => { if (layout !== 'standard' && layout !== 'boxed') setEditingLayout(layout as EditableLayout); }}
               />
+            )}
+            {tool === 'layout' && autoLayoutOn && (
+              <div className="mt-4">
+                <AutoLayoutSegments clip={clip} onSeek={seekToSrcSec} onAdjust={setEditingSeg}
+                  onChange={(segments) => void updateEdits({ layoutSegments: segments })} />
+              </div>
             )}
             {tool === 'layout' && layout === 'standard' && (
               <FramingControl
@@ -879,6 +902,28 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
       {thumbOpen && videoOpfsId && (
         <ThumbnailStudio open onClose={() => setThumbOpen(false)} videoId={videoOpfsId} clips={clips} focusClipId={clip.clip_id} playheadSec={thumbAt} />
       )}
+      {editingSeg !== null && (() => {
+        const sg = clip.edits?.layoutSegments?.[editingSeg];
+        if (!sg || sg.layout === 'fill') return null;
+        return (
+          <LayoutEditorModal
+            open
+            layout={sg.layout as EditableLayout}
+            videoUrl={videoUrl}
+            previewSec={Math.max(sg.start, clip.start_time) + 0.2 - previewMedia.offsetSec}
+            sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : 16 / 9}
+            outputAspect={formatAspect(exportStyles.format)}
+            initialCrops={sg.crops as Rect01[] | undefined}
+            onApply={(crops) => {
+              const all = [...(clip.edits?.layoutSegments ?? [])];
+              all[editingSeg] = { ...sg, crops, edited: true };
+              void updateEdits({ layoutSegments: all });
+              setEditingSeg(null);
+            }}
+            onClose={() => setEditingSeg(null)}
+          />
+        );
+      })()}
       {editingLayout && (
         <LayoutEditorModal
           open
@@ -1142,20 +1187,28 @@ const LAYOUTS: Array<{ id: NonNullable<ClipEdits['layout']>; label: string; hint
 ];
 
 function LayoutTool({
-  layout, hasCrops, onPick, onAdjust,
-}: { layout: NonNullable<ClipEdits['layout']>; hasCrops: boolean; onPick: (l: ClipEdits['layout']) => void; onAdjust: () => void }) {
-  const adjustable = layout !== 'standard' && layout !== 'boxed';
+  layout, hasCrops, onPick, onAdjust, autoOn, onAuto,
+}: { layout: NonNullable<ClipEdits['layout']>; hasCrops: boolean; onPick: (l: ClipEdits['layout']) => void; onAdjust: () => void; autoOn: boolean; onAuto: () => void }) {
+  const adjustable = !autoOn && layout !== 'standard' && layout !== 'boxed';
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-3">
+        <button type="button" onClick={onAuto} aria-pressed={autoOn} title="Finds the layout of each part of the clip by itself"
+          className={cn('rounded-xl border p-1.5 text-center', autoOn ? 'border-accent bg-accent/10' : 'border-white/8 bg-white/[.03] hover:bg-white/8')}>
+          <div className="mx-auto mb-1 flex aspect-[9/16] w-full max-w-[44px] items-center justify-center gap-0.5 rounded-md bg-black/40 p-1">
+            <LayoutGlyph id="fill" className={cn('w-3.5 bg-transparent p-0', autoOn ? 'text-accent' : 'text-white/40')} />
+            <LayoutGlyph id="screen" className={cn('w-3.5 bg-transparent p-0', autoOn ? 'text-accent' : 'text-white/40')} />
+          </div>
+          <span className="block text-xs font-medium leading-tight text-text">Auto</span>
+        </button>
         {LAYOUTS.map((l) => (
           <button
             key={l.id}
             type="button"
             onClick={() => onPick(l.id)}
             title={l.hint}
-            aria-pressed={layout === l.id}
-            className={cn('rounded-xl border p-1.5 text-center', layout === l.id ? 'border-white/40 bg-white/12' : 'border-white/8 bg-white/[.03] hover:bg-white/8')}
+            aria-pressed={!autoOn && layout === l.id}
+            className={cn('rounded-xl border p-1.5 text-center', !autoOn && layout === l.id ? 'border-white/40 bg-white/12' : 'border-white/8 bg-white/[.03] hover:bg-white/8')}
           >
             <div className="mx-auto mb-1 aspect-[9/16] w-full max-w-[44px] rounded-md bg-black/40 p-1">{l.preview}</div>
             <span className="block text-xs font-medium leading-tight text-text">{l.label}</span>

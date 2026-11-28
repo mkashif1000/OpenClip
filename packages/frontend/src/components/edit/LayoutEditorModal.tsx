@@ -28,7 +28,7 @@ import { createPortal } from 'react-dom';
 import { X, RotateCcw, Check, Play, Pause } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
-export type EditableLayout = 'pip' | 'gameplay' | 'split-2v' | 'split-2h' | 'split-3' | 'split-4';
+export type EditableLayout = 'pip' | 'screen' | 'gameplay' | 'split-2v' | 'split-2h' | 'split-3' | 'split-4';
 
 export type Rect01 = { x: number; y: number; w: number; h: number };
 type RegionDef = { label: string; out: Rect01 };
@@ -41,6 +41,7 @@ type RegionDef = { label: string; out: Rect01 };
 function defaultCenters(layout: EditableLayout): Array<{ x: number; y: number }> {
   switch (layout) {
     case 'pip': return [{ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.45 }];
+    case 'screen': return [{ x: 0.5, y: 0.5 }, { x: 0.2, y: 0.8 }];
     case 'gameplay': return [{ x: 0.85, y: 0.2 }, { x: 0.5, y: 0.5 }];
     case 'split-2v':
     case 'split-2h': return [{ x: 0.25, y: 0.45 }, { x: 0.75, y: 0.45 }];
@@ -56,6 +57,11 @@ function getRegionDefs(layout: EditableLayout): RegionDef[] {
       return [
         { label: 'Top (Content)', out: { x: 0, y: 0, w: 1, h: 0.6 } },
         { label: 'Bottom (Speaker)', out: { x: 0, y: 0.6, w: 1, h: 0.4 } },
+      ];
+    case 'screen':
+      return [
+        { label: 'Screen', out: { x: 0, y: 0, w: 1, h: 0.32 } },
+        { label: 'Host camera', out: { x: 0, y: 0.32, w: 1, h: 0.68 } },
       ];
     case 'gameplay':
       return [
@@ -143,7 +149,8 @@ export function LayoutEditorModal({
   const [crops, setCrops] = useState<Rect01[]>(() => regions.map((_, i) =>
     initialCrops?.[i] ?? defaultCrop(i),
   ));
-  const [selected, setSelected] = useState<number>(0);
+  // Screen share: start on the host's camera box (the screen box covers everything).
+  const [selected, setSelected] = useState<number>(layout === 'screen' ? 1 : 0);
 
   // Reseed when the layout or initialCrops list reference changes (modal reopen).
   useEffect(() => {
@@ -151,7 +158,7 @@ export function LayoutEditorModal({
     setCrops(regions.map((_, i) =>
       initialCrops?.[i] ?? defaultCrop(i),
     ));
-    setSelected(0);
+    setSelected(layout === 'screen' ? 1 : 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, layout]);
 
@@ -325,7 +332,7 @@ export function LayoutEditorModal({
         <div className="flex items-center justify-between p-4 border-b border-white/8">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-text">
-              Frame the {layout === 'pip' ? 'screen + face'
+              Frame the {layout === 'pip' ? 'screen + face' : layout === 'screen' ? 'screen-share'
                 : layout === 'gameplay' ? 'gameplay'
                 : layout === 'split-2v' ? 'side-by-side'
                 : layout === 'split-2h' ? 'two-speaker'
@@ -378,10 +385,18 @@ export function LayoutEditorModal({
                 <div
                   key={i}
                   onPointerDown={(e) => {
-                    setSelected(i);
+                    // Boxes overlap (the screen box covers the whole frame): a press
+                    // goes to the smallest box under the pointer, so small ones stay grabbable.
+                    const area = e.currentTarget.parentElement!.getBoundingClientRect();
+                    const px = (e.clientX - area.left) / area.width, py = (e.clientY - area.top) / area.height;
+                    let k = i;
+                    crops.forEach((o, j) => {
+                      if (px >= o.x && px <= o.x + o.w && py >= o.y && py <= o.y + o.h && o.w * o.h < crops[k].w * crops[k].h) k = j;
+                    });
+                    setSelected(k);
                     e.preventDefault();
                     e.stopPropagation();
-                    setDrag({ idx: i, mode: 'move', startX: e.clientX, startY: e.clientY, original: { ...c } });
+                    setDrag({ idx: k, mode: 'move', startX: e.clientX, startY: e.clientY, original: { ...crops[k] } });
                   }}
                   className={cn(
                     'absolute border-2 rounded-md cursor-grab active:cursor-grabbing touch-none',

@@ -1,9 +1,10 @@
+import { AutoLayoutChoices } from '@/components/edit/AutoLayoutPanel';
 import { TemplateGalleryModal, useCurrentTemplateName, useClipTemplateName } from '@/components/templates/TemplateGallery';
 import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
 import { useLibrary } from '@/components/broll/BrollLibrary';
 import { useState, useEffect } from 'react';
 import {
-  Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare, Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2, AudioLines, Film, Captions, Monitor, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle, Search, ArrowUpDown, Heart, Bookmark, ChevronDown, FolderPlus, ImageDown,
+  Play, Square, CheckCircle2, XCircle, Loader2, RefreshCw, CheckSquare, Square as SquareIcon, Layers, Download, Crosshair, Pencil, Music2, AudioLines, Film, Captions, Volume2, ZoomIn, Highlighter, Smile, Users, ShieldAlert, Clapperboard, Flag, Drum, ScanEye, AlertTriangle, Search, ArrowUpDown, Heart, Bookmark, ChevronDown, FolderPlus, ImageDown,
 } from 'lucide-react';
 import { useProcessingStore } from '@/stores/processingStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -495,34 +496,10 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                 />
               </div>
               <div role="group" aria-label="Automatic split options" className="flex flex-col divide-y divide-border">
-                <OptionToggle
-                  icon={<Layers className="w-3.5 h-3.5" />}
-                  title="Auto-split when several people are on screen"
-                  subtitle="Two people stacked, three in thirds, four in a grid, each framed on their face. Decided shot by shot, so one clip can switch between full frame, split and screen share. Checked frame by frame, so exports take longer. Clips with a layout you set in Edit keep it."
-                  checked={!!styles.export.auto_split_faces}
-                  onChange={(v) => setExportSettings({ auto_split_faces: v })}
-                  disabled={isProcessing}
-                  extra={styles.export.auto_split_faces ? (
-                    <div role="radiogroup" aria-label="Most people in a split" className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-xs text-text-dim">Up to</span>
-                      {([2, 3, 4] as const).map((n) => (
-                        <button key={n} type="button" role="radio" aria-checked={(styles.export.auto_split_people ?? 4) === n}
-                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setExportSettings({ auto_split_people: n }); }}
-                          className={cn('rounded-full px-2.5 py-1 text-xs font-medium ring-1', (styles.export.auto_split_people ?? 4) === n ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
-                          {n} people
-                        </button>
-                      ))}
-                    </div>
-                  ) : undefined}
-                />
-                <OptionToggle
-                  icon={<Monitor className="w-3.5 h-3.5" />}
-                  title="Auto-split screen share"
-                  subtitle="When a screen share has a webcam in the corner, shows the screen on top and the speaker below."
-                  checked={!!styles.export.auto_split_screen_share}
-                  onChange={(v) => setExportSettings({ auto_split_screen_share: v })}
-                  disabled={isProcessing}
-                />
+                <div className="space-y-2 py-3">
+                  <p className="text-sm font-medium text-text">Layouts in your videos</p>
+                  <AutoLayoutChoices disabled={isProcessing} />
+                </div>
                 <div className="pl-11">
                   <OptionToggle
                     icon={<Captions className="w-3.5 h-3.5" />}
@@ -810,6 +787,7 @@ const PHASE_LABEL: Record<string, string> = {
   analyzing: 'Getting ready…',
   'finding b-roll': 'Finding B-roll…',
   'verifying faces': 'Checking who is on screen…',
+  'finding layouts': 'Finding the layouts in this clip…',
   extracting: 'Preparing the sound…',
   encoding: 'Rendering the video…',
   muxing: 'Saving the video file…',

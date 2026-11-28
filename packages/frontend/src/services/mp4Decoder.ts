@@ -70,6 +70,10 @@ export async function decodeClipFrames(job: DecodeClipJob): Promise<number> {
   const info = mp4.getInfo();
   const track = info.videoTracks?.[0];
   if (!track) throw new Error('mp4box: no video track');
+  // Edit list: most encoders start the picture a frame or two into the
+  // track (B-frame delay). Players hide that offset, so do the same here:
+  // frame times then match the preview and the audio exactly.
+  const shift = editListShift(mp4, track.id);
 
   const codec = track.codec;
   const description = avcDescription(mp4, track.id);
@@ -123,7 +127,7 @@ export async function decodeClipFrames(job: DecodeClipJob): Promise<number> {
     for (const s of samples) {
       lastNumber = s.number;
       if (!s.data) continue;
-      const t = s.cts / s.timescale;
+      const t = s.cts / s.timescale - shift;
       if (t > endSec + 0.5) { doneFeeding = true; break; }
       // VideoDecoder requires the first chunk to be a keyframe.
       if (!seenKey) {
@@ -147,7 +151,7 @@ export async function decodeClipFrames(job: DecodeClipJob): Promise<number> {
     mp4.setExtractionOptions(track.id, null, { nbSamples: 64 });
     // Position extraction at the keyframe at/before the clip start, and get
     // the byte offset to resume reading from.
-    const sk = mp4.seek(Math.max(startSec - 0.05, 0), true);
+    const sk = mp4.seek(Math.max(startSec + shift - 0.05, 0), true);
     mp4.start();
     pos = Math.min(Math.max(sk?.offset ?? 0, 0), file.size);
 
@@ -209,4 +213,20 @@ function avcDescription(mp4: ReturnType<typeof createFile>, trackId: number): Ui
     }
   } catch { /* fall through to undefined */ }
   return undefined;
+}
+
+/** Seconds the track's edit list skips at its start (0 when there is none or it's unusual). */
+function editListShift(mp4: unknown, trackId: number): number {
+  try {
+    const m = mp4 as { moov?: { traks?: Array<{ tkhd?: { track_id?: number }; mdia?: { mdhd?: { timescale?: number } };
+      edts?: { elst?: { entries?: Array<{ media_time?: number; media_rate_integer?: number }> } } }> } };
+    const trak = m.moov?.traks?.find((t) => t.tkhd?.track_id === trackId);
+    const entries = trak?.edts?.elst?.entries ?? [];
+    const scale = trak?.mdia?.mdhd?.timescale ?? 0;
+    // Only the common case: one normal-speed entry starting a little into the track.
+    const e = entries.length === 1 ? entries[0] : entries.length === 2 && entries[0].media_time === -1 ? null : null;
+    if (!e || !scale || (e.media_rate_integer ?? 1) !== 1) return 0;
+    const sec = (e.media_time ?? 0) / scale;
+    return sec > 0 && sec < 1 ? sec : 0;
+  } catch { return 0; }
 }

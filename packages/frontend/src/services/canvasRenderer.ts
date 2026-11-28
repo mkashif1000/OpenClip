@@ -33,7 +33,7 @@ function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: num
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
-import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
+import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
@@ -118,7 +118,10 @@ export function renderFrame(job: FrameRenderJob): void {
   const hookOpts = hookOptionsFrom(styleConfig.export);
   const hk = hookOpts && layoutType === 'standard'
     ? hookRectAt(relativeTime, hookEndSec(clip.entries || [], clipStartSec, hookOpts), width, height, hookOpts) : null;
-  const autoSplitSeam = !hk && layoutType === 'standard' && height > width
+  const segment = !hk && layoutType === 'standard' && height > width && job.bgZoom === undefined
+    ? layoutSegmentAt(clip.edits?.layoutSegments, currentTimeSec) : null;
+  const segmentSplit = segment && segment.layout !== 'fill' ? segment : null;
+  const autoSplitSeam = !hk && !segment && layoutType === 'standard' && height > width
     ? drawAutoSplitLayout(ctx, video, job.autoSplitFrame, width, height, styleConfig.export) : null;
 
   if (hk) {
@@ -138,6 +141,11 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.restore();
   } else if (autoSplitSeam !== null) {
     // The two verified crops have already filled the frame.
+  } else if (segmentSplit) {
+    // Automatic layout, this stretch: the same regions and crops as the preview.
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    drawSplitLayout(ctx, video, segmentSplit.layout as LayoutType, width, height, faceCenter, segmentSplit.crops);
   } else if ((layoutType === 'hybrid') && relativeTime >= pipStartSec && relativeTime <= pipEndSec && pipConfig) {
     drawPIPLayout(ctx, video, pipConfig, width, height, faceCenter);
   } else if (layoutType === 'pip' && pipConfig) {
@@ -280,10 +288,12 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.emojis = clip.emojis;
       if (clip.word_times) captionStyle.wordTimes = clip.word_times;
     }
-    if (autoSplitSeam !== null && styleConfig.export?.auto_split_center_captions === true) {
+    const segmentSeam = segmentSplit ? layoutSeam(segmentSplit.layout) : null;
+    const seamY = segmentSeam !== null ? segmentSeam * height : autoSplitSeam;
+    if (seamY !== null && styleConfig.export?.auto_split_center_captions === true) {
       // An ephemeral visual-center anchor, not a persisted last-line baseline.
       // Rebuilding the style every frame restores the user's normal position.
-      captionStyle.visualCenterY = autoSplitSeam;
+      captionStyle.visualCenterY = seamY;
       captionStyle.positionX = 50;
       captionStyle.textAlign = 'center';
     }

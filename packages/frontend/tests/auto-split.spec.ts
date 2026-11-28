@@ -6,44 +6,49 @@ test.beforeEach(async ({ page }) => {
   await expect.poll(() => page.evaluate(() => !!(window as any).splitFixture)).toBe(true);
 });
 
-test('Process parent and nested toggle persist independently and lock during processing', async ({ page }) => {
+test('layout choices persist, enable centred captions and lock during processing', async ({ page }) => {
   await page.getByText('Framing', { exact: true }).click();
-  const parent = page.getByRole('checkbox', { name: /Auto-split when several people/ });
+  const layouts = page.getByRole('group', { name: 'Layouts in your videos' });
+  const two = layouts.getByRole('button', { name: /2 people/ });
   const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
   const tracking = page.getByRole('checkbox', { name: /Auto-center speaker/ });
-  await expect(parent).not.toBeChecked();
+  await expect(two).toHaveAttribute('aria-pressed', 'false');
   await expect(captions).not.toBeChecked();
   await expect(captions).toBeDisabled();
   await expect(tracking).not.toBeChecked();
-  await parent.check();
+  await two.click();
+  await expect(two).toHaveAttribute('aria-pressed', 'true');
   await expect(captions).toBeEnabled();
   await captions.check();
   await expect(tracking).not.toBeChecked();
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_center_captions)).toBe(true);
-  await parent.uncheck();
+  await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_layouts)).toEqual(['split-2h']);
+  await two.click();
   await expect(captions).toBeDisabled();
   await expect(captions).toBeChecked();
-  await parent.check();
+  await two.click();
   await page.evaluate(() => (window as any).splitFixture.processing(true));
-  await expect(parent).toBeDisabled();
+  await expect(two).toBeDisabled();
   await expect(captions).toBeDisabled();
 });
 
-test('screen-share toggle works independently and enables the shared caption switch', async ({ page }) => {
+test('screen share is its own choice and also enables the shared caption switch', async ({ page }) => {
   await page.getByText('Framing', { exact: true }).click();
-  const screen = page.getByRole('checkbox', { name: /Auto-split screen share/ });
-  const faces = page.getByRole('checkbox', { name: /Auto-split when several people/ });
+  const layouts = page.getByRole('group', { name: 'Layouts in your videos' });
+  const screen = layouts.getByRole('button', { name: /Screen share/ });
+  const two = layouts.getByRole('button', { name: /2 people/ });
   const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
-  await expect(screen).not.toBeChecked();
-  await screen.check();
-  await expect(faces).not.toBeChecked();
+  await expect(screen).toHaveAttribute('aria-pressed', 'false');
+  await screen.click();
+  await expect(two).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByRole('checkbox', { name: /Auto-center speaker/ })).not.toBeChecked();
   await expect(captions).toBeEnabled();
   await captions.check();
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_screen_share)).toBe(true);
-  await faces.check(); await screen.uncheck();
+  await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_layouts)).toEqual(['screen']);
+  await two.click(); await screen.click();
   await expect(captions).toBeEnabled();
-  await faces.uncheck();
+  await two.click();
   await expect(captions).toBeDisabled();
   await expect(captions).toBeChecked();
 });

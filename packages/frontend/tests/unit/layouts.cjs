@@ -1,0 +1,88 @@
+// Run from the repository root: node --test packages/frontend/tests/unit/layouts.cjs
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const ts = require('typescript');
+
+const load = (rel, stubs = {}) => {
+  const file = path.resolve(__dirname, '../../src', rel);
+  const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', code)(mod, mod.exports, (id) => stubs[id] ?? require(id));
+  return mod.exports;
+};
+const planner = load('services/layoutPlanner.ts');
+const geometryFile = path.resolve(__dirname, '../../../shared/src/rendering/geometry.ts');
+const geoCode = ts.transpileModule(readFileSync(geometryFile, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+const geoMod = { exports: {} };
+new Function('module', 'exports', 'require', geoCode)(geoMod, geoMod.exports, require);
+const geometry = geoMod.exports;
+
+const samples = (labels, step = 0.5, start = 0) => labels.map((l, i) => ({
+  t: start + step / 2 + i * step, layout: l,
+  ...(l === 'screen' ? { crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.02, y: 0.62 + (i % 3) * 0.001, w: 0.35, h: 0.34 }] } : {}),
+}));
+
+test('one person, then screen share: two segments that cover the clip exactly', () => {
+  const segs = planner.buildLayoutSegments(samples([...Array(20).fill('fill'), ...Array(20).fill('screen')]), 0, 20);
+  assert.deepEqual(segs.map((s) => [s.layout, +s.start.toFixed(2), +s.end.toFixed(2)]), [['fill', 0, 10], ['screen', 10, 20]]);
+  assert.equal(segs[1].crops.length, 2);
+  assert.equal(segs[1].crops[1].x, 0.02);
+});
+
+test('a single odd sample is ignored and short stretches join their neighbour', () => {
+  const blip = planner.buildLayoutSegments(samples([...Array(8).fill('fill'), 'screen', ...Array(8).fill('fill')]), 0, 8.5);
+  assert.deepEqual(blip.map((s) => s.layout), ['fill']);
+  const short = planner.buildLayoutSegments(samples([...Array(8).fill('fill'), 'screen', 'screen', ...Array(8).fill('fill')]), 0, 9);
+  assert.deepEqual(short.map((s) => s.layout), ['fill']);
+});
+
+test('switches can happen more than once in one clip', () => {
+  const segs = planner.buildLayoutSegments(samples([...Array(6).fill('fill'), ...Array(6).fill('screen'), ...Array(6).fill('split-2h')]), 0, 9);
+  assert.deepEqual(segs.map((s) => s.layout), ['fill', 'screen', 'split-2h']);
+});
+
+test('a small face near a corner counts as a camera box; a big centred face does not', () => {
+  assert.ok(planner.cornerFace([{ x: 0.1, y: 0.72, w: 0.09, h: 0.16, confidence: 0.9 }]));
+  assert.equal(planner.cornerFace([{ x: 0.38, y: 0.2, w: 0.25, h: 0.45, confidence: 0.95 }]), null);
+  assert.equal(planner.cornerFace([{ x: 0.45, y: 0.7, w: 0.08, h: 0.14, confidence: 0.9 }]), null);
+});
+
+test('the camera box is found from its four straight edges', () => {
+  const W = 320, H = 180;
+  const gray = new Uint8Array(W * H).fill(230);
+  // Busy "screen": a few short lines that must not be taken for box edges.
+  for (let y = 10; y < 60; y += 7) for (let x = 120; x < 300; x++) gray[y * W + x] = 40;
+  // Camera box bottom-left: x 6..118, y 112..174, darker inside.
+  for (let y = 112; y < 174; y++) for (let x = 6; x < 118; x++) gray[y * W + x] = 90 + ((x * 7 + y * 3) % 30);
+  const face = { x: 40 / W, y: 120 / H, w: 30 / W, h: 30 / H, confidence: 0.9 };
+  const box = planner.findCameraBox(gray, W, H, face);
+  assert.ok(box, 'box found');
+  assert.ok(Math.abs(box.x * W - 6) <= 2 && Math.abs((box.x + box.w) * W - 118) <= 2, `x ${box.x * W}..${(box.x + box.w) * W}`);
+  assert.ok(Math.abs(box.y * H - 112) <= 2 && Math.abs((box.y + box.h) * H - 174) <= 2, `y ${box.y * H}..${(box.y + box.h) * H}`);
+  assert.ok(planner.boxEdgeScore(gray, W, H, box) >= 0.5);
+  const plain = new Uint8Array(W * H).fill(120);
+  assert.equal(planner.findCameraBox(plain, W, H, face), null);
+  assert.ok(planner.boxEdgeScore(plain, W, H, box) < 0.2);
+});
+
+test('boxes moved by hand survive a new check', () => {
+  const fresh = [{ start: 0, end: 10, layout: 'fill' }, { start: 10, end: 20, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0.6, w: 0.3, h: 0.3 }] }];
+  const old = [{ start: 9, end: 20, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.1, y: 0.5, w: 0.3, h: 0.3 }], edited: true }];
+  const merged = planner.keepEditedSegments(fresh, old);
+  assert.equal(merged[1].crops[1].x, 0.1);
+  assert.equal(merged[1].edited, true);
+  assert.equal(merged[0].edited, undefined);
+});
+
+test('the segment at a time, and the screen-share layout regions', () => {
+  const segs = [{ start: 0, end: 10, layout: 'fill' }, { start: 10, end: 20, layout: 'screen' }];
+  assert.equal(geometry.layoutSegmentAt(segs, 9.99).layout, 'fill');
+  assert.equal(geometry.layoutSegmentAt(segs, 10).layout, 'screen');
+  assert.equal(geometry.layoutSegmentAt(segs, 20), null);
+  const regions = geometry.getSplitRegions('screen');
+  assert.equal(regions.length, 2);
+  assert.equal(regions[0].out.h + regions[1].out.h, 1);
+  assert.equal(geometry.layoutSeam('screen'), geometry.SCREEN_PANE_H);
+});

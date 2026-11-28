@@ -7,6 +7,7 @@ export type LayoutType =
   | 'split-2h'
   | 'split-3'
   | 'split-4'
+  | 'screen'
   | 'boxed';
 
 /** Round edges, not widths, so adjacent regions meet even at odd resolutions. */
@@ -122,6 +123,13 @@ export function getSplitRegions(
         { out: { x: 0, y: 0.5, w: 0.5, h: 0.5 }, src: { x: 0, y: 0.5, w: 0.5, h: 0.5 } },
         { out: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, src: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } },
       ];
+    case 'screen':
+      // Screen share: the shared screen across the top at its own shape (16:9
+      // fits the full width), the host's camera box large underneath.
+      return [
+        { out: { x: 0, y: 0, w: 1, h: SCREEN_PANE_H }, src: { x: 0, y: 0, w: 1, h: 1 } },
+        { out: { x: 0, y: SCREEN_PANE_H, w: 1, h: 1 - SCREEN_PANE_H }, src: clampRect01({ x: 0.02, y: 0.6, w: 0.35, h: 0.37 }) },
+      ];
     case 'gameplay': {
       // Small face-cam on top + main content below. Same source for both, but
       // the face-cam crop is a tight box around the speaker (face-centered if
@@ -158,4 +166,43 @@ export function roundRect(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+/** Height of the screen pane in the screen-share layout: a 16:9 screen fills the width of a 9:16 frame. */
+export const SCREEN_PANE_H = 0.32;
+
+/** Layouts the automatic layout picker uses for a stretch of a clip. 'fill' = the normal full-frame video. */
+export type AutoLayout = 'fill' | 'split-2h' | 'split-3' | 'split-4' | 'screen' | 'gameplay';
+
+/**
+ * One stretch of a clip with one layout. Times are absolute source seconds so
+ * trimming the clip never shifts them. `crops` are source boxes, one per region
+ * of `getSplitRegions(layout)` (none for 'fill').
+ */
+export interface LayoutSegment {
+  start: number;
+  end: number;
+  layout: AutoLayout;
+  crops?: Rect01[];
+  /** Set when you moved or resized a box by hand: detecting again keeps it. */
+  edited?: boolean;
+}
+
+/** The segment showing at source time `t` (end exclusive), if any. */
+export function layoutSegmentAt(segments: readonly LayoutSegment[] | null | undefined, t: number): LayoutSegment | null {
+  if (!segments?.length) return null;
+  for (const s of segments) if (t >= s.start && t < s.end) return s;
+  return null;
+}
+
+/** Where captions sit when "center captions while split" is on: the seam between panes (fraction of height). */
+export function layoutSeam(layout: AutoLayout): number | null {
+  switch (layout) {
+    case 'split-2h': return 0.5;
+    case 'split-3': return 2 / 3;
+    case 'split-4': return 0.5;
+    case 'screen': return SCREEN_PANE_H;
+    case 'gameplay': return 0.35;
+    default: return null;
+  }
 }

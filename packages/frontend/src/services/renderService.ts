@@ -97,7 +97,7 @@ export interface RenderProgress {
   percent: number;
   eta: number;
   currentFps: number;
-  phase: 'verifying faces' | 'extracting' | 'encoding' | 'muxing' | 'done';
+  phase: 'verifying faces' | 'finding layouts' | 'extracting' | 'encoding' | 'muxing' | 'done';
 }
 
 type ProgressCallback = (p: RenderProgress) => void;
@@ -177,45 +177,40 @@ export async function renderClip(
     }
   }
 
-  // Verify the same decoded source frames that the export will consume, after
-  // silence cuts. Manual layouts always take precedence over automatic splits.
-  let autoSplitFrames: (AutoSplitFrame | null)[] | null = null;
-  const autoSplitFaces = styleConfig.export?.auto_split_faces === true;
-  const autoSplitScreenShare = styleConfig.export?.auto_split_screen_share === true;
-  if ((autoSplitFaces || autoSplitScreenShare) && outH > outW && job.layoutType === 'standard') {
-    signal.throwIfAborted();
-    onProgress({ clipId: clip.clip_id, percent: 2, eta: 0, currentFps: 0, phase: 'verifying faces' });
-    try {
-      const { buildAutoSplitFrames } = await import('./autoSplitAnalyzer');
-      const file = await opfsReadFile(videoOpfsId);
+  // Automatic layout (the layouts your videos have, picked once): a clip not
+  // checked yet in Edit is checked here, and the result is saved to the clip
+  // so the next export and the Edit preview use the same stretches.
+  const autoSplitFrames: (AutoSplitFrame | null)[] | null = null;
+  let renderClip = clip;
+  if (outH > outW && job.layoutType === 'standard') {
+    const { autoLayoutChoices, needsLayoutCheck } = await import('@/lib/autoLayouts');
+    if (needsLayoutCheck(clip, styleConfig.export)) {
       signal.throwIfAborted();
-      const t0 = performance.now();
-      autoSplitFrames = await buildAutoSplitFrames({
-        file, frameSrcTimes, fps, outputWidth: outW, outputHeight: outH, signal,
-        autoSplitFaces, autoSplitScreenShare, maxPeople: styleConfig.export?.auto_split_people ?? 4,
-        // ~5 detections a second (3 on slow computers) instead of every frame.
-        analysisStride: Math.max(1, Math.round(fps / (getPerformanceProfile().tier === 'low' ? 3 : 5))),
-        onProgress: (done) => {
-          const frac = Math.min(1, done / Math.max(totalFrames, 1));
-          const elapsed = (performance.now() - t0) / 1000;
-          onProgress({
-            clipId: clip.clip_id, percent: 2 + 8 * frac,
-            eta: done > 10 ? Math.round((elapsed / done) * (totalFrames - done)) : 0,
-            currentFps: elapsed > 0 ? Math.round(done / elapsed) : 0, phase: 'verifying faces',
-          });
-        },
-      });
-      signal.throwIfAborted();
-    } catch (err) {
-      signal.throwIfAborted();
-      if ((err as Error)?.name === 'AbortError') throw err;
-      console.warn('Automatic split verification unavailable; rendering without automatic splits:', err);
-      autoSplitFrames = null;
+      onProgress({ clipId: clip.clip_id, percent: 2, eta: 0, currentFps: 0, phase: 'finding layouts' });
+      try {
+        const { useProjectStore } = await import('@/stores/projectStore');
+        const vf = useProjectStore.getState().currentProject?.video_file;
+        const file = await opfsReadFile(videoOpfsId);
+        const { detectLayouts } = await import('./layoutDetect');
+        const segments = await detectLayouts({
+          file, clipStart: clip.start_time, clipEnd: clip.end_time,
+          sourceWidth: vf?.width ?? 1920, sourceHeight: vf?.height ?? 1080,
+          choices: autoLayoutChoices(styleConfig.export), signal,
+          onProgress: (f) => onProgress({ clipId: clip.clip_id, percent: 2 + 8 * f, eta: 0, currentFps: 0, phase: 'finding layouts' }),
+        });
+        renderClip = { ...clip, edits: { ...(clip.edits ?? {}), layoutSegments: segments } };
+        const { useClipStore } = await import('@/stores/clipStore');
+        void useClipStore.getState().updateClipEdits(clip.clip_id, { layoutSegments: segments });
+      } catch (err) {
+        signal.throwIfAborted();
+        if ((err as Error)?.name === 'AbortError') throw err;
+        console.warn('Automatic layout unavailable; rendering full frame:', err);
+      }
     }
   }
 
   const spec: ClipEncodeSpec = {
-    clip,
+    clip: renderClip,
     styleConfig,
     logoConfig: job.logoConfig ?? null,
     pipConfig: job.pipConfig ?? null,

@@ -121,6 +121,16 @@ export interface ClipEdits {
    */
   layoutRange?: { start: number; end: number } | null;
   /**
+   * Automatic layout, stretch by stretch (absolute source seconds). Present =
+   * this clip uses the automatic layout; an empty list = checked, one person
+   * full screen throughout. Picking a layout by hand removes it.
+   */
+  layoutSegments?: import('@viral-clipper/shared/rendering/geometry').LayoutSegment[];
+  /** A layout was picked by hand for this clip: the automatic layout leaves it alone. */
+  layoutManual?: boolean;
+  /** Which layout choices the last check used (checked again when they change). */
+  layoutCheckedFor?: string;
+  /**
    * Per-word color tier for the title (multi-color titles). One entry per
    * whitespace-separated word of the active title text:
    *   0 = base (title.font_color), 1 = title.highlight_color, 2 = title.accent_color.
@@ -357,6 +367,11 @@ export interface ExportSettings {
   auto_split_screen_share?: boolean;
   /** Center enabled captions at the seam only while either automatic split mode is active. */
   auto_split_center_captions?: boolean;
+  /**
+   * Layouts your videos have (picked once): each clip is checked and switches
+   * between them by itself, shot by shot. One person full screen is always on.
+   */
+  auto_layouts?: Array<'split-2h' | 'split-3' | 'split-4' | 'screen' | 'gameplay'>;
   /** Overlay relevant stock B-roll (requires a free Pexels/Pixabay key). */
   broll?: boolean;
   /** Decoration around the boxed video (post card, blurred background, color). */

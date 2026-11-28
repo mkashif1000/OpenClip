@@ -108,3 +108,12 @@ After each stage:
 - Screen-arrangement menu renamed "View" (was a second "Layout").
 - No redirects: caption style shown open in Text; "Change caption & title style" (jumped to Templates) removed; face detection downloads inside Framing and the B-roll cut-out; AI key box opens over the editor.
 - Accessibility: dim text colour raised to 4.5:1 on panels; 44 px back-to-start and tool tabs; 36 px safe-area buttons.
+
+## 7. Automatic layout (2026-11-28)
+
+- Pick once which layouts your videos have (2/3/4 people, screen share, gameplay; one person is always on): Get clips card, Edit → Layout, Export → Framing show the same setting (`export.auto_layouts`, older `auto_split_*` keys kept in sync).
+- Each clip is checked about twice a second on this computer (`services/layoutDetect.ts`, decisions in `layoutPlanner.ts`): screen share = a small corner face inside a box with straight edges (plus a second look at the same box when the face is hidden); people = the existing face split. Switches snap to the real cut frame.
+- Result saved per clip as `edits.layoutSegments` (absolute source seconds) and drawn the same way by the preview (`ClipComposition` → `LayoutSegmentsLayer`) and the export (`canvasRenderer`). Runs when a clip opens in Edit, or at export for clips never opened. Picking a layout by hand sets `layoutManual` and turns Auto off for that clip.
+- Edit → Layout: an Auto tile, the stretches found in the clip (change any stretch, Move boxes per stretch, Check again). Boxes moved by hand are kept on a new check.
+- Fix: the frame decoder now applies the MP4 edit list (most files start 1–2 frames in), so exported frames line up with the audio and the preview.
+- The old export-only auto-split pre-pass is no longer used.

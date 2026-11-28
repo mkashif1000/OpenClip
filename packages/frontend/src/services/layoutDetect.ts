@@ -1,0 +1,193 @@
+/**
+ * Automatic layout, the browser part: look at a clip about twice a second,
+ * guess the layout of each moment (one person, 2–4 people, screen share,
+ * gameplay), then turn the guesses into segments whose switches land on the
+ * real cut frame. Runs on this computer with the face-detection model.
+ */
+import type { LayoutSegment, Rect01 } from '@viral-clipper/shared/rendering/geometry';
+import { getFaceDetector } from './faceTracker';
+import { decodeClipFrames } from './mp4Decoder';
+import { detectScreenShareFaces } from './screenShareDetector';
+import { buildAutoSplitCrops, selectAutoSplitFaces } from './autoSplitPolicy';
+import {
+  boxEdgeScore, buildLayoutSegments, cornerFace, estimateCameraBox, findCameraBox, thumbDifference,
+  type AutoLayoutChoice, type FaceBox, type LayoutSample,
+} from './layoutPlanner';
+
+export interface DetectLayoutsOptions {
+  file: File;
+  /** Clip range, absolute source seconds. */
+  clipStart: number;
+  clipEnd: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  /** The layouts this video has (picked once). One person full screen is always possible. */
+  choices: readonly AutoLayoutChoice[];
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+}
+
+const FULL: Rect01 = { x: 0, y: 0, w: 1, h: 1 };
+const THUMB_W = 32, THUMB_H = 18;
+
+/** Share of 8×8 blocks (away from the face) with almost no texture: screens have lots, camera shots few. */
+function flatShare(gray: Uint8Array, W: number, H: number, face: FaceBox): number {
+  let flat = 0, total = 0;
+  for (let by = 0; by + 8 <= H; by += 12) for (let bx = 0; bx + 8 <= W; bx += 12) {
+    const cx = (bx + 4) / W, cy = (by + 4) / H;
+    if (cx > face.x - face.w && cx < face.x + face.w * 2 && cy > face.y - face.h && cy < face.y + face.h * 3) continue;
+    let lo = 255, hi = 0;
+    for (let y = by; y < by + 8; y += 2) for (let x = bx; x < bx + 8; x += 2) { const v = gray[y * W + x]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    total++;
+    if (hi - lo <= 6) flat++;
+  }
+  return total ? flat / total : 0;
+}
+
+export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutSegment[]> {
+  const { file, clipStart, clipEnd, sourceWidth, sourceHeight, choices, signal = new AbortController().signal, onProgress } = opts;
+  if (!choices.length || !(clipEnd > clipStart) || !(sourceWidth > 0) || !(sourceHeight > 0)) return [];
+  const span = clipEnd - clipStart;
+  const step = Math.max(0.5, span / 240);
+  const times: number[] = [];
+  for (let t = clipStart + step / 2; t < clipEnd; t += step) times.push(t);
+  if (!times.length) return [];
+
+  const detector = await getFaceDetector();
+  signal.throwIfAborted();
+  const W = Math.min(768, Math.round(sourceWidth));
+  const H = Math.max(2, Math.round((W * sourceHeight) / sourceWidth));
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const zoom = document.createElement('canvas');
+  const thumb = document.createElement('canvas'); thumb.width = THUMB_W; thumb.height = THUMB_H;
+  const tctx = thumb.getContext('2d', { willReadFrequently: true })!;
+  const wantsInset = choices.includes('screen') || choices.includes('gameplay');
+  const insetLayout = choices.includes('screen') ? 'screen' : 'gameplay';
+
+  const samples: LayoutSample[] = [];
+  const thumbs: Uint8ClampedArray[] = [];
+  const grayOf = () => {
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const g = new Uint8Array(W * H);
+    for (let i = 0; i < g.length; i++) g[i] = (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) >> 8;
+    return g;
+  };
+
+  await decodeClipFrames({
+    file, startSec: times[0], durationSec: times[times.length - 1] - times[0] + step, fps: 30, signal,
+    frameTimes: { at: (i) => times[i], total: times.length },
+    onFrame: (frame, i) => {
+      ctx.drawImage(frame, 0, 0, W, H);
+      tctx.drawImage(frame, 0, 0, THUMB_W, THUMB_H);
+      thumbs[i] = tctx.getImageData(0, 0, THUMB_W, THUMB_H).data;
+      const full = detector.detect(canvas).detections;
+      const all = detectScreenShareFaces(detector, canvas, W, H, zoom, full);
+      const faces: FaceBox[] = all.map((d) => ({
+        x: d.boundingBox!.originX / W, y: d.boundingBox!.originY / H, w: d.boundingBox!.width / W, h: d.boundingBox!.height / H,
+        confidence: Math.max(...(d.categories ?? []).map((c) => c.score), 0),
+      }));
+      let sample: LayoutSample = { t: times[i], layout: 'fill' };
+      if (wantsInset) {
+        const cf = cornerFace(faces);
+        if (cf) {
+          const gray = grayOf();
+          const box = findCameraBox(gray, W, H, cf);
+          const clear = faces.filter((f) => f.confidence >= 0.6);
+          const bigFace = clear.some((f) => f.w > 0.17);
+          const looksLikeScreen = box !== null
+            || (!bigFace && clear.length === 1 && cf.w < 0.13 && flatShare(gray, W, H, cf) > 0.3);
+          if (looksLikeScreen) {
+            const cam = box ?? estimateCameraBox(cf, sourceWidth / sourceHeight);
+            sample = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [FULL, cam] : [cam, FULL] };
+          }
+        }
+      }
+      if (sample.layout === 'fill') {
+        const people = selectAutoSplitFaces(full, W, H, 4) ?? selectAutoSplitFaces(all, W, H, 4);
+        const n = people?.length ?? 0;
+        const want = n === 2 ? 'split-2h' : n === 3 ? 'split-3' : n === 4 ? 'split-4' : null;
+        if (people && want && choices.includes(want)) {
+          const crops = buildAutoSplitCrops(people, sourceWidth, sourceHeight, 1080, 1920);
+          if (crops) sample = { t: times[i], layout: want, crops };
+        }
+      }
+      samples[i] = sample;
+      onProgress?.(((i + 1) / times.length) * 0.9);
+    },
+  });
+  signal.throwIfAborted();
+
+  // Second look: a camera box found anywhere in the clip is checked again
+  // where no face was seen (hands over the face, looking down). Its edges
+  // alone are enough to keep the screen-share layout there.
+  const insetIdx = insetLayout === 'screen' ? 1 : 0;
+  const boxes = samples.filter((s) => s?.layout === insetLayout).map((s) => s.crops![insetIdx]);
+  const unsure = samples.map((s, i) => (s?.layout === 'fill' ? i : -1)).filter((i) => i >= 0);
+  if (boxes.length >= 2 && unsure.length) {
+    const med = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+    const cam: Rect01 = { x: med(boxes.map((b) => b.x)), y: med(boxes.map((b) => b.y)), w: med(boxes.map((b) => b.w)), h: med(boxes.map((b) => b.h)) };
+    const recheck = unsure.map((i) => times[i]);
+    try {
+      await decodeClipFrames({
+        file, startSec: recheck[0], durationSec: recheck[recheck.length - 1] - recheck[0] + step, fps: 30, signal,
+        frameTimes: { at: (j) => recheck[j], total: recheck.length },
+        onFrame: (frame, j) => {
+          ctx.drawImage(frame, 0, 0, W, H);
+          if (boxEdgeScore(grayOf(), W, H, cam) >= 0.5) {
+            const i = unsure[j];
+            samples[i] = { t: times[i], layout: insetLayout, crops: insetLayout === 'screen' ? [FULL, cam] : [cam, FULL] };
+          }
+          onProgress?.(0.9 + ((j + 1) / recheck.length) * 0.05);
+        },
+      });
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+    }
+  }
+
+  const segments = buildLayoutSegments(samples.filter(Boolean), clipStart, clipEnd);
+  if (segments.every((s) => s.layout === 'fill')) { onProgress?.(1); return []; }
+
+  // Land each switch on the actual cut: between the two samples around it,
+  // find the frame where the picture changes most.
+  for (let k = 1; k < segments.length && k <= 12; k++) {
+    signal.throwIfAborted();
+    const b = segments[k].start;
+    // Look from a little before the guessed switch (the first moments of a
+    // new shot are sometimes missed) to the next sample after it.
+    const t0 = Math.max(segments[k - 1].start, b - 1.25), t1 = Math.min(segments[k].end, b + 0.5);
+    if (!(t1 - t0 > 0.1)) continue;
+    const n = Math.max(2, Math.round((t1 - t0) * 30));
+    const frameTimes = Array.from({ length: n + 1 }, (_, j) => t0 + ((t1 - t0) * j) / n);
+    const sigs: Uint8ClampedArray[] = [];
+    const stamps: number[] = [];
+    try {
+      await decodeClipFrames({
+        file, startSec: t0, durationSec: t1 - t0 + 1 / 30, fps: 30, signal,
+        frameTimes: { at: (j) => frameTimes[j], total: frameTimes.length },
+        onFrame: (frame, j) => { tctx.drawImage(frame, 0, 0, THUMB_W, THUMB_H); sigs[j] = tctx.getImageData(0, 0, THUMB_W, THUMB_H).data; stamps[j] = frame.timestamp / 1e6; },
+      });
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      continue;
+    }
+    let best = -1, bestD = 0;
+    const diffs: number[] = [];
+    for (let j = 1; j < sigs.length; j++) {
+      if (!sigs[j] || !sigs[j - 1]) continue;
+      const d = thumbDifference(sigs[j - 1], sigs[j]);
+      diffs.push(d);
+      if (d > bestD) { bestD = d; best = j; }
+    }
+    // The cut is the change that clearly stands out from the rest of this half-second.
+    const typical = [...diffs].sort((a, b) => a - b)[Math.floor(diffs.length / 2)] ?? 0;
+    if (best > 0 && bestD >= 0.02 && bestD >= typical * 4) {
+      // Switch on the first frame of the new shot (its real timestamp).
+      const cut = Number.isFinite(stamps[best]) ? stamps[best] : frameTimes[best];
+      if (cut > segments[k - 1].start && cut < segments[k].end) { segments[k - 1].end = cut; segments[k].start = cut; }
+    }
+  }
+  onProgress?.(1);
+  return segments;
+}

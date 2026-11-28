@@ -25,6 +25,7 @@ import type { ClipData } from '@/types';
 import '@/components/import/advanced-import.css';
 import { ManualClip } from '@/components/import/ManualClip';
 import { ClipChoices } from '@/components/import/ClipChoices';
+import { AutoLayoutChoices } from '@/components/edit/AutoLayoutPanel';
 import { ASSEMBLYAI_OFFER_LABEL, ASSEMBLYAI_OFFER_URL } from '@/lib/assemblyaiOffer';
 
 type Step = 'video' | 'srt' | 'json' | 'ready';
@@ -450,6 +451,12 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
         </fieldset>
       )}
       {!hasSrt && findMode === 'ai' && <ClipChoices disabled={running} />}
+      {!hasSrt && (
+        <div className="clip-choices-group">
+          <div className="clip-choices-head"><span className="clip-choices-label">Layouts in this video</span></div>
+          <AutoLayoutChoices disabled={running} />
+        </div>
+      )}
       {!hasSrt && <div className="get-clips-divider" aria-hidden="true" />}
       <fieldset className="advanced-transcribe-providers">
         <legend>Transcript</legend>

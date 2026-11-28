@@ -207,6 +207,9 @@ export function RemotionPreview({
     ...(brolls && brolls.length ? { brolls } : {}),
     ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { videoPosition: objectPositionFor(frameFocus, sourceAspect, compWidth / compHeight),
       zoomOrigin: focusOnScreen(frameFocus, sourceAspect, compWidth / compHeight) } : {}),
+    // Automatic layout: split stretches drawn over the normal video (vertical output only, like the export).
+    ...(!boxed && !splitLayout && clip?.edits?.layoutSegments?.length && compHeight > compWidth
+      ? { layoutSegments: clip.edits.layoutSegments, centerCaptionsOnSplit: !!exp.auto_split_center_captions, sourceAspect } : {}),
     // MultiSplitComposition needs the layout name to pick its regions.
     ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
