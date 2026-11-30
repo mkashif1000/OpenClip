@@ -22,7 +22,6 @@ import { PreviewQualityToggle } from '@/components/player/PreviewQualityToggle';
 import { TextHandles } from '@/components/studio/TextHandles';
 import { BrollBoxHandle } from '@/components/edit/BrollBoxHandle';
 import { TranscriptEditor } from '@/components/edit/TranscriptEditor';
-import { StepTabs } from '@/components/layout/Header';
 import { addCuts, removeCuts } from '@/lib/transcriptEdit';
 import { ClipTimeline } from '@/components/edit/ClipTimeline';
 import { ClipCheckup } from '@/components/edit/ClipCheckup';
@@ -739,7 +738,6 @@ export function OpusEditorPage() {
             </button>
             <span className="text-sm font-semibold text-text">OpenClip Editor</span>
           </div>
-          <StepTabs className="mx-auto hidden md:flex" />
           <button
             type="button"
             onClick={() => openSettings()}
@@ -952,8 +950,6 @@ export function OpusEditorPage() {
             <span className="max-w-[110px] truncate">{ownTemplateName ?? 'Clip look'}</span>
           </button>
         </div>
-
-        <StepTabs className="order-last w-full xl:order-none xl:mx-auto xl:w-auto" />
 
         {/* Right Actions: Undo/Redo, Thumbnail, Save, Export Split Button, Settings */}
         <div className="flex shrink-0 items-center gap-1.5">

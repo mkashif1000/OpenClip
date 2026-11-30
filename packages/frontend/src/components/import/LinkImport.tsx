@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Link2, Loader2 } from 'lucide-react';
 
 /** Highest quality offered: OpenClip edits up to 1080p (higher is VP9/AV1, slow to edit in a browser). */
@@ -21,8 +21,13 @@ export function ytDlpCommand(url: string): string {
  * can't be fetched by a web page without a paid server in between, so we hand
  * over a ready-made command for the free yt-dlp tool instead.
  */
-export function LinkImport({ onFile, disabled }: { onFile: (file: File) => Promise<void> | void; disabled?: boolean }) {
-  const [open, setOpen] = useState(false);
+export function LinkImport({ onFile, disabled, alwaysOpen = false, extra }: { onFile: (file: File) => Promise<void> | void; disabled?: boolean;
+  /** Home: the link field is always shown (no "Import from a link" button first). */
+  alwaysOpen?: boolean;
+  /** Shown after the Import button in the same row (Home's Upload button). */
+  extra?: ReactNode }) {
+  const [openState, setOpen] = useState(false);
+  const open = alwaysOpen || openState;
   const [url, setUrl] = useState('');
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -192,16 +197,17 @@ export function LinkImport({ onFile, disabled }: { onFile: (file: File) => Promi
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={!!status}
-          autoFocus
+          autoFocus={!alwaysOpen}
         />
         <button type="submit" disabled={!url.trim() || !!status}>
           {status ? <Loader2 className="import-file-spinner" aria-hidden="true" /> : null}
           {status ? 'Importing' : 'Import'}
         </button>
-        <button type="button" className="import-link-cancel" onClick={() => {
+        {(!alwaysOpen || status) && <button type="button" className="import-link-cancel" onClick={() => {
           if (abortRef.current) { abortRef.current.abort(); return; }
           setOpen(false); setCommand(null); setError(null); setHelper(null); setChoice(null);
-        }}>{status ? 'Stop' : 'Cancel'}</button>
+        }}>{status ? 'Stop' : 'Cancel'}</button>}
+        {extra}
       </form>
       {status && <p className="import-link-note" aria-live="polite">{status}</p>}
       {error && <p className="import-link-note import-link-error" role="alert">{error}</p>}

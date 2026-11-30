@@ -8,7 +8,7 @@ import { OpfsQuotaError, rememberHandle } from '@/services/opfs';
 import { cn } from '@/lib/cn';
 import './advanced-import-source.css';
 
-const VIDEO_ACCEPT = '.mp4,.mkv,.mov,.avi,.webm';
+export const VIDEO_ACCEPT = '.mp4,.mkv,.mov,.avi,.webm';
 const VIDEO_FORMATS = ['MP4', 'MOV', 'MKV', 'AVI', 'WEBM'];
 
 type QuotaInfo = { tried: number; used: number; quota: number };
@@ -43,7 +43,7 @@ function acceptsFile(file: File, accept: string): boolean {
 
 // Each source owns one controller, shared by its drop target and file input.
 // The ref locks synchronously, including while the caller's callback is pending.
-function useFileImport(accept: string, fileType: string, onUploaded: (file: File) => Promise<void>, onMany?: (files: File[]) => Promise<void>) {
+export function useFileImport(accept: string, fileType: string, onUploaded: (file: File) => Promise<void>, onMany?: (files: File[]) => Promise<void>) {
   const setFile = useProjectStore((state) => state.setFile);
   const inputRef = useRef<HTMLInputElement>(null);
   const busyRef = useRef(false);
@@ -146,7 +146,7 @@ function useFileImport(accept: string, fileType: string, onUploaded: (file: File
 
 type FileImportState = ReturnType<typeof useFileImport>;
 
-function ImportFeedback({ state, fileType, id }: { state: FileImportState; fileType: string; id: string }) {
+export function ImportFeedback({ state, fileType, id }: { state: FileImportState; fileType: string; id: string }) {
   const { uploading, progress, finishing, error, quotaInfo } = state;
   const progressLabel = finishing ? 'Finishing import…'
     : progress >= 100 ? `Preparing ${fileType}…` : 'Saving to browser storage';

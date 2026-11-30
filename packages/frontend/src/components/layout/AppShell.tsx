@@ -1,7 +1,6 @@
 import { CommandPalette } from './CommandPalette';
 import { Suspense, lazy, useEffect, useState } from 'react';
-import { Header } from './Header';
-import { Sidebar } from './Sidebar';
+import { NavSidebar, MobileTopBar } from './NavSidebar';
 import { RefreshCw, X } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
 import { isChunkLoadError, reloadForUpdate } from '@/lib/chunkReload';
@@ -19,6 +18,13 @@ const loadImport = () => safeImport(() => import('@/components/tabs/ImportTab'),
 const loadEdit = () => safeImport(() => import('@/components/opus/OpusEditorPage'), 'edit');
 const loadStyle = () => safeImport(() => import('@/components/tabs/StyleTab'), 'style');
 const loadProcess = () => safeImport(() => import('@/components/tabs/ProcessTab'), 'process');
+const loadPages = () => safeImport(() => import('@/components/pages/SidebarPages'), 'pages');
+const loadHome = () => safeImport(() => import('@/components/pages/HomePage'), 'home');
+const HomePage = lazy(() => loadHome().then((m) => ({ default: m.HomePage })));
+const ProjectsPage = lazy(() => loadPages().then((m) => ({ default: m.ProjectsPage })));
+const LibraryPage = lazy(() => loadPages().then((m) => ({ default: m.LibraryPage })));
+const ModelsPage = lazy(() => loadPages().then((m) => ({ default: m.ModelsPage })));
+const KeysPage = lazy(() => loadPages().then((m) => ({ default: m.KeysPage })));
 const ImportTab = lazy(() => loadImport().then((m) => ({ default: m.ImportTab })));
 const OpusEditorPage = lazy(() => loadEdit().then((m) => ({ default: m.OpusEditorPage })));
 const StyleTab = lazy(() => loadStyle().then((m) => ({ default: m.StyleTab })));
@@ -27,7 +33,7 @@ const ProcessTab = lazy(() => loadProcess().then((m) => ({ default: m.ProcessTab
 /** Warm the other tabs' chunks once the browser is idle, so switching tabs
  *  never flashes a blank loading screen. */
 function preloadTabs() {
-  const run = () => { void loadImport(); void loadEdit(); void loadStyle(); void loadProcess(); };
+  const run = () => { void loadHome(); void loadPages(); void loadImport(); void loadEdit(); void loadStyle(); void loadProcess(); };
   const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
   if (ric) ric(run, { timeout: 3000 }); else setTimeout(run, 1500);
 }
@@ -59,7 +65,7 @@ export function AppShell() {
     })();
   }, []);
 
-  // Small keyboard layer for power users: Ctrl/Cmd+1–4 follows the header tab
+  // Small keyboard layer for power users: Ctrl/Cmd+1–4 follows the sidebar
   // order. (Escape no longer cancels renders — it closed dialogs AND killed a
   // long export at the same time.) Typing in fields is never intercepted.
   useEffect(() => {
@@ -67,7 +73,7 @@ export function AppShell() {
       const target = event.target as HTMLElement | null;
       if (target?.matches('input, textarea, select, [contenteditable="true"]')) return;
       if (!event.ctrlKey && !event.metaKey) return;
-      const tabs = ['import', 'style', 'edit', 'process'] as const; // = header order
+      const tabs = ['home', 'projects', 'library', 'style'] as const; // = sidebar order
       const index = Number(event.key) - 1;
       if (index >= 0 && index < tabs.length) {
         event.preventDefault();
@@ -142,14 +148,19 @@ export function AppShell() {
 
   return (
     <div className="h-[100dvh] flex flex-col bg-background relative overflow-hidden">
-      <Header />
+      <MobileTopBar />
       <div className="flex flex-1 overflow-hidden">
-        <Sidebar />
+        <NavSidebar />
         <main className="flex-1 flex flex-col overflow-hidden bg-surface relative z-0">
           <LinkedVideoBanner />
           <div className="flex-1 overflow-auto">
             <div key={activeTab} className="h-full">
               <Suspense fallback={<Loading />}>
+                {activeTab === 'home' && <HomePage />}
+                {activeTab === 'projects' && <ProjectsPage />}
+                {activeTab === 'library' && <LibraryPage />}
+                {activeTab === 'models' && <ModelsPage />}
+                {activeTab === 'keys' && <KeysPage />}
                 {activeTab === 'import' && <ImportTab />}
                 {activeTab === 'style' && <StyleTab />}
                 {activeTab === 'process' && <ProcessTab />}

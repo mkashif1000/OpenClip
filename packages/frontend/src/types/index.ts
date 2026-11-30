@@ -596,7 +596,9 @@ export interface JobComplete {
 
 export type WSMessage = ClipProgress | ClipComplete | ClipError | JobComplete;
 
-export type TabId = 'import' | 'edit' | 'style' | 'process';
+/** Pages in the sidebar (home, projects, library, brand kit = 'style', models, keys)
+ *  and the steps inside one project (import = setup, edit, process = export). */
+export type TabId = 'home' | 'projects' | 'library' | 'models' | 'keys' | 'import' | 'edit' | 'style' | 'process';
 
 export const FORMAT_PRESETS: Record<string, { label: string; width: number; height: number; vertical: boolean }> = {
   // width/height are preview placeholders — the render derives real dimensions

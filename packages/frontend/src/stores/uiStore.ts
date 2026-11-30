@@ -4,6 +4,9 @@ import type { TabId } from '@/types';
 interface UIState {
   activeTab: TabId;
   sidebarCollapsed: boolean;
+  /** Wide screens: the sidebar shows icons only. Remembered. */
+  navCompact: boolean;
+  setNavCompact: (v: boolean) => void;
   videoTime: number;
   videoDuration: number;
   videoPlaying: boolean;
@@ -25,6 +28,7 @@ interface UIState {
 
 export type FindMode = 'ai' | 'self';
 const FIND_KEY = 'openclip_find_mode';
+const NAV_KEY = 'openclip_nav_compact';
 
 // Returning users go straight to their workspace
 // instead of clicking through the marketing page every visit.
@@ -34,9 +38,11 @@ const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 
 export const useUIStore = create<UIState>((set) => ({
   isLandingPage: read(SEEN_KEY) !== '1',
-  activeTab: 'import',
-  // The project drawer starts closed; the header's Projects button opens it.
+  activeTab: 'home',
+  // Phones: the sidebar is a drawer, closed until the menu button opens it.
   sidebarCollapsed: true,
+  navCompact: read(NAV_KEY) === '1',
+  setNavCompact: (v) => { write(NAV_KEY, v ? '1' : '0'); set({ navCompact: v }); },
   videoTime: 0,
   videoDuration: 0,
   videoPlaying: false,
@@ -45,7 +51,8 @@ export const useUIStore = create<UIState>((set) => ({
     if (!val) write(SEEN_KEY, '1');
     set({ isLandingPage: val });
   },
-  setActiveTab: (tab) => set({ activeTab: tab }),
+  // Going somewhere closes the phone drawer.
+  setActiveTab: (tab) => set({ activeTab: tab, sidebarCollapsed: true }),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
   setVideoTime: (t) => set({ videoTime: t }),
   setVideoDuration: (d) => set({ videoDuration: d }),

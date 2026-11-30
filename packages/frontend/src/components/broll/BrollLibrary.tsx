@@ -101,7 +101,9 @@ function Chips<T extends string>({ value, onChange, options, label }: { value: T
 }
 
 /** Full library window: add, tag (by hand or with AI), search and delete. */
-export function LibraryManager({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function LibraryManager({ open, onClose, inline = false }: { open: boolean; onClose: () => void;
+  /** Shown as a full page (sidebar → Library) instead of a window. */
+  inline?: boolean }) {
   const items = useLibrary();
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -143,7 +145,7 @@ export function LibraryManager({ open, onClose }: { open: boolean; onClose: () =
   useEffect(() => onLibraryAdderChange(() => setCanAdd(!!getLibraryAdder())), []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
@@ -193,10 +195,9 @@ export function LibraryManager({ open, onClose }: { open: boolean; onClose: () =
     finally { setBusy(null); }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="Your library"
-        className="flex h-[min(88dvh,760px)] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl bg-panel ring-1 ring-white/10"
+  const body = (
+      <div role={inline ? 'region' : 'dialog'} aria-modal={inline ? undefined : true} aria-label="Your library"
+        className={inline ? 'flex h-full w-full flex-col overflow-hidden bg-surface' : 'flex h-[min(88dvh,760px)] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl bg-panel ring-1 ring-white/10'}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); void add([...e.dataTransfer.files]); }}>
         <header className="flex items-center gap-3 border-b border-white/[0.07] px-5 py-4">
@@ -204,7 +205,7 @@ export function LibraryManager({ open, onClose }: { open: boolean; onClose: () =
             <h2 className="text-base font-semibold text-text">Your library</h2>
             <p className="text-xs text-text-dim">Photos, videos, sound effects and music for every project. Tagged pictures are used as B-roll automatically; sounds show in Edit → Sounds and music in Brand → Music. Linking a folder you copied in before swaps the copies for the folder. {inPlace ? 'Folders are used where they are, without copying; single files you add are copied into this browser.' : 'Files are copied into this browser (Firefox and phones can’t use a folder in place; Chrome or Edge on a computer can).'}{ai ? ' With AI on, a small preview of each new item is sent to your OpenRouter model to tag it.' : ''}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-text-muted hover:bg-white/5 hover:text-text"><X className="h-4 w-4" /></button>
+          {!inline && <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-text-muted hover:bg-white/5 hover:text-text"><X className="h-4 w-4" /></button>}
         </header>
         <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-5 py-3">
           <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*" hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
@@ -304,8 +305,16 @@ ${n} of them are used in this project's clips or music, which will lose them.` :
           }} />}
         </div>
       </div>
+  );
+  const drive = (
       <DriveBrowser open={driveOpen} mode="library" existing={driveIds} onClose={() => setDriveOpen(false)}
         onImport={async (file, from) => { await addToLibrary([file], { source: 'drive', origin: `drive:${from.id}`, tagsFor: () => tagsFromPath([...(from.folders ?? []), from.name].join('/')) }); }} />
+  );
+  if (inline) return <>{body}{drive}</>;
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-sm" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {body}
+      {drive}
     </div>,
     document.body,
   );
