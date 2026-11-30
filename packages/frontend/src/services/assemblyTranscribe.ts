@@ -27,48 +27,56 @@ export async function transcribeWithAssemblyAI(opts: {
   const { videoOpfsId, durationSec, apiKey, signal, onProgress } = opts;
   const auth = { Authorization: apiKey };
 
-  // 1) Pull the audio for upload — stream-copied (fast + lossless) when
-  //    possible, else a compact re-encode.
-  onProgress?.({ stage: 'audio', pct: 5, detail: 'Extracting audio' });
+  // 1) Pull the audio for upload. Short recordings: the audio is copied as-is
+  //    (instant). Long ones: a compact speech file (mono 16 kHz, ~15 MB/hour)
+  //    so the upload is quick and doesn't time out on slow connections.
+  onProgress?.({ stage: 'audio', pct: 2, detail: 'Preparing the audio' });
   const { extractAudioForUpload } = await import('./ffmpegService');
-  const audio = await extractAudioForUpload(videoOpfsId, durationSec);
-
-  // 2) Upload it.
-  signal?.throwIfAborted();
-  onProgress?.({ stage: 'audio', pct: 25, detail: 'Uploading audio' });
-  const upRes = await fetch(`${BASE}/upload`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/octet-stream' },
-    body: audio,
-    signal,
+  const audio = await extractAudioForUpload(videoOpfsId, durationSec, {
+    maxCopyBytes: 60e6,
+    onProgress: (f) => onProgress?.({ stage: 'audio', pct: Math.round(2 + f * 18), detail: `Preparing the audio ${Math.round(f * 100)}%` }),
   });
-  if (!upRes.ok) throw new Error(errMsg(upRes.status, 'upload'));
-  const { upload_url } = await upRes.json() as { upload_url: string };
+
+  // 2) Upload it (with progress, retried on network errors and server timeouts).
+  signal?.throwIfAborted();
+  const mb = (audio.size / 1e6).toFixed(audio.size > 10e6 ? 0 : 1);
+  const upload_url = await withRetry(3, signal, (attempt) => uploadWithProgress(audio, apiKey, signal, (f) =>
+    onProgress?.({ stage: 'audio', pct: Math.round(20 + f * 25), detail: `Uploading the audio (${mb} MB) ${Math.round(f * 100)}%${attempt ? ` · try ${attempt + 1}` : ''}` })),
+  (attempt, err) => onProgress?.({ stage: 'audio', pct: 20, detail: `Upload interrupted (${(err as Error).message}); trying again (${attempt + 1} of 3)` }));
 
   // 3) Request a transcript with word timestamps.
   signal?.throwIfAborted();
-  onProgress?.({ stage: 'transcribe', pct: 45, detail: 'Queued for transcription' });
-  const createRes = await fetch(`${BASE}/transcript`, {
-    method: 'POST',
-    headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ audio_url: upload_url, punctuate: true, format_text: true }),
-    signal,
+  onProgress?.({ stage: 'transcribe', pct: 47, detail: 'Starting the transcript' });
+  const { id } = await withRetry(3, signal, async () => {
+    const createRes = await fetch(`${BASE}/transcript`, {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audio_url: upload_url, punctuate: true, format_text: true }),
+      signal,
+    });
+    if (!createRes.ok) throw new HttpError(createRes.status, errMsg(createRes.status, 'create'));
+    return await createRes.json() as { id: string };
   });
-  if (!createRes.ok) throw new Error(errMsg(createRes.status, 'create'));
-  const { id } = await createRes.json() as { id: string };
 
-  // 4) Poll until done.
+  // 4) Poll until done. A long recording can take several minutes; a single
+  //    failed status check (network blip, 502/504) must not end the job.
   let words: WhisperWord[] = [];
+  const started = Date.now();
+  let failures = 0;
   for (;;) {
     signal?.throwIfAborted();
-    await new Promise((r) => setTimeout(r, 3000));
-    const pollRes = await fetch(`${BASE}/transcript/${id}`, { headers: auth, signal });
-    if (!pollRes.ok) throw new Error(errMsg(pollRes.status, 'status check'));
-    const data = await pollRes.json() as {
-      status: string;
-      error?: string;
-      words?: Array<{ text?: string; start?: number; end?: number }>;
-    };
+    await sleep(failures ? Math.min(30_000, 3000 * 2 ** failures) : 3000, signal);
+    let data: { status: string; error?: string; words?: Array<{ text?: string; start?: number; end?: number }> };
+    try {
+      const pollRes = await fetch(`${BASE}/transcript/${id}`, { headers: auth, signal });
+      if (!pollRes.ok) throw new HttpError(pollRes.status, errMsg(pollRes.status, 'status check'));
+      data = await pollRes.json();
+      failures = 0;
+    } catch (err) {
+      if ((err as Error).name === 'AbortError' || !isTransient(err) || ++failures > 8) throw err;
+      onProgress?.({ stage: 'transcribe', pct: 85, detail: `Connection hiccup; still waiting for AssemblyAI (retry ${failures})` });
+      continue;
+    }
 
     if (data.status === 'completed') {
       words = (data.words ?? [])
@@ -84,10 +92,11 @@ export async function transcribeWithAssemblyAI(opts: {
     if (data.status === 'error') {
       throw new Error(`AssemblyAI: ${data.error || 'transcription failed'}`);
     }
+    const waited = Math.round((Date.now() - started) / 1000);
     onProgress?.({
       stage: 'transcribe',
       pct: data.status === 'processing' ? 85 : 65,
-      detail: data.status === 'processing' ? 'Transcribing' : 'Queued',
+      detail: `${data.status === 'processing' ? 'AssemblyAI is transcribing' : 'Waiting in AssemblyAI’s queue'} · ${waited >= 60 ? `${Math.floor(waited / 60)} min ${waited % 60} s` : `${waited} s`}`,
     });
   }
 
@@ -96,8 +105,61 @@ export async function transcribeWithAssemblyAI(opts: {
   return { srtText: entriesToSrt(entries), words, entries };
 }
 
+class HttpError extends Error {
+  constructor(public status: number, message: string) { super(message); this.name = 'HttpError'; }
+}
+
+/** Worth trying again: no connection, request timeout, rate limit, or a server-side error. */
+function isTransient(err: unknown): boolean {
+  if (err instanceof HttpError) return err.status === 408 || err.status === 429 || err.status >= 500;
+  return err instanceof TypeError || (err as Error)?.name === 'TimeoutError' || /network|timed? ?out|failed to fetch/i.test((err as Error)?.message ?? '');
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(t); reject(signal?.reason ?? new DOMException('Aborted', 'AbortError')); };
+    const t = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Run `fn`, trying again (2 s, 6 s, 18 s apart) when it fails for a temporary reason. */
+async function withRetry<T>(tries: number, signal: AbortSignal | undefined, fn: (attempt: number) => Promise<T>, onRetry?: (attempt: number, err: unknown) => void): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError' || attempt + 1 >= tries || !isTransient(err)) throw err;
+      onRetry?.(attempt + 1, err);
+      await sleep(2000 * 3 ** attempt, signal);
+    }
+  }
+}
+
+/** POST the audio with upload progress (fetch can't report upload progress). */
+function uploadWithProgress(audio: Blob, apiKey: string, signal: AbortSignal | undefined, onFrac: (f: number) => void): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${BASE}/upload`);
+    xhr.setRequestHeader('Authorization', apiKey);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => { if (e.lengthComputable) onFrac(e.loaded / e.total); };
+    xhr.onload = () => {
+      if (xhr.status < 200 || xhr.status >= 300) { reject(new HttpError(xhr.status, errMsg(xhr.status, 'upload'))); return; }
+      try { resolve((JSON.parse(xhr.responseText) as { upload_url: string }).upload_url); } catch { reject(new HttpError(502, 'AssemblyAI upload returned an unreadable reply')); }
+    };
+    xhr.onerror = () => reject(new TypeError('network error during upload'));
+    xhr.ontimeout = () => reject(new TypeError('upload timed out'));
+    const abort = () => { xhr.abort(); reject(new DOMException('Aborted', 'AbortError')); };
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener('abort', abort, { once: true });
+    xhr.send(audio);
+  });
+}
+
 function errMsg(status: number, where: string): string {
   if (status === 401) return 'Invalid AssemblyAI API key — check it in Settings';
   if (status === 429) return 'AssemblyAI rate/credit limit reached';
+  if (status === 408 || status === 504) return `AssemblyAI ${where} timed out (HTTP ${status})`;
   return `AssemblyAI ${where} failed (HTTP ${status})`;
 }

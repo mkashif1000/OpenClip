@@ -95,6 +95,8 @@ export interface ClipEdits {
    * silence/filler removal when both are active.
    */
   cutRanges?: Array<{ start: number; end: number }>;
+  /** Source-time ranges whose words are left out of the captions only (the video and audio keep them). */
+  captionCuts?: Array<{ start: number; end: number }>;
   /** Optional title override (renders instead of clip.title). */
   customTitle?: string;
   /** Title font family override (e.g. "Inter", "Arial", "Impact"). */

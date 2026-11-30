@@ -17,16 +17,13 @@ const STEPS: { id: TabId; label: string }[] = [
   { id: 'process', label: 'Export' },
 ];
 
-export function Header() {
-  const project = useProjectStore((s) => s.currentProject);
+/** The numbered step tabs (Import, Templates, Edit, Export). Used in the
+ *  workspace header and in the Edit tab's own top bar. */
+export function StepTabs({ className }: { className?: string }) {
   const clipCount = useClipStore((s) => s.clips.length);
   const rendered = useProcessingStore((s) => Object.keys(s.outputBlobs).length);
-  const openSettings = useSettingsStore((s) => s.openSettings);
   const activeTab = useUIStore((s) => s.activeTab);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
-  const setLandingPage = useUIStore((s) => s.setLandingPage);
-  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
-  const sidebarOpen = useUIStore((s) => !s.sidebarCollapsed);
 
   // A step is "done" when its output exists; it never blocks navigation.
   const done: Record<TabId, boolean> = {
@@ -35,6 +32,45 @@ export function Header() {
     style: false,
     process: rendered > 0,
   };
+
+  return (
+    <nav aria-label="Workspace" className={cn('flex min-w-0 items-center gap-1', className)}>
+      {STEPS.map(({ id, label }, i) => {
+        const active = activeTab === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setActiveTab(id)}
+            aria-current={active ? 'page' : undefined}
+            className={cn(
+              'group flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-medium sm:gap-2 sm:px-3 sm:text-sm lg:flex-none',
+              active ? 'bg-panel-light text-text' : 'text-text-muted hover:bg-panel hover:text-text',
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'hidden h-5 w-5 shrink-0 items-center justify-center rounded-full text-[13px] font-bold min-[400px]:flex',
+                active ? 'bg-accent text-[#1a1408]' : done[id] ? 'bg-success/20 text-success' : 'bg-panel-light text-text-dim',
+              )}
+            >
+              {done[id] && !active ? <Check className="h-3 w-3" /> : i + 1}
+            </span>
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function Header() {
+  const project = useProjectStore((s) => s.currentProject);
+  const openSettings = useSettingsStore((s) => s.openSettings);
+  const setLandingPage = useUIStore((s) => s.setLandingPage);
+  const toggleSidebar = useUIStore((s) => s.toggleSidebar);
+  const sidebarOpen = useUIStore((s) => !s.sidebarCollapsed);
 
   return (
     <header className="relative z-20 flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface px-3 py-2 sm:px-5">
@@ -63,34 +99,7 @@ export function Header() {
         <span className="truncate">{project?.name ?? 'Projects'}</span>
       </button>
 
-      <nav aria-label="Workspace" className="order-last flex w-full min-w-0 items-center gap-1 lg:order-none lg:mx-auto lg:w-auto">
-        {STEPS.map(({ id, label }, i) => {
-          const active = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'group flex min-h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 text-[13px] font-medium sm:gap-2 sm:px-3 sm:text-sm lg:flex-none',
-                active ? 'bg-panel-light text-text' : 'text-text-muted hover:bg-panel hover:text-text',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'hidden h-5 w-5 shrink-0 items-center justify-center rounded-full text-[13px] font-bold min-[400px]:flex',
-                  active ? 'bg-accent text-[#1a1408]' : done[id] ? 'bg-success/20 text-success' : 'bg-panel-light text-text-dim',
-                )}
-              >
-                {done[id] && !active ? <Check className="h-3 w-3" /> : i + 1}
-              </span>
-              {label}
-            </button>
-          );
-        })}
-      </nav>
+      <StepTabs className="order-last w-full lg:order-none lg:mx-auto lg:w-auto" />
 
       <button
         type="button"

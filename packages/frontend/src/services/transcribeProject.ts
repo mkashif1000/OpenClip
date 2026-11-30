@@ -19,13 +19,20 @@ export async function transcribeProject(project: Project, opts: {
   const args = { videoOpfsId: project.video_file.path, durationSec: project.video_file.duration, onProgress: opts.onProgress, language: opts.language ?? 'auto', signal: opts.signal };
 
   let result: { srtText: string; words: Array<{ t0: number; t1: number; text: string }> };
-  if (opts.engine === 'assemblyai') {
-    if (!opts.assemblyaiKey) throw new Error('Add an AssemblyAI key in Settings, or use on-device transcription.');
-    const { transcribeWithAssemblyAI } = await import('./assemblyTranscribe');
-    result = await transcribeWithAssemblyAI({ ...args, apiKey: opts.assemblyaiKey });
-  } else {
-    const { transcribeVideo } = await import('./whisperService');
-    result = await transcribeVideo(args);
+  try {
+    if (opts.engine === 'assemblyai') {
+      if (!opts.assemblyaiKey) throw new Error('Add an AssemblyAI key in Settings, or use on-device transcription.');
+      const { transcribeWithAssemblyAI } = await import('./assemblyTranscribe');
+      result = await transcribeWithAssemblyAI({ ...args, apiKey: opts.assemblyaiKey });
+    } else {
+      const { transcribeVideo } = await import('./whisperService');
+      result = await transcribeVideo(args);
+    }
+  } catch (err) {
+    // A video with no sound track: say so plainly instead of ffmpeg's log line.
+    const { isNoAudioError, NO_AUDIO_MESSAGE } = await import('./ffmpegService');
+    if (isNoAudioError(err)) throw new Error(NO_AUDIO_MESSAGE);
+    throw err;
   }
   const srtText = result.srtText;
   const words = result.words;

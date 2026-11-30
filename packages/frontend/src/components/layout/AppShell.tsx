@@ -15,11 +15,12 @@ import { safeImport } from '@/lib/chunkReload';
 // connections.
 const LandingPage = lazy(() => safeImport(() => import('@/components/landing/LandingPage'), 'landing').then((m) => ({ default: m.LandingPage })));
 const loadImport = () => safeImport(() => import('@/components/tabs/ImportTab'), 'import');
-const loadEdit = () => safeImport(() => import('@/components/tabs/EditTab'), 'edit');
+// The editor is the one from the opus-clone branch (full screen, its own top bar).
+const loadEdit = () => safeImport(() => import('@/components/opus/OpusEditorPage'), 'edit');
 const loadStyle = () => safeImport(() => import('@/components/tabs/StyleTab'), 'style');
 const loadProcess = () => safeImport(() => import('@/components/tabs/ProcessTab'), 'process');
 const ImportTab = lazy(() => loadImport().then((m) => ({ default: m.ImportTab })));
-const EditTab = lazy(() => loadEdit().then((m) => ({ default: m.EditTab })));
+const OpusEditorPage = lazy(() => loadEdit().then((m) => ({ default: m.OpusEditorPage })));
 const StyleTab = lazy(() => loadStyle().then((m) => ({ default: m.StyleTab })));
 const ProcessTab = lazy(() => loadProcess().then((m) => ({ default: m.ProcessTab })));
 
@@ -127,6 +128,18 @@ export function AppShell() {
     );
   }
 
+  // Edit: the opus-clone editor takes the whole window (its Back button returns to Import).
+  if (activeTab === 'edit') {
+    return (
+      <div className="opus-editor h-[100dvh] overflow-hidden">
+        <Suspense fallback={<Loading />}><OpusEditorPage /></Suspense>
+        <SettingsModal />
+        <CommandPalette />
+        {updateAvailable && <UpdateAvailableBanner onDismiss={() => setUpdateAvailable(false)} />}
+      </div>
+    );
+  }
+
   return (
     <div className="h-[100dvh] flex flex-col bg-background relative overflow-hidden">
       <Header />
@@ -138,7 +151,6 @@ export function AppShell() {
             <div key={activeTab} className="h-full">
               <Suspense fallback={<Loading />}>
                 {activeTab === 'import' && <ImportTab />}
-                {activeTab === 'edit' && <EditTab />}
                 {activeTab === 'style' && <StyleTab />}
                 {activeTab === 'process' && <ProcessTab />}
               </Suspense>

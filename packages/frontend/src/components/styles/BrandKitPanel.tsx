@@ -55,18 +55,18 @@ export function BrandKitPanel({ existing, onImported }: { existing: Template[]; 
   };
 
   return (
-    <section aria-labelledby="brand-kit-heading" className="rounded-2xl glass p-5">
+    <section aria-labelledby="brand-kit-heading" className="@container rounded-2xl glass p-4">
       <h3 id="brand-kit-heading" className="text-[15px] font-semibold text-text">Brand kit</h3>
       <p className="mt-1 text-[13px] text-text-dim">One file with your saved templates, template tweaks, caption and title style, and logo. Share it so your team’s clips match.</p>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 @lg:grid-cols-2">
         <div>
           <label htmlFor="brand-kit-name" className="text-xs font-medium text-text-muted">Kit name</label>
           <div className="mt-1 flex gap-2">
             <input id="brand-kit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Daily Discipline"
               className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text focus:border-accent focus:outline-none" />
             <button type="button" onClick={() => void exportKit()} disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-[13px] font-semibold text-black disabled:opacity-50">
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3 py-2 text-[13px] font-semibold text-black disabled:opacity-50">
               <Download className="h-3.5 w-3.5" /> Save kit
             </button>
           </div>
@@ -75,7 +75,7 @@ export function BrandKitPanel({ existing, onImported }: { existing: Template[]; 
           <span className="text-xs font-medium text-text-muted">Use a teammate’s kit</span>
           <div className="mt-1">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-light px-3 py-2 text-[13px] font-medium text-text hover:bg-white/[0.05] disabled:opacity-50">
+              className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border-light px-3 py-2 text-[13px] font-medium text-text hover:bg-white/[0.05] disabled:opacity-50 @lg:w-auto">
               <Upload className="h-3.5 w-3.5" /> Import kit…
             </button>
             <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"

@@ -364,3 +364,18 @@ select option, select optgroup { background: #1e2128; color: var(--color-text); 
 /* Search jumped here: a short highlight so the eye finds the setting. */
 .nav-flash { animation: nav-flash 1.6s ease-out; border-radius: 12px; }
 @keyframes nav-flash { 0%, 30% { box-shadow: 0 0 0 2px var(--color-accent), 0 0 24px rgb(255 210 63 / 0.35); } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ─── Editor (from the opus-clone branch) ─────────────────────────────────
+   Uses the same tokens as every other tab; this only sets its base surface. */
+.opus-editor { background: var(--color-background); color: var(--color-text); }
+
+/* Dashed upload / drop tiles used by the editor's empty state. */
+.opus-dashed-tile {
+  background: rgba(236, 238, 242, 0.03);
+  border: 1px dashed var(--color-border-light);
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+.opus-dashed-tile:hover {
+  background: rgba(236, 238, 242, 0.06);
+  border-color: rgba(255, 212, 59, 0.55);
+}

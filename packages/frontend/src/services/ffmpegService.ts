@@ -27,6 +27,16 @@ export interface VideoInfo {
 let ffmpegInstance: FFmpeg | null = null;
 const logRing: string[] = [];
 
+/** Shown when a video has no sound track, so there is nothing to transcribe. */
+export const NO_AUDIO_MESSAGE = 'This video has no sound, so there is nothing to transcribe. '
+  + 'If you downloaded it, download the version with sound and import that, or upload subtitles (SRT) instead.';
+
+/** This ffmpeg error says the input has no audio stream (checks the error itself, not older log lines). */
+export function isNoAudioError(err: unknown): boolean {
+  const m = (err as Error)?.message ?? '';
+  return m === NO_AUDIO_MESSAGE || /does not contain any stream|matches no streams|Output file #0 does not contain/i.test(m);
+}
+
 /** True when ffmpeg's recent output says the input has no audio stream. */
 export function lastRunHadNoAudio(): boolean {
   return logRing.slice(-60).some((l) =>
@@ -883,13 +893,15 @@ async function extractPcm(
 export function extractAudioForUpload(
   fileId: string,
   durationSec: number,
+  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void } = {},
 ): Promise<Blob> {
-  return withFF(() => extractAudioForUploadImpl(fileId, durationSec));
+  return withFF(() => extractAudioForUploadImpl(fileId, durationSec, opts));
 }
 
 async function extractAudioForUploadImpl(
   fileId: string,
   durationSec: number,
+  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void } = {},
 ): Promise<Blob> {
   const ff = await ensureFFmpegLoaded();
   const COPY = 'aud_copy.m4a';
@@ -903,9 +915,14 @@ async function extractAudioForUploadImpl(
       await run(ff, ['-y', '-i', input, '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', COPY]);
       const data = await ff.readFile(COPY) as Uint8Array;
       await ff.deleteFile(COPY).catch(() => {});
-      if (data.length > 0) return new Blob([data.slice()], { type: 'audio/mp4' });
+      // Long recordings: a big copy is slow to upload (and can time out on slow
+      // connections), so make the compact speech file below instead.
+      if (data.length > 0 && (!opts.maxCopyBytes || data.length <= opts.maxCopyBytes)) return new Blob([data.slice()], { type: 'audio/mp4' });
     } catch (err) {
       if (isFatal(err)) throw err;
+      // No sound track at all: re-encoding (or reading the whole file into
+      // memory below) can't help, so stop with a clear message.
+      if (isNoAudioError(err)) throw new Error(NO_AUDIO_MESSAGE);
       // Codec can't be copied into MP4 — fall through to a compact re-encode.
     }
     // Fallback: small speech-grade 16 kHz mono AAC.
@@ -913,7 +930,7 @@ async function extractAudioForUploadImpl(
       '-y', '-i', input, '-t', String(durationSec),
       '-map', '0:a:0', '-ac', '1', '-ar', '16000',
       '-c:a', 'aac', '-b:a', '40k', '-movflags', '+faststart', ENC,
-    ]);
+    ], { onStat: statToFrac(durationSec, opts.onProgress) });
     const data = await ff.readFile(ENC) as Uint8Array;
     await ff.deleteFile(ENC).catch(() => {});
     return new Blob([data.slice()], { type: 'audio/mp4' });
@@ -932,7 +949,7 @@ async function extractAudioForUploadImpl(
       await ff.unmount(dir).catch(() => {});
     }
   } catch (err) {
-    if (isFatal(err)) throw err;
+    if (isFatal(err) || (err as Error)?.message === NO_AUDIO_MESSAGE) throw err;
     console.warn('WORKERFS audio extract failed; in-memory fallback:', err);
   }
   const bytes = await readForFallback(fileId);

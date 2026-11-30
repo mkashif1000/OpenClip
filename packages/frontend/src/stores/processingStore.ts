@@ -314,6 +314,13 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             renderedClip.entries = dropped.entries;
             renderedClip.word_times = dropped.wordTimes;
           }
+          // Words removed from the captions only (Edit → transcript → Remove caption).
+          if (clip.edits?.captionCuts?.length && (!lang || lang === 'original')) {
+            const { dropHiddenCaptionWords } = await import('@viral-clipper/shared/rendering/wordTimes');
+            const hidden = dropHiddenCaptionWords(renderedClip.entries, renderedClip.word_times, clip.edits.captionCuts);
+            renderedClip.entries = hidden.entries;
+            renderedClip.word_times = hidden.wordTimes;
+          }
         }
       } catch { /* estimate word timing instead */ }
 

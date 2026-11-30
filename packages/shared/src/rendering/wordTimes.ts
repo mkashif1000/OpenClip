@@ -52,3 +52,29 @@ export function dropCutWords<E extends { text: string }>(
   });
   return { entries: outE, wordTimes: outW };
 }
+
+/**
+ * Leave words out of the captions only ("Remove caption" in the transcript):
+ * words whose middle falls inside a hidden range are dropped from the caption
+ * text; the video is untouched. Same shape and rules as dropCutWords.
+ */
+export function dropHiddenCaptionWords<E extends { text: string }>(
+  entries: E[],
+  wordTimes: Array<Array<[number, number]> | null> | null | undefined,
+  hidden: Array<{ start: number; end: number }> | null | undefined,
+): { entries: E[]; wordTimes: Array<Array<[number, number]> | null> | undefined } {
+  if (!hidden?.length || !wordTimes) return { entries, wordTimes: wordTimes ?? undefined };
+  const outE: E[] = [];
+  const outW: Array<Array<[number, number]> | null> = [];
+  entries.forEach((e, i) => {
+    const wt = wordTimes[i];
+    const parts = e.text.trim().split(/\s+/).filter(Boolean);
+    if (!wt || wt.length !== parts.length) { outE.push(e); outW.push(wt ?? null); return; }
+    const keep = wt.map(([a, b]) => { const m = (a + b) / 2; return !hidden.some((h) => m >= h.start && m < h.end); });
+    if (keep.every(Boolean)) { outE.push(e); outW.push(wt); return; }
+    if (!keep.some(Boolean)) return;
+    outE.push({ ...e, text: parts.filter((_, j) => keep[j]).join(' ') });
+    outW.push(wt.filter((_, j) => keep[j]));
+  });
+  return { entries: outE, wordTimes: outW };
+}
