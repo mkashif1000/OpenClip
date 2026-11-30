@@ -23,8 +23,11 @@ export async function transcribeWithAssemblyAI(opts: {
   apiKey: string;
   signal?: AbortSignal;
   onProgress?: (p: WhisperProgress) => void;
+  /** Only this part: from here (seconds), durationSec long. Word times stay video times. */
+  startSec?: number;
 }): Promise<{ srtText: string; words: WhisperWord[]; entries: SubtitleEntry[] }> {
   const { videoOpfsId, durationSec, apiKey, signal, onProgress } = opts;
+  const rangeStart = Math.max(0, opts.startSec ?? 0);
   const auth = { Authorization: apiKey };
 
   // 1) Pull the audio for upload. Short recordings: the audio is copied as-is
@@ -34,6 +37,7 @@ export async function transcribeWithAssemblyAI(opts: {
   const { extractAudioForUpload } = await import('./ffmpegService');
   const audio = await extractAudioForUpload(videoOpfsId, durationSec, {
     maxCopyBytes: 60e6,
+    startSec: rangeStart,
     onProgress: (f) => onProgress?.({ stage: 'audio', pct: Math.round(2 + f * 18), detail: `Preparing the audio ${Math.round(f * 100)}%` }),
   });
 
@@ -81,8 +85,8 @@ export async function transcribeWithAssemblyAI(opts: {
     if (data.status === 'completed') {
       words = (data.words ?? [])
         .map((w) => {
-          const t0 = (w.start ?? 0) / 1000; // ms → s
-          const t1 = (w.end ?? 0) / 1000;
+          const t0 = rangeStart + (w.start ?? 0) / 1000; // ms → s, then video time
+          const t1 = rangeStart + (w.end ?? 0) / 1000;
           return { t0, t1: Math.max(t1, t0 + 0.02), text: (w.text ?? '').trim() };
         })
         .filter((w) => w.text);

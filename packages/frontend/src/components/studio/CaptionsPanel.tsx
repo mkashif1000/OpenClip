@@ -226,7 +226,7 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
           </button>
         </div>
-        <div className={cn('grid grid-cols-2 gap-2', !on && 'opacity-50')}>
+        <div className={cn('grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5', !on && 'opacity-50')}>
           {all.map((l, i) => {
             const active = activeLookId === l.id;
             return (

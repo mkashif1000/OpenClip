@@ -162,6 +162,8 @@ export function loadClipsFromJson(
     hashtags: string[];
     hook: string;
     questions: string[];
+    /** The background track the AI picked (a name from the list it was given). */
+    music: string;
   }> = [];
 
   let idx = 0;
@@ -202,6 +204,7 @@ export function loadClipsFromJson(
       hashtags: parseHashtags(firstDefined(item.hashtags, item.tags)),
       hook: String(firstDefined(item.hook, item.hook_text, item.text_hook, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
       questions: parseQuestions(firstDefined(item.questions, item.comment_questions, item.comment_bait, item.cta_questions)),
+      music: String(firstDefined(item.music, item.track, item.bgm, '') ?? '').trim().slice(0, 160),
     });
   }
 

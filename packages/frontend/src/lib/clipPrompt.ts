@@ -22,6 +22,8 @@ export interface ClipPromptOptions {
   wantBroll?: boolean;
   /** What kind of moments to look for (see CLIP_GOALS). */
   goal?: string;
+  /** Background tracks to choose from: the reply picks one per clip ("music"). */
+  musicTracks?: string[];
 }
 
 /**
@@ -41,7 +43,10 @@ export const CLIP_GOALS: Array<{ id: string; label: string; focus: string }> = [
   { id: 'gaming', label: 'Gaming highlights', focus: 'Look for highlight plays, clutch moments, fails, big reactions and hype from the streamer. Use the on-screen notes when present.' },
 ];
 
-export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true, goal }: ClipPromptOptions): string {
+export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true, goal, musicTracks }: ClipPromptOptions): string {
+  const tracks = (musicTracks ?? []).filter(Boolean);
+  const musicRule = tracks.length > 1 ? `- Pick "music": the background track that best fits the clip's mood, copied exactly from this list: ${tracks.map((t) => JSON.stringify(t)).join(', ')}.\n` : '';
+  const musicField = tracks.length > 1 ? ',\n  "music": "track name from the list"' : '';
   // Guard against an inverted range so the rule always reads low→high.
   const lo = Math.min(minLen, maxLen);
   const hi = Math.max(minLen, maxLen);
@@ -97,7 +102,7 @@ Selection rules:
 - Add 3–6 "hashtags" that fit the topic, e.g. ["#money", "#investing"].
 - Write a "hook": 3–7 words of on-screen text for the first seconds that makes people stay (no emoji).
 - Write 2–3 "questions" that make viewers comment: short, specific to this clip, easy to answer (take a side, share their own experience, guess what happens next). Never generic ("What do you think?").
-${titleRule}${visualRule}${brollRule}${focusBlock}${extraBlock}
+${titleRule}${visualRule}${brollRule}${musicRule}${focusBlock}${extraBlock}
 Output format — THIS IS CRITICAL:
 - Reply with ONLY a raw JSON array. No markdown, no \`\`\` code fences, no text before or after it.
 - Use this exact shape for each item:
@@ -113,7 +118,7 @@ ${titleField}  "score": 0,
   "description": "1–2 sentences for the post",
   "hashtags": ["#topic"],
   "hook": "on-screen hook text",
-  "questions": ["a question viewers will want to answer in the comments"]${brollField}
+  "questions": ["a question viewers will want to answer in the comments"]${brollField}${musicField}
 }
 ]
 - "start"/"end" must be timestamps copied from the transcript (format MM:SS or HH:MM:SS).

@@ -101,10 +101,11 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const projectId = getCurrentProjectId();
     if (!projectId) return;
 
-    const clips = await loadClipsFromJsonFile(jsonFileId, srtFileId);
+    const { withKitMusic, translateForKit } = await import('@/lib/kitAfterClips');
+    const clips = await withKitMusic(await loadClipsFromJsonFile(jsonFileId, srtFileId));
     if (!clips.length) throw new Error('No usable clips found in this JSON. Existing clips were kept.');
     await dbSaveClips(projectId, clips);
-    if (getCurrentProjectId() === projectId) set({ clips });
+    if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }
   },
 
   loadClipsFromParsed: async (jsonData) => {
@@ -114,10 +115,11 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const srtId = proj?.srt_file?.path;
     if (!srtId) throw new Error('Generate or upload subtitles first, then load clips.');
 
-    const clips = await loadClipsFromJsonData(jsonData, srtId);
+    const { withKitMusic, translateForKit } = await import('@/lib/kitAfterClips');
+    const clips = await withKitMusic(await loadClipsFromJsonData(jsonData, srtId));
     if (!clips.length) return 0;
     await dbSaveClips(projectId, clips);
-    if (getCurrentProjectId() === projectId) set({ clips });
+    if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }
     return clips.length;
   },
 

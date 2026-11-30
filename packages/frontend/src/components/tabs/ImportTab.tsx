@@ -1,4 +1,3 @@
-import { TemplateGallery } from '@/components/templates/TemplateGallery';
 import { AskVideo } from '@/components/import/AskVideo';
 import { BatchQueue } from '@/components/import/BatchQueue';
 import { useEffect, useState } from 'react';
@@ -14,18 +13,16 @@ import { useModelStatus } from '@/components/models/ModelControls';
 import { SPEECH_MODEL } from '@/services/modelManager';
 import { AiClipsGenerator } from '@/components/import/AiClipsGenerator';
 import { VisualNotesPanel } from '@/components/import/VisualNotesPanel';
-import { VideoSignalsPanel } from '@/components/import/VideoSignalsPanel';
-import { StudioPreview } from '@/components/studio/StudioPreview';
-import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
 import {
   AdvancedVideoSection as VideoSection,
   ImportFileButton as FileUploadButton,
 } from '@/components/import/AdvancedImportSource';
-import type { ClipData } from '@/types';
 import '@/components/import/advanced-import.css';
 import { ManualClip } from '@/components/import/ManualClip';
 import { ClipChoices } from '@/components/import/ClipChoices';
-import { AutoLayoutChoices } from '@/components/edit/AutoLayoutPanel';
+import { AutoEditsPanel, SizesPanel } from '@/components/brandkit/KitPanels';
+import { KitPicker, RangePicker, SetupGroup, StylePresets } from '@/components/import/SetupPanels';
+import { ClipsPanel } from '@/components/clips/ClipsPanel';
 import { ASSEMBLYAI_OFFER_LABEL, ASSEMBLYAI_OFFER_URL } from '@/lib/assemblyaiOffer';
 
 type Step = 'video' | 'srt' | 'json' | 'ready';
@@ -36,8 +33,6 @@ export function ImportTab() {
   const setActiveTab = useUIStore((s) => s.setActiveTab);
   const findMode = useUIStore((s) => s.findMode);
   const [clipNotice, setClipNotice] = useState<string | null>(null);
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const previewClip = clips.find((c) => c.clip_id === previewId) ?? [...clips].sort((a, b) => (b.score || 0) - (a.score || 0))[0] ?? null;
 
   const hasVideo = !!currentProject?.video_file;
   const hasSrt = !!currentProject?.srt_file;
@@ -67,16 +62,31 @@ export function ImportTab() {
   const [reopened, setReopened] = useState<Step | null>(null);
   const isOpen = (step: Step) => currentStep === step || reopened === step;
   const toggle = (step: Step) => setReopened((r) => (r === step ? null : step));
+  // Once there are clips, the clips panel is the page; the setup is one click away.
+  const [showSetup, setShowSetup] = useState(false);
+  useEffect(() => { setShowSetup(false); }, [projectId]);
+
+  if (currentStep === 'ready' && !showSetup) {
+    return (
+      <div className="px-3 pb-12 pt-5 sm:px-6">
+        <div className="mx-auto mb-3 flex max-w-[1280px] justify-end">
+          <button type="button" onClick={() => setShowSetup(true)} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Video and setup</button>
+        </div>
+        <ClipsPanel onRefine={() => { setShowSetup(true); setReopened('json'); }} />
+      </div>
+    );
+  }
 
   return (
     <div className="advanced-import">
       <div className="advanced-import-heading">
         <div>
-          <h2>Import</h2>
+          <h2>{currentProject?.name ?? 'New project'}</h2>
           <p className="advanced-import-intro">
-            Add a video, choose how many clips and how long, then press Get clips.
+            Choose what you want from this video, then press Get clips.
           </p>
         </div>
+        {hasClips && <button type="button" onClick={() => setShowSetup(false)} className="advanced-import-button advanced-import-button--primary">See the {clips.length} clips</button>}
       </div>
 
       <BatchQueue />
@@ -163,35 +173,6 @@ export function ImportTab() {
         </li>
       </ol>
 
-      {currentStep === 'ready' && (
-        <ReadyCard
-          clips={clips}
-          onEdit={(id) => { if (id) useClipStore.getState().selectClip(id); setActiveTab('edit'); }}
-          onProcess={() => setActiveTab('process')}
-          onStyle={() => setActiveTab('style')}
-          onRefine={() => setReopened('json')}
-          selectedId={previewClip?.clip_id ?? null}
-          onSelect={setPreviewId}
-          videoId={currentProject?.video_file?.path}
-        />
-      )}
-      {currentStep === 'ready' && hasVideo && (
-        <section aria-label="Live preview" className="import-preview">
-          <StudioPreview clips={clips} clip={previewClip} onClip={setPreviewId} />
-        </section>
-      )}
-      {currentStep === 'ready' && hasVideo && (
-        <section aria-label="Templates" className="import-templates">
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-text">Brand kit</h2>
-              <p className="text-xs text-text-dim">Sets every clip at once: captions, text, logo, layouts and automatic edits. Pick one to see it in the preview.</p>
-            </div>
-            <button type="button" onClick={() => setActiveTab('style')} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Customize or make your own</button>
-          </div>
-          <TemplateGallery cardWidth={112} />
-        </section>
-      )}
       </div>
 
       <p className="advanced-import-privacy">
@@ -253,80 +234,6 @@ function StepCard({
       {!open && !done && !active && (
         <p className="advanced-step-waiting">{step === 2 ? 'Available after you import a video.' : 'Available after you add subtitles.'}</p>
       )}
-    </section>
-  );
-}
-
-// ─── Ready (terminal) card ──────────────────────────────────────────────
-
-function ReadyCard({
-  clips, onEdit, onProcess, onStyle, onRefine, selectedId, onSelect, videoId,
-}: {
-  videoId?: string;
-  clips: ClipData[]; onEdit: (clipId?: string) => void; onProcess: () => void; onStyle: () => void; onRefine: () => void;
-  selectedId: string | null; onSelect: (id: string) => void;
-}) {
-  const [rank, setRank] = useState<'ai' | 'video' | 'both'>('ai');
-  const hasSignals = clips.some((c) => c.signals);
-  const value = (c: ClipData) => rank === 'video' ? (c.signals?.score ?? -1)
-    : rank === 'both' ? Math.round(((c.score || 0) + (c.signals?.score ?? c.score ?? 0)) / 2) : (c.score || 0);
-  const sorted = [...clips].sort((a, b) => value(b) - value(a));
-  const count = clips.length;
-  return (
-    <section className="advanced-ready-card" aria-labelledby="advanced-ready-title">
-      <div className="advanced-ready-copy">
-        <span className="advanced-ready-icon"><Check aria-hidden="true" strokeWidth={2} /></span>
-        <div>
-          <h3 id="advanced-ready-title">{count} {count === 1 ? 'clip' : 'clips'} ready</h3>
-          <p>Best first. Open one to polish it, or export them all.</p>
-        </div>
-      </div>
-      {hasSignals && (
-        <div className="mt-3 flex items-center gap-2 text-xs text-text-muted" role="radiogroup" aria-label="Rank clips by">
-          Rank by
-          {(['ai', 'video', 'both'] as const).map((r) => (
-            <button key={r} type="button" role="radio" aria-checked={rank === r} onClick={() => setRank(r)}
-              className={'rounded-full px-2.5 py-1 ' + (rank === r ? 'bg-white text-black' : 'ring-1 ring-white/10 hover:text-text')}>
-              {r === 'ai' ? 'AI score' : r === 'video' ? 'The video' : 'Both'}
-            </button>
-          ))}
-        </div>
-      )}
-      <ul className="advanced-ready-grid">
-        {sorted.map((c) => (
-          <li key={c.clip_id} data-selected={c.clip_id === selectedId} className="advanced-ready-item">
-            <button type="button" onClick={() => onSelect(c.clip_id)} aria-pressed={c.clip_id === selectedId} title="Preview this clip" className="advanced-ready-pick">
-              {videoId && <ClipThumbnail fileId={videoId} timeSec={c.start_time + Math.min(2, c.duration / 3)} className="advanced-ready-thumb" />}
-              <span className="advanced-ready-info">
-                <span className="advanced-ready-row">
-                  <span className="advanced-ready-score tabular" data-tone={value(c) >= 80 ? 'high' : value(c) >= 50 ? 'mid' : 'low'}
-                    title={c.signals ? `AI ${c.score || '–'} · Video ${c.signals.score} (energy ${c.signals.energy}, big moments ${c.signals.peaks}${c.signals.reactions != null ? `, reactions ${c.signals.reactions}` : ''}${c.signals.faces != null ? `, faces ${c.signals.faces}` : ''})` : undefined}>
-                    {value(c) >= 0 ? value(c) || '–' : '–'}
-                  </span>
-                  <span className="advanced-ready-dur tabular">{Math.round(c.duration)} s</span>
-                </span>
-                <span className="advanced-ready-title">{c.edits?.customTitle || c.title || `Clip ${c.index}`}</span>
-                {(c.reason || c.description) && <span className="advanced-ready-reason">{c.reason || c.description}</span>}
-              </span>
-            </button>
-            <button type="button" className="advanced-ready-edit" onClick={() => onEdit(c.clip_id)} aria-label={`Edit ${c.edits?.customTitle || c.title}`}>Edit</button>
-          </li>
-        ))}
-      </ul>
-      <VideoSignalsPanel clips={clips} />
-      <div className="advanced-ready-actions">
-        <button type="button" onClick={() => onEdit()} className="advanced-import-button advanced-import-button--primary">
-          <Film className="w-4 h-4" strokeWidth={1.75} />
-          Edit clips
-          <ArrowRight className="w-4 h-4" />
-        </button>
-        <button type="button" onClick={onProcess} className="advanced-import-button advanced-import-button--secondary">
-          Export clips
-        </button>
-        <button type="button" onClick={onStyle} className="advanced-ready-link">Choose a caption style</button>
-        <button type="button" onClick={onRefine} className="advanced-ready-link">Not quite right? Ask again</button>
-      </div>
-      <div className="mt-4"><AskVideo /></div>
     </section>
   );
 }
@@ -451,12 +358,12 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
         </fieldset>
       )}
       {!hasSrt && findMode === 'ai' && <ClipChoices disabled={running} />}
-      {!hasSrt && (
-        <div className="clip-choices-group">
-          <div className="clip-choices-head"><span className="clip-choices-label">Layouts in this video</span></div>
-          <AutoLayoutChoices disabled={running} />
-        </div>
-      )}
+      {!hasSrt && <RangePicker disabled={running} />}
+      {!hasSrt && <div className="get-clips-divider" aria-hidden="true" />}
+      {!hasSrt && <KitPicker disabled={running} />}
+      {!hasSrt && <SetupGroup title="Sizes and layouts"><SizesPanel /></SetupGroup>}
+      {!hasSrt && <SetupGroup title="Automatic edits"><AutoEditsPanel /></SetupGroup>}
+      {!hasSrt && <StylePresets />}
       {!hasSrt && <div className="get-clips-divider" aria-hidden="true" />}
       <fieldset className="advanced-transcribe-providers">
         <legend>Transcript</legend>

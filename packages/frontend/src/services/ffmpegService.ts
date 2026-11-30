@@ -893,7 +893,7 @@ async function extractPcm(
 export function extractAudioForUpload(
   fileId: string,
   durationSec: number,
-  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void } = {},
+  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void; startSec?: number } = {},
 ): Promise<Blob> {
   return withFF(() => extractAudioForUploadImpl(fileId, durationSec, opts));
 }
@@ -901,9 +901,12 @@ export function extractAudioForUpload(
 async function extractAudioForUploadImpl(
   fileId: string,
   durationSec: number,
-  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void } = {},
+  opts: { maxCopyBytes?: number; onProgress?: (frac: number) => void; startSec?: number } = {},
 ): Promise<Blob> {
   const ff = await ensureFFmpegLoaded();
+  // Only a part of the video: seek there first and take that long.
+  const seek = opts.startSec ? ['-ss', String(opts.startSec)] : [];
+  const part = opts.startSec ? ['-t', String(durationSec)] : [];
   const COPY = 'aud_copy.m4a';
   const ENC = 'aud_enc.m4a';
 
@@ -912,7 +915,7 @@ async function extractAudioForUploadImpl(
     // it's near-instant and lossless. Works whenever the source audio codec is
     // MP4-compatible (AAC etc. — the common case).
     try {
-      await run(ff, ['-y', '-i', input, '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', COPY]);
+      await run(ff, ['-y', ...seek, '-i', input, ...part, '-map', '0:a:0', '-c:a', 'copy', '-movflags', '+faststart', COPY]);
       const data = await ff.readFile(COPY) as Uint8Array;
       await ff.deleteFile(COPY).catch(() => {});
       // Long recordings: a big copy is slow to upload (and can time out on slow
@@ -927,7 +930,7 @@ async function extractAudioForUploadImpl(
     }
     // Fallback: small speech-grade 16 kHz mono AAC.
     await run(ff, [
-      '-y', '-i', input, '-t', String(durationSec),
+      '-y', ...seek, '-i', input, '-t', String(durationSec),
       '-map', '0:a:0', '-ac', '1', '-ar', '16000',
       '-c:a', 'aac', '-b:a', '40k', '-movflags', '+faststart', ENC,
     ], { onStat: statToFrac(durationSec, opts.onProgress) });

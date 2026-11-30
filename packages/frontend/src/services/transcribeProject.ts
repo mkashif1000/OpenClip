@@ -16,7 +16,12 @@ export async function transcribeProject(project: Project, opts: {
   onProgress?: (p: { pct: number; detail?: string }) => void;
 }): Promise<Partial<Project>> {
   if (!project.video_file?.path || !project.video_file.duration) throw new Error('This project has no video yet.');
-  const args = { videoOpfsId: project.video_file.path, durationSec: project.video_file.duration, onProgress: opts.onProgress, language: opts.language ?? 'auto', signal: opts.signal };
+  // The part of the video to clip (whole video when not set).
+  const full = project.video_file.duration;
+  const r = project.clip_range;
+  const start = r ? Math.max(0, Math.min(full - 1, r.start)) : 0;
+  const end = r ? Math.max(start + 1, Math.min(full, r.end)) : full;
+  const args = { videoOpfsId: project.video_file.path, durationSec: end - start, startSec: start, onProgress: opts.onProgress, language: opts.language ?? 'auto', signal: opts.signal };
 
   let result: { srtText: string; words: Array<{ t0: number; t1: number; text: string }> };
   try {

@@ -213,6 +213,8 @@ export interface ClipData {
   word_times?: Array<Array<[number, number]> | null>;
   /** Caption translations, one per language, each aligned 1:1 with `entries`. */
   translations?: Record<string, string[]>;
+  /** The background track the AI picked for this clip (its name; matched to the kit's music). */
+  ai_music?: string;
   /** AI-written post description and hashtags (with "#"). */
   description?: string;
   hashtags?: string[];
@@ -533,6 +535,8 @@ export interface Project {
   logo_config?: LogoConfig;
   /** OPFS id of the word-level timestamp JSON produced by Whisper (enables silence/filler removal). */
   whisper_words?: string | null;
+  /** Only this part of the video is transcribed and clipped (seconds). Unset = the whole video. */
+  clip_range?: { start: number; end: number } | null;
   /** What's on screen at sampled times (optional visual understanding). */
   /** Turn the visual notes off without deleting them (clips are found from the words only). */
   visual_notes_off?: boolean;

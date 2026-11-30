@@ -108,6 +108,7 @@ export async function loadClipsFromJsonFile(
     ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
     ...(c.hook ? { hook_text: c.hook } : {}),
     ...(c.questions.length ? { comment_questions: c.questions } : {}),
+    ...(c.music ? { ai_music: c.music } : {}),
     ai_duration: c.duration,
   }));
 }
@@ -144,6 +145,7 @@ export async function loadClipsFromJsonData(
     ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
     ...(c.hook ? { hook_text: c.hook } : {}),
     ...(c.questions.length ? { comment_questions: c.questions } : {}),
+    ...(c.music ? { ai_music: c.music } : {}),
     ai_duration: c.duration,
   }));
 }

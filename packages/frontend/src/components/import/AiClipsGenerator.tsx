@@ -16,6 +16,7 @@ import {
   Copy, Check, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle, ChevronUp, ChevronDown, Bookmark, X, MousePointerClick, Search, Film,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
+import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useUIStore } from '@/stores/uiStore';
 import { buildClipPrompt, CHATBOTS } from '@/lib/clipPrompt';
@@ -131,10 +132,15 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     ranges.length ? `Only pick clips from these topics: ${ranges.map((r) => r.title).join('; ')}.` : '',
     extra,
   ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint]);
-  const buildPrompt = (more = '') => buildClipPrompt({ transcript: usedTranscript, numClips, wantTitles, minLen, maxLen, extra: [combinedExtra, more].filter(Boolean).join(NL), goal });
+  // Brand kit music: with several tracks and "AI picks per clip", the reply names one for each clip.
+  const musicPick = useStyleStore((s) => s.styles.export.music_pick);
+  const trackNames = useProjectStore((s) => s.currentProject?.music_tracks ?? []).map((t) => t.filename);
+  const musicTracks = musicPick === 'one' || trackNames.length < 2 ? undefined : trackNames;
+  const musicKey = musicTracks?.join('|') ?? '';
+  const buildPrompt = (more = '') => buildClipPrompt({ transcript: usedTranscript, numClips, wantTitles, minLen, maxLen, extra: [combinedExtra, more].filter(Boolean).join(NL), goal, musicTracks });
   const prompt = useMemo(
     () => buildPrompt(),
-    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal], // eslint-disable-line react-hooks/exhaustive-deps
+    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal, musicKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const topicsPrompt = useMemo(() => buildTopicsPrompt(transcript), [transcript]);
 
@@ -148,7 +154,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const partPrompt = (i: number) => {
     const part = parts[i];
     const share = Math.max(1, Math.round((numClips * part.words) / Math.max(usedWords, 1)));
-    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal,
+    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal, musicTracks,
       extra: [combinedExtra, `This is part ${i + 1} of ${parts.length} of a long video; pick the best moments from this part only.`].filter(Boolean).join(NL) });
   };
   /** Load the clips from every part answered so far (one combined list). */

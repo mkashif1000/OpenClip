@@ -117,8 +117,11 @@ export async function transcribeVideo(opts: {
   signal?: AbortSignal;
   onProgress?: (p: WhisperProgress) => void;
   language?: string;
+  /** Transcribe from here (seconds into the video); durationSec is then the part's length. Word times stay video times. */
+  startSec?: number;
 }): Promise<{ srtText: string; words: WhisperWord[]; entries: SubtitleEntry[] }> {
   const { videoOpfsId, durationSec, signal, onProgress, language = 'auto' } = opts;
+  const rangeStart = Math.max(0, opts.startSec ?? 0);
   const segmentSec = getPerformanceProfile().tier === 'low' ? 300 : SEGMENT_SEC;
 
   onProgress?.({ stage: 'model', pct: 0, detail: 'Loading Whisper model' });
@@ -136,7 +139,7 @@ export async function transcribeVideo(opts: {
   let first = 0;
   try {
     const ck = JSON.parse(await (await opfs.opfsReadFile(ckId)).text()) as { segmentSec: number; language: string; done: number; words: WhisperWord[] };
-    if (ck.segmentSec === segmentSec && ck.language === language && ck.done > 0 && ck.done < segments) {
+    if (ck.segmentSec === segmentSec && ck.language === language && (ck as { start?: number }).start === rangeStart && ck.done > 0 && ck.done < segments) {
       first = ck.done;
       words.push(...ck.words);
       onProgress?.({ stage: 'transcribe', pct: Math.round(10 + (first / segments) * 90), detail: `Resuming from ${Math.round((first * segmentSec) / 60)} min` });
@@ -150,8 +153,8 @@ export async function transcribeVideo(opts: {
   try {
   for (let s = first; s < segments; s++) {
     signal?.throwIfAborted();
-    const base = s * segmentSec;
-    const segDur = Math.min(segmentSec, durationSec - base);
+    const base = rangeStart + s * segmentSec;
+    const segDur = Math.min(segmentSec, durationSec - s * segmentSec);
     if (segDur <= 0.2) break;
 
     const segPctBase = 10 + (s / segments) * 90;
@@ -203,7 +206,7 @@ export async function transcribeVideo(opts: {
     const leftMin = Math.ceil(((segments - s - 1) * perSeg) / 60);
     onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan), detail: `Transcribed ${s + 1}/${segments}${s + 1 < segments ? ` · about ${leftMin} min left` : ''}` });
     try {
-      await opfs.opfsWriteBytes(ckId, new TextEncoder().encode(JSON.stringify({ segmentSec, language, done: s + 1, words })));
+      await opfs.opfsWriteBytes(ckId, new TextEncoder().encode(JSON.stringify({ segmentSec, language, start: rangeStart, done: s + 1, words })));
     } catch { /* storage full: carry on without a checkpoint */ }
     await yieldToBrowser();
   }

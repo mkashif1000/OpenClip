@@ -379,3 +379,9 @@ select option, select optgroup { background: #1e2128; color: var(--color-text); 
   background: rgba(236, 238, 242, 0.06);
   border-color: rgba(255, 212, 59, 0.55);
 }
+
+/* Two thumbs on one track (the "Part of the video" picker): only the thumbs take the pointer. */
+.range-thumb-only::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 9999px; background: var(--color-accent); border: 2px solid #1a1408; cursor: grab; }
+.range-thumb-only::-moz-range-thumb { pointer-events: auto; width: 16px; height: 16px; border-radius: 9999px; background: var(--color-accent); border: 2px solid #1a1408; cursor: grab; }
+.range-thumb-only::-webkit-slider-runnable-track { background: transparent; }
+.range-thumb-only::-moz-range-track { background: transparent; }
