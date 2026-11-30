@@ -18,12 +18,14 @@ export interface AutoSplitFace extends AutoSplitCrop { confidence: number }
 export type AutoSplitFacePair = AutoSplitFace[];
 
 /** Pane size (fraction of the output) for a split of `n` people in a vertical frame. */
-export function autoSplitPane(n: number): { w: number; h: number } {
+export function autoSplitPane(n: number, i = 0): { w: number; h: number } {
+  if (n === 3) return i === 0 ? { w: 1, h: 0.5 } : { w: 0.5, h: 0.5 }; // one on top, two below
   return n === 4 ? { w: 0.5, h: 0.5 } : { w: 1, h: 1 / Math.max(1, n) };
 }
 /** Where pane `i` of `n` sits in the output (fractions). */
 export function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: number; h: number } {
   if (n === 4) return { x: (i % 2) * 0.5, y: Math.floor(i / 2) * 0.5, w: 0.5, h: 0.5 };
+  if (n === 3) return i === 0 ? { x: 0, y: 0, w: 1, h: 0.5 } : { x: (i - 1) * 0.5, y: 0.5, w: 0.5, h: 0.5 };
   return { x: 0, y: i / n, w: 1, h: 1 / n };
 }
 
@@ -189,14 +191,20 @@ function buildGroupCrops(
   faces: AutoSplitFacePair, sourceWidth: number, sourceHeight: number, outputWidth: number, outputHeight: number,
 ): AutoSplitCrop[] | null {
   const n = faces.length;
-  const pane = autoSplitPane(n);
-  const aspect = ((outputWidth * pane.w) / (outputHeight * pane.h)) / (sourceWidth / sourceHeight);
+  // Three people: the middle one goes in the big pane on top, the others below (pane order).
+  const paneOf = (faceIdx: number) => (n === 3 ? (faceIdx === 1 ? 0 : faceIdx === 0 ? 1 : 2) : faceIdx);
+  const aspectOf = (faceIdx: number) => {
+    const pane = autoSplitPane(n, paneOf(faceIdx));
+    return ((outputWidth * pane.w) / (outputHeight * pane.h)) / (sourceWidth / sourceHeight);
+  };
+  const aspect = aspectOf(0);
   if (!finitePositive(aspect) || faces.some((f) => ![f.x, f.y, f.w, f.h].every(Number.isFinite) || f.w <= 0 || f.h <= 0
     || f.x < 0 || f.y < 0 || f.x + f.w > 1 || f.y + f.h > 1)) return null;
   const crops: AutoSplitCrop[] = [];
   for (let i = 0; i < n; i++) {
     const face = faces[i];
     const c = center(face);
+    const aspect = aspectOf(i);
     // Room between the neighbours (a little overlap with their shoulders is fine, not their faces).
     const left = i > 0 ? faces[i - 1].x + faces[i - 1].w * 0.9 : 0;
     const right = i < n - 1 ? faces[i + 1].x + faces[i + 1].w * 0.1 : 1;
@@ -216,7 +224,7 @@ function buildGroupCrops(
     for (let j = 0; j < n; j++) if (j !== i && autoSplitRectsOverlap(crop, expandFace(faces[j], -0.2))) return null;
     crops.push(crop);
   }
-  return crops;
+  return n === 3 ? [crops[1], crops[0], crops[2]] : crops;
 }
 
 /** No identity reassignment across crossings or large camera/subject jumps. */

@@ -196,7 +196,7 @@ const LAYOUTS: Array<{ id: NonNullable<ClipEdits['layout']>; label: string; hint
   { id: 'standard', label: 'Fill', hint: 'Speaker fills the frame' },
   { id: 'boxed', label: 'Boxed', hint: 'Framed video on black' },
   { id: 'split-2h', label: '2 speakers', hint: 'Stacked top / bottom' },
-  { id: 'split-3', label: '3 speakers', hint: 'Stacked in thirds' },
+  { id: 'split-3', label: '3 speakers', hint: 'One on top, two below' },
   { id: 'split-4', label: '4 speakers', hint: '2×2 grid' },
   { id: 'pip', label: 'Screen + face', hint: 'Content top, speaker below' },
   { id: 'gameplay', label: 'Gameplay', hint: 'Facecam top, game below' },

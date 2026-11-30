@@ -51,5 +51,5 @@ export function needsLayoutCheck(clip: ClipData | null | undefined, exp: Partial
 }
 
 /** Bump the version when detection improves: clips checked before are checked again (hand edits kept). */
-const DETECT_VERSION = 'v3';
+const DETECT_VERSION = 'v4'; // v4: three people = one on top, two below
 export function choicesKey(choices: readonly string[]): string { return `${DETECT_VERSION}:${[...choices].sort().join(',')}`; }

@@ -47,7 +47,7 @@ function defaultCenters(layout: EditableLayout): Array<{ x: number; y: number }>
     case 'gameplay': return [{ x: 0.85, y: 0.2 }, { x: 0.5, y: 0.5 }];
     case 'split-2v':
     case 'split-2h': return [{ x: 0.25, y: 0.45 }, { x: 0.75, y: 0.45 }];
-    case 'split-3': return [{ x: 1 / 6, y: 0.45 }, { x: 0.5, y: 0.45 }, { x: 5 / 6, y: 0.45 }];
+    case 'split-3': return [{ x: 0.5, y: 0.45 }, { x: 1 / 6, y: 0.45 }, { x: 5 / 6, y: 0.45 }];
     case 'split-4': return [{ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.25 }, { x: 0.25, y: 0.75 }, { x: 0.75, y: 0.75 }];
   }
 }
@@ -84,9 +84,9 @@ function getRegionDefs(layout: EditableLayout, split = 0.32): RegionDef[] {
       ];
     case 'split-3':
       return [
-        { label: 'Top (Speaker 1)', out: { x: 0, y: 0, w: 1, h: 1 / 3 } },
-        { label: 'Middle (Speaker 2)', out: { x: 0, y: 1 / 3, w: 1, h: 1 / 3 } },
-        { label: 'Bottom (Speaker 3)', out: { x: 0, y: 2 / 3, w: 1, h: 1 / 3 } },
+        { label: 'Top (main speaker)', out: { x: 0, y: 0, w: 1, h: 0.5 } },
+        { label: 'Bottom left', out: { x: 0, y: 0.5, w: 0.5, h: 0.5 } },
+        { label: 'Bottom right', out: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } },
       ];
     case 'split-4':
       return [

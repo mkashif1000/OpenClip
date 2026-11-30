@@ -167,7 +167,8 @@ function renderer() {
   const images = [], subtitles = [], fills = [];
   const geometry = { SPLIT_LAYOUTS: new Set(), getSplitRegions: () => [],
     getBoxRect: (w, h) => ({ x: 0, y: 0, w, h, radius: 0 }), roundRect() {},
-    layoutSegmentAt: () => null, layoutSeam: () => null, screenLayoutPanes: () => null, screenSplitOf: () => 0.32, fillFocusAt: () => null };
+    layoutSegmentAt: () => null, layoutSeam: () => null, screenLayoutPanes: () => null, screenSplitOf: () => 0.32, fillFocusAt: () => null,
+    segmentPanes: () => ({ panes: [], lines: [], seam: null }) };
   const { renderFrame } = loadTs('canvasRenderer.ts', {
     '@viral-clipper/shared/rendering/subtitleConfig': { subtitleStyleFromConfig: style => ({ ...style }) },
     '@viral-clipper/shared/rendering/titleConfig': { titleStyleFromConfig: style => style },
@@ -176,6 +177,7 @@ function renderer() {
       drawSubtitleOverlay: (_ctx, _entries, _time, _start, style) => subtitles.push(style),
     },
     '@viral-clipper/shared/rendering/geometry': geometry,
+    '@/lib/layoutLook': { layoutLookFrom: () => ({}) },
     '@viral-clipper/shared/rendering/scale': { scaleSubtitleConfig: style => style, scaleTitleConfig: style => style },
     '@viral-clipper/shared/rendering/frames': { drawPostFrame() {}, drawPostMediaBorder() {}, frameBackground: () => '#000', isPostFrame: () => false },
     '@viral-clipper/shared/rendering/captionExtras': { autoZoomAt: () => 1, keywordSet: () => new Set(), censorText: (t) => t },
@@ -388,12 +390,14 @@ test('three and four people split only when allowed, left to right, and each pan
     for (let i = 1; i < n; i++) assert.ok(picked[i].x > picked[i - 1].x, 'sorted left to right');
     const crops = policy.buildAutoSplitCrops(picked, 1920, 1080, 1080, 1920);
     assert.ok(crops && crops.length === n, `${n} crops`);
-    const pane = policy.autoSplitPane(n);
+    // Crops come in pane order; three people: the middle one on top, then left and right below.
+    const faceOf = (i) => (n === 3 ? [1, 0, 2][i] : i);
     crops.forEach((c, i) => {
+      const pane = policy.autoSplitPane(n, i);
       assert.ok(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1 + 1e-9 && c.y + c.h <= 1 + 1e-9, 'inside the frame');
       assert.ok(Math.abs((c.w * 1920) / (c.h * 1080) - (1080 * pane.w) / (1920 * pane.h)) < 1e-6, 'pane aspect');
-      assert.ok(policy.autoSplitRectsOverlap(c, picked[i]), 'own face in the pane');
-      picked.forEach((f, j) => { if (j !== i) assert.equal(policy.autoSplitRectsOverlap(c, { x: f.x + f.w * 0.2, y: f.y + f.h * 0.2, w: f.w * 0.6, h: f.h * 0.6 }), false, 'no other face'); });
+      assert.ok(policy.autoSplitRectsOverlap(c, picked[faceOf(i)]), 'own face in the pane');
+      picked.forEach((f, j) => { if (j !== faceOf(i)) assert.equal(policy.autoSplitRectsOverlap(c, { x: f.x + f.w * 0.2, y: f.y + f.h * 0.2, w: f.w * 0.6, h: f.h * 0.6 }), false, 'no other face'); });
     });
   }
   // Four allowed, but a fifth confident face (a crowd) cancels the split.

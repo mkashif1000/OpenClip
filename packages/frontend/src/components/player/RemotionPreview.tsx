@@ -1,3 +1,4 @@
+import { layoutLookFrom } from '@/lib/layoutLook';
 import { withVideoGrade } from '@viral-clipper/shared/compositions';
 import { hasVideoGrade, videoGradeFilter, videoVignette } from '@viral-clipper/shared/rendering/videoGrade';
 import { pickLookExport } from '@/types';
@@ -209,7 +210,7 @@ export function RemotionPreview({
       zoomOrigin: focusOnScreen(frameFocus, sourceAspect, compWidth / compHeight) } : {}),
     // Automatic layout: split stretches drawn over the normal video (vertical output only, like the export).
     ...(!boxed && !splitLayout && clip?.edits?.layoutSegments?.length && compHeight > compWidth
-      ? { layoutSegments: clip.edits.layoutSegments, centerCaptionsOnSplit: !!exp.auto_split_center_captions, sourceAspect } : {}),
+      ? { layoutSegments: clip.edits.layoutSegments, centerCaptionsOnSplit: !!exp.auto_split_center_captions, sourceAspect, layoutLook: layoutLookFrom(exp) } : {}),
     // MultiSplitComposition needs the layout name to pick its regions.
     ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),

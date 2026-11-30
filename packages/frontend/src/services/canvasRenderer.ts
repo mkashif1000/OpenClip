@@ -33,7 +33,9 @@ function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: num
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
 import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfig';
 import { drawGlowBg, drawHud, gradeFilter, type BrollFit, type BrollGrade } from '@viral-clipper/shared/rendering/brollFx';
-import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, layoutSeam, screenLayoutPanes, screenSplitOf, fillFocusAt, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
+import { segmentPanes } from '@viral-clipper/shared/rendering/geometry';
+import { layoutLookFrom } from '@/lib/layoutLook';
+import { getSplitRegions, SPLIT_LAYOUTS, getBoxRect, getRegionRect, getPipRegions, roundRect, coverCrop, layoutSegmentAt, fillFocusAt, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 export { getSplitRegions, SPLIT_LAYOUTS, type LayoutType } from '@viral-clipper/shared/rendering/geometry';
 
 /** Anything the renderer can sample pixels from (element, decoded frame, bitmap). */
@@ -148,17 +150,14 @@ export function renderFrame(job: FrameRenderJob): void {
     // Automatic layout, this stretch: the same regions and crops as the preview.
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-    if (segmentSplit.layout === 'screen') {
-      // Same panes as the preview: the whole screen box (never zoomed), the camera fills the rest.
-      const { w: svw, h: svh } = sourceSize(video);
-      const sc = screenLayoutPanes(segmentSplit, svw / svh, width, height);
-      for (const p of [sc.screen, sc.camera]) {
-        drawCroppedRegion(ctx, video, { x: p.src.x * 100, y: p.src.y * 100, width: p.src.w * 100, height: p.src.h * 100 }, p.out.x, p.out.y, p.out.w, p.out.h);
-      }
-      if (sc.mask) { ctx.fillStyle = '#000'; ctx.fillRect(sc.mask.x, sc.mask.y, sc.mask.w, sc.mask.h); }
-    } else {
-      drawSplitLayout(ctx, video, segmentSplit.layout as LayoutType, width, height, faceCenter, segmentSplit.crops);
+    // Same panes, floating boxes and divider lines as the preview (segmentPanes).
+    const { w: svw, h: svh } = sourceSize(video);
+    const look = layoutLookFrom(styleConfig.export);
+    const sp = segmentPanes(segmentSplit, svw / svh, width, height, look);
+    for (const p of sp.panes) {
+      drawCroppedRegion(ctx, video, { x: p.src.x * 100, y: p.src.y * 100, width: p.src.w * 100, height: p.src.h * 100 }, p.out.x, p.out.y, p.out.w, p.out.h);
     }
+    if (sp.lines.length) { ctx.fillStyle = look.divider?.color ?? '#fff'; for (const l of sp.lines) ctx.fillRect(l.x, l.y, l.w, l.h); }
   } else if ((layoutType === 'hybrid') && relativeTime >= pipStartSec && relativeTime <= pipEndSec && pipConfig) {
     drawPIPLayout(ctx, video, pipConfig, width, height, faceCenter);
   } else if (layoutType === 'pip' && pipConfig) {
@@ -302,8 +301,8 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.emojis = clip.emojis;
       if (clip.word_times) captionStyle.wordTimes = clip.word_times;
     }
-    const segmentSeam = !segmentSplit ? null : segmentSplit.layout === 'screen'
-      ? screenSplitOf(segmentSplit, sourceSize(video).w / sourceSize(video).h, width / height) : layoutSeam(segmentSplit.layout);
+    const segmentSeam = !segmentSplit ? null
+      : segmentPanes(segmentSplit, sourceSize(video).w / sourceSize(video).h, width, height, layoutLookFrom(styleConfig.export)).seam;
     const seamY = segmentSeam !== null ? segmentSeam * height : autoSplitSeam;
     if (seamY !== null && styleConfig.export?.auto_split_center_captions === true) {
       // An ephemeral visual-center anchor, not a persisted last-line baseline.

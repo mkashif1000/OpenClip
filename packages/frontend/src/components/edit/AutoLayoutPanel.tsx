@@ -15,7 +15,7 @@ export function LayoutGlyph({ id, className }: { id: AutoLayout; className?: str
   const body = (() => {
     switch (id) {
       case 'split-2h': return <><div className={cn(pane, 'flex-1 opacity-70')} /><div className={cn(pane, 'flex-1 opacity-40')} /></>;
-      case 'split-3': return <><div className={cn(pane, 'flex-1 opacity-70')} /><div className={cn(pane, 'flex-1 opacity-50')} /><div className={cn(pane, 'flex-1 opacity-35')} /></>;
+      case 'split-3': return <><div className={cn(pane, 'flex-1 opacity-70')} /><div className="flex flex-1 gap-[2px]"><div className={cn(pane, 'flex-1 opacity-50')} /><div className={cn(pane, 'flex-1 opacity-35')} /></div></>;
       case 'split-4': return <div className="grid flex-1 grid-cols-2 gap-[2px]"><div className={cn(pane, 'opacity-70')} /><div className={cn(pane, 'opacity-55')} /><div className={cn(pane, 'opacity-45')} /><div className={cn(pane, 'opacity-35')} /></div>;
       case 'screen': return <><div className={cn(pane, 'h-[30%] opacity-35')} /><div className={cn(pane, 'flex-1 opacity-70')} /></>;
       case 'gameplay': return <><div className={cn(pane, 'mx-auto h-[30%] w-[64%] opacity-70')} /><div className={cn(pane, 'flex-1 opacity-35')} /></>;

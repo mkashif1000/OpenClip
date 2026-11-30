@@ -495,6 +495,16 @@ export interface ExportSettings {
   auto_translate?: string;
   /** Brand kit: with several music tracks, let the AI pick one per clip ('ai'), or use the selected one ('one'). */
   music_pick?: 'ai' | 'one';
+  /** Automatic layouts (brand kit): gameplay face cam across the top or floating over the game. */
+  gameplay_cam?: 'top' | 'float';
+  /** Screen share: the host underneath or floating over the screen. */
+  screen_cam?: 'bottom' | 'float';
+  /** The floating camera box: centre and width (% of the frame). */
+  cam_box?: { x: number; y: number; w: number };
+  /** Screen share, host underneath: how much of the frame the host gets (0.25–0.72). */
+  screen_cam_share?: number;
+  /** A line where layout panes meet (and around a floating box). */
+  layout_divider?: { color: string; px: number };
 }
 
 export interface StyleConfig {
@@ -713,6 +723,7 @@ export const KIT_EXPORT_KEYS = [
   'text_labels', 'caption_watermark',
   'intro_card', 'intro_text', 'intro_seconds', 'outro_card', 'outro_text', 'outro_handle', 'outro_seconds', 'card_text_color', 'card_accent', 'card_dim',
   'auto_translate', 'music_pick',
+  'gameplay_cam', 'screen_cam', 'cam_box', 'screen_cam_share', 'layout_divider',
 ] as const;
 
 /** Export fields that belong to a template's LOOK (geometry + frame), as

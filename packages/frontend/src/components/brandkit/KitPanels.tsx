@@ -90,6 +90,76 @@ export function AutoEditsPanel() {
   );
 }
 
+const CORNERS: Array<{ id: string; label: string; x: number; y: number }> = [
+  { id: 'tl', label: 'Top left', x: 24, y: 15 }, { id: 'tr', label: 'Top right', x: 76, y: 15 },
+  { id: 'bl', label: 'Bottom left', x: 24, y: 70 }, { id: 'br', label: 'Bottom right', x: 76, y: 70 },
+];
+
+/** How the layouts look: where the camera goes in gameplay and screen share, the floating box, divider lines. */
+export function LayoutLookPanel() {
+  const [exp, set] = useExport();
+  const box = exp.cam_box ?? { x: 76, y: 15, w: 40 };
+  const anyFloat = exp.gameplay_cam === 'float' || exp.screen_cam === 'float';
+  const corner = CORNERS.find((c) => Math.abs(c.x - box.x) < 3 && Math.abs(c.y - box.y) < 3)?.id;
+  const share = exp.screen_cam_share ?? 0.68;
+  const div = exp.layout_divider;
+  const row = 'grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs text-text-muted';
+  return (
+    <div className="space-y-4 border-t border-white/[0.07] pt-4">
+      <p className="text-xs leading-5 text-text-dim">
+        Two people: stacked top and bottom. Three: one large on top, two below. Four: a 2×2 grid.
+        Move any box per clip with Move boxes in Edit.
+      </p>
+      <div>
+        <p className="mb-1.5 text-xs text-text-muted">Gameplay: the player’s camera</p>
+        <div role="radiogroup" aria-label="Gameplay camera" className="flex flex-wrap gap-1.5">
+          <button type="button" role="radio" aria-checked={exp.gameplay_cam !== 'float'} onClick={() => set({ gameplay_cam: undefined })} className={chip(exp.gameplay_cam !== 'float')}>Across the top</button>
+          <button type="button" role="radio" aria-checked={exp.gameplay_cam === 'float'} onClick={() => set({ gameplay_cam: 'float' })} className={chip(exp.gameplay_cam === 'float')}>Small box over the game</button>
+        </div>
+      </div>
+      <div>
+        <p className="mb-1.5 text-xs text-text-muted">Screen share: the host</p>
+        <div role="radiogroup" aria-label="Screen share host" className="flex flex-wrap gap-1.5">
+          <button type="button" role="radio" aria-checked={exp.screen_cam !== 'float'} onClick={() => set({ screen_cam: undefined })} className={chip(exp.screen_cam !== 'float')}>Below the screen</button>
+          <button type="button" role="radio" aria-checked={exp.screen_cam === 'float'} onClick={() => set({ screen_cam: 'float' })} className={chip(exp.screen_cam === 'float')}>Small box over the screen</button>
+        </div>
+        {exp.screen_cam !== 'float' && (
+          <label className={cn(row, 'mt-2.5')}>
+            Host gets
+            <input type="range" min={30} max={72} value={Math.round(share * 100)} onChange={(e) => set({ screen_cam_share: Number(e.target.value) / 100 })} aria-label="How much of the frame the host gets" className="accent-[var(--color-accent)]" />
+            <span className="w-16 text-right tabular-nums">{Math.round(share * 100)}%{Math.abs(share - 1 / 3) < 0.03 ? ' (⅓)' : ''}</span>
+          </label>
+        )}
+      </div>
+      {anyFloat && (
+        <div>
+          <p className="mb-1.5 text-xs text-text-muted">Floating box</p>
+          <div role="radiogroup" aria-label="Where the box goes" className="grid grid-cols-2 gap-1.5">
+            {CORNERS.map((c) => (
+              <button key={c.id} type="button" role="radio" aria-checked={corner === c.id} onClick={() => set({ cam_box: { ...box, x: c.x, y: c.y } })} className={chip(corner === c.id)}>{c.label}</button>
+            ))}
+          </div>
+          <div className="mt-2.5 space-y-2">
+            <label className={row}>Left–right<input type="range" min={10} max={90} value={box.x} onChange={(e) => set({ cam_box: { ...box, x: Number(e.target.value) } })} aria-label="Box left to right" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.x}%</span></label>
+            <label className={row}>Top–bottom<input type="range" min={8} max={92} value={box.y} onChange={(e) => set({ cam_box: { ...box, y: Number(e.target.value) } })} aria-label="Box top to bottom" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.y}%</span></label>
+            <label className={row}>Size<input type="range" min={20} max={70} value={box.w} onChange={(e) => set({ cam_box: { ...box, w: Number(e.target.value) } })} aria-label="Box size" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.w}%</span></label>
+          </div>
+        </div>
+      )}
+      <SwitchRow label="Divider line" desc="A line where the boxes meet, and around a floating box." checked={!!div && div.px > 0}
+        onChange={(v) => set({ layout_divider: v ? { color: div?.color ?? '#FFFFFF', px: div?.px || 6 } : undefined })}>
+        <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+          <label className="flex items-center gap-1.5">Colour <input type="color" value={div?.color ?? '#FFFFFF'} onChange={(e) => set({ layout_divider: { px: div?.px || 6, color: e.target.value } })} aria-label="Divider colour" className="h-7 w-8 bg-transparent" /></label>
+          <label className="flex flex-1 items-center gap-1.5">Thickness
+            <input type="range" min={2} max={24} value={div?.px ?? 6} onChange={(e) => set({ layout_divider: { color: div?.color ?? '#FFFFFF', px: Number(e.target.value) } })} aria-label="Divider thickness" className="flex-1 accent-[var(--color-accent)]" />
+            <span className="w-8 text-right tabular-nums">{div?.px ?? 6}px</span>
+          </label>
+        </div>
+      </SwitchRow>
+    </div>
+  );
+}
+
 const SHAPES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'match_source', label: '9:16', hint: 'TikTok, Reels, Shorts' },
   { id: 'square', label: '1:1', hint: 'Feed' },
@@ -134,6 +204,7 @@ export function SizesPanel({ layouts = true }: { layouts?: boolean }) {
           <AutoLayoutChoices compact />
         </div>
       )}
+      {layouts && <LayoutLookPanel />}
     </div>
   );
 }

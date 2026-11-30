@@ -91,3 +91,37 @@ test('the segment at a time, and the screen-share layout regions', () => {
   assert.equal(regions[0].out.h + regions[1].out.h, 1);
   assert.equal(geometry.layoutSeam('screen'), geometry.SCREEN_PANE_H);
 });
+
+test('three people: one large on top, two side by side below, filling the frame', () => {
+  const r = geometry.getSplitRegions('split-3');
+  assert.deepEqual(r.map((x) => x.out), [{ x: 0, y: 0, w: 1, h: 0.5 }, { x: 0, y: 0.5, w: 0.5, h: 0.5 }, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }]);
+  assert.equal(geometry.layoutSeam('split-3'), 0.5);
+  const q = geometry.getSplitRegions('split-4').map((x) => x.out);
+  assert.equal(q.length, 4); assert.ok(q.every((o) => o.w === 0.5 && o.h === 0.5), 'four equal boxes');
+});
+
+test('panes: same picture for preview and export, floating boxes, divider lines', () => {
+  const W = 1080, H = 1920, A = 16 / 9;
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  // Three people with a divider: one line across, one down the bottom half.
+  const s3 = geometry.segmentPanes({ start: 0, end: 5, layout: 'split-3' }, A, W, H, { divider: { color: '#fff', px: 6 } });
+  assert.equal(s3.panes.length, 3);
+  const across = s3.lines.filter((l) => near(l.y + l.h / 2, 960));
+  assert.equal(across.reduce((n, l) => n + l.w, 0), 1080, 'line all the way across the middle');
+  assert.ok(s3.lines.some((l) => near(l.x + l.w / 2, 540) && l.y === 960), 'line between the two below');
+  // Gameplay, floating: the game fills the frame, the camera box sits where asked, drawn last.
+  const g = geometry.segmentPanes({ start: 0, end: 5, layout: 'gameplay' }, A, W, H, { gameplayCam: 'float', camBox: { x: 24, y: 15, w: 40 } });
+  assert.deepEqual(g.panes[0].out, { x: 0, y: 0, w: W, h: H });
+  assert.ok(g.panes[1].float && near(g.panes[1].out.w, 432) && near(g.panes[1].out.x + g.panes[1].out.w / 2, 0.24 * W));
+  assert.equal(g.seam, null);
+  // Screen share, floating host: the whole screen fits the width, never zoomed.
+  const sc = geometry.segmentPanes({ start: 0, end: 5, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.02, y: 0.62, w: 0.35, h: 0.34 }] }, A, W, H, { screenCam: 'float' });
+  assert.ok(near(sc.panes[0].out.w, W) && near(sc.panes[0].out.h, W / A));
+  assert.deepEqual(sc.panes[0].src, { x: 0, y: 0, w: 1, h: 1 });
+  // Screen share, host below with a third of the frame: screen pane is two thirds high.
+  const third = geometry.segmentPanes({ start: 0, end: 5, layout: 'screen', crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.02, y: 0.62, w: 0.35, h: 0.34 }] }, A, W, H, { screenCamShare: 0.34 });
+  assert.ok(Math.abs(third.seam - 0.62) < 0.05, `screen pane ~ two thirds (got ${third.seam})`);
+  // Boxes moved by hand keep their own shape.
+  const edited = geometry.segmentPanes({ start: 0, end: 5, layout: 'screen', edited: true, crops: [{ x: 0, y: 0, w: 1, h: 1 }, { x: 0.02, y: 0.62, w: 0.35, h: 0.34 }] }, A, W, H, { screenCamShare: 0.34 });
+  assert.ok(Math.abs(edited.seam - 0.32) < 0.01);
+});

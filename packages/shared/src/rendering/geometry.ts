@@ -112,12 +112,12 @@ export function getSplitRegions(
         { out: { x: 0, y: 0.5, w: 1, h: 0.5 }, src: { x: 0.5, y: 0.1, w: 0.5, h: 0.8 } },
       ];
     case 'split-3':
-      // Three speakers stacked in thirds (vertical video): left, middle and
-      // right person of a wide panel shot, top to bottom.
+      // Three people: one large across the top (the main speaker; the middle
+      // person by default), the other two side by side underneath.
       return [
-        { out: { x: 0, y: 0, w: 1, h: 1 / 3 }, src: { x: 0, y: 0.1, w: 1 / 3, h: 0.6 } },
-        { out: { x: 0, y: 1 / 3, w: 1, h: 1 / 3 }, src: { x: 1 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
-        { out: { x: 0, y: 2 / 3, w: 1, h: 1 / 3 }, src: { x: 2 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
+        { out: { x: 0, y: 0, w: 1, h: 0.5 }, src: { x: 1 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
+        { out: { x: 0, y: 0.5, w: 0.5, h: 0.5 }, src: { x: 0, y: 0.1, w: 1 / 3, h: 0.6 } },
+        { out: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, src: { x: 2 / 3, y: 0.1, w: 1 / 3, h: 0.6 } },
       ];
     case 'split-4':
       return [
@@ -234,7 +234,7 @@ export function layoutSegmentAt(segments: readonly LayoutSegment[] | null | unde
 export function layoutSeam(layout: AutoLayout, split?: number): number | null {
   switch (layout) {
     case 'split-2h': return 0.5;
-    case 'split-3': return 2 / 3;
+    case 'split-3': return 0.5;
     case 'split-4': return 0.5;
     case 'screen': return clampSplit(split);
     case 'gameplay': return 0.35;
@@ -295,4 +295,91 @@ export function screenAreaForCameraShare(area: Rect01, cameraShare: number, sour
   if (w > 1) { w = 1; h = Math.min(1, (w * sourceAspect) / wantAspect); }
   const cx = area.x + area.w / 2, cy = area.y + area.h / 2;
   return { x: Math.min(1 - w, Math.max(0, cx - w / 2)), y: Math.min(1 - h, Math.max(0, cy - h / 2)), w, h };
+}
+
+/** How the automatic layouts look (brand kit): floating camera boxes, host share and divider lines. */
+export interface LayoutLook {
+  /** Gameplay: face cam across the top ('top', default) or a small box floating over the game ('float'). */
+  gameplayCam?: 'top' | 'float';
+  /** Screen share: the host underneath ('bottom', default) or a small box floating over the screen ('float'). */
+  screenCam?: 'bottom' | 'float';
+  /** The floating box: centre (% of the frame) and width (% of the frame width). */
+  camBox?: { x: number; y: number; w: number };
+  /** Screen share with the host underneath: how much of the frame the host gets (0.25–0.72). */
+  screenCamShare?: number;
+  /** A line where panes meet (and around a floating box): colour and thickness (px on a 1080-wide frame). */
+  divider?: { color: string; px: number } | null;
+}
+
+export const DEFAULT_CAM_BOX = { x: 76, y: 15, w: 40 };
+
+/** One pane, in output pixels, with its source crop. `float` = drawn over the others with a border. */
+export interface Pane { out: Rect01; src: Rect01; float?: boolean }
+
+/**
+ * Everything one automatic-layout stretch draws, in drawing order, in pixels:
+ * the panes, the divider lines, and the seam (for captions), so the preview
+ * and the export draw exactly the same picture.
+ */
+export function segmentPanes(seg: LayoutSegment, sourceAspect: number, W: number, H: number, look: LayoutLook = {}): {
+  panes: Pane[]; lines: Rect01[]; seam: number | null;
+} {
+  const box = look.camBox ?? DEFAULT_CAM_BOX;
+  const floatBox = (camSrc: Rect01): Rect01 => {
+    const camAspect = Math.max(0.5, Math.min(2.4, (camSrc.w * sourceAspect) / Math.max(0.01, camSrc.h)));
+    const w = (Math.max(15, Math.min(90, box.w)) / 100) * W, h = w / camAspect;
+    const cx = (box.x / 100) * W, cy = (box.y / 100) * H;
+    return { x: Math.min(W - w, Math.max(0, cx - w / 2)), y: Math.min(H - h, Math.max(0, cy - h / 2)), w, h };
+  };
+  let panes: Pane[] = [];
+  let seam: number | null = null;
+
+  if (seg.layout === 'screen') {
+    const area = seg.crops?.[0] ?? FULL01;
+    const cam = seg.crops?.[1] ?? DEFAULT_CAM;
+    if (look.screenCam === 'float') {
+      // The whole screen, as wide as the frame and centred; the host floats over it.
+      const areaAspect = (area.w * sourceAspect) / area.h;
+      let w = W, h = W / areaAspect;
+      if (h > H) { h = H; w = H * areaAspect; }
+      const out = floatBox(cam);
+      panes = [{ out: { x: (W - w) / 2, y: (H - h) / 2, w, h }, src: area }, { out, src: coverCrop(cam, sourceAspect, out.w / out.h), float: true }];
+    } else {
+      // A brand-kit host share applies unless the boxes were set by hand.
+      const sized = look.screenCamShare && !seg.edited
+        ? { ...seg, crops: [screenAreaForCameraShare(area, look.screenCamShare, sourceAspect, W / H), cam] } : seg;
+      const sc = screenLayoutPanes(sized, sourceAspect, W, H);
+      panes = [sc.screen, sc.camera];
+      seam = sc.seam;
+    }
+  } else if (seg.layout === 'gameplay' && look.gameplayCam === 'float') {
+    const regions = getSplitRegions('gameplay');
+    const cam = seg.crops?.[0] ?? regions[0].src, game = seg.crops?.[1] ?? regions[1].src;
+    const out = floatBox(cam);
+    panes = [{ out: { x: 0, y: 0, w: W, h: H }, src: coverCrop(game, sourceAspect, W / H) }, { out, src: coverCrop(cam, sourceAspect, out.w / out.h), float: true }];
+  } else if (seg.layout !== 'fill') {
+    panes = getSplitRegions(seg.layout).map((r, i) => {
+      const out = getRegionRect(r.out, W, H);
+      return { out, src: coverCrop(seg.crops?.[i] ?? r.src, sourceAspect, out.w / out.h) };
+    });
+    seam = layoutSeam(seg.layout, seg.split);
+  }
+
+  // Divider lines: on every inside edge of a pane, and all round a floating box.
+  const lines: Rect01[] = [];
+  const d = look.divider;
+  if (d && d.px > 0 && panes.length > 1) {
+    const t = Math.max(1, (d.px * W) / 1080);
+    for (const p of panes) {
+      const o = p.out;
+      if (p.float) {
+        lines.push({ x: o.x - t, y: o.y - t, w: o.w + 2 * t, h: t }, { x: o.x - t, y: o.y + o.h, w: o.w + 2 * t, h: t },
+          { x: o.x - t, y: o.y, w: t, h: o.h }, { x: o.x + o.w, y: o.y, w: t, h: o.h });
+        continue;
+      }
+      if (o.y > 1 && o.y < H - 1) lines.push({ x: o.x, y: o.y - t / 2, w: o.w, h: t });
+      if (o.x > 1 && o.x < W - 1) lines.push({ x: o.x - t / 2, y: o.y, w: t, h: o.h });
+    }
+  }
+  return { panes, lines, seam };
 }
