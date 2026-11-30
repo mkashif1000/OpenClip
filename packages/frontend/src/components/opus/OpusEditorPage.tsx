@@ -5,7 +5,7 @@ import {
   Captions, FolderOpen, Palette, Film, Shuffle, Type,
   SunMedium, Volume2, ChevronLeft, ChevronRight, X, Check, Loader2,
   CheckCircle2, FileCode2, LayoutGrid, PanelBottomClose, PanelBottomOpen,
-  Plus, Pencil, RotateCcw, Copy, CopyPlus, SlidersHorizontal, AudioLines,
+  Pencil, RotateCcw, Copy, CopyPlus, SlidersHorizontal, AudioLines,
   Crosshair, Scissors,
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
@@ -28,7 +28,8 @@ import { ClipCheckup } from '@/components/edit/ClipCheckup';
 import { BrollPanel } from '@/components/edit/BrollPanel';
 import { SfxPanel, SfxPreviewPlayer, SoundDrop } from '@/components/edit/SfxPanel';
 import { VoiceOverTool } from '@/components/edit/VoiceOverTool';
-import { HookTool } from '@/components/edit/HookTool';
+import { TextsTool } from '@/components/edit/TextsTool';
+import { useImageRatio } from '@/lib/useImageRatio';
 import { LowerThirdsTool } from '@/components/edit/LowerThirdsTool';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
 import { FollowPicker } from '@/components/edit/FollowPicker';
@@ -351,6 +352,7 @@ export function OpusEditorPage() {
       ?? (project?.music_tracks ?? []).find((t) => t.selected) ?? null);
   const musicBlobUrl = useOpfsUrl(selectedTrack?.path ?? null);
   const logoBlobUrl = useOpfsUrl(project?.logo_config?.file_id ?? null);
+  const logoRatio = useImageRatio(logoBlobUrl);
 
   // B-roll blob URLs
   const brollFileKey = (clip?.edits?.brolls ?? []).map((b) => `${b.id}:${b.fileId}:${b.bigWord ? 1 : 0}`).join('|');
@@ -1478,6 +1480,7 @@ export function OpusEditorPage() {
                     aspect={formatAspect(exportStyles.format)}
                     clip={clip}
                     relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS}
+                    logo={project.logo_config && logoBlobUrl ? { x: project.logo_config.x ?? 50, y: project.logo_config.y ?? 85, size: project.logo_config.size ?? 15, ratio: logoRatio } : null}
                   />
                 )}
                 <button
@@ -1597,8 +1600,6 @@ export function OpusEditorPage() {
                 {railTool === 'transitions' && (
                   <div className="space-y-4">
                     <QuickSwitch label="Fade transitions" desc="Smooth fade in/out and dips around B-roll" checked={!!exportStyles.fade_transitions} onChange={(v) => setExportSettings({ fade_transitions: v })} />
-                    <QuickSwitch label="Intro hook card" desc="Title card over opening 1.6s" checked={!!exportStyles.intro_card} onChange={(v) => setExportSettings({ intro_card: v })} />
-                    <QuickSwitch label="Outro CTA card" desc="Call to action over final 2s" checked={!!exportStyles.outro_card} onChange={(v) => setExportSettings({ outro_card: v })} />
                     <div>
                       <p className="mb-2 text-xs font-medium text-text-muted">Default B-roll transition</p>
                       <div className="grid grid-cols-3 gap-1.5">
@@ -1628,11 +1629,8 @@ export function OpusEditorPage() {
                     <ToolSection id="title-style" title="Title style" hint="Font, colours, size and position · every clip">
                       <TitlePanel history={studioHistory} clip={clip} />
                     </ToolSection>
-                    <ToolSection id="hook" title="Opening hook" hint="A line over the first seconds" defaultOpen={!!clip.edits?.hook}>
-                      <HookTool clip={clip} updateEdits={updateEdits} bare />
-                    </ToolSection>
-                    <ToolSection id="overlays" title="Text on screen" hint="Labels, stats, jokes" defaultOpen={!!clip.edits?.textOverlays?.length}>
-                      <TextOverlaysInline clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
+                    <ToolSection id="texts" title="Texts" hint="Hooks, labels, stats: as many as you like, each with its own time" defaultOpen>
+                      <TextsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
                     </ToolSection>
                     <ToolSection id="lower-thirds" title="Name tags & places" hint="Who’s talking, where you are">
                       <LowerThirdsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
@@ -2168,45 +2166,3 @@ function PostCaptionInline({ clip }: { clip: ClipData }) {
   );
 }
 
-function TextOverlaysInline({ clip, getPlayhead, updateEdits }: { clip: ClipData; getPlayhead: () => number; updateEdits: (p: Partial<ClipEdits>) => Promise<void> }) {
-  const items = clip.edits?.textOverlays ?? [];
-  const save = (next: typeof items) => void updateEdits({ textOverlays: next.length ? next : undefined });
-  const rel = (t: number) => Math.max(0, t - clip.start_time);
-  const add = () => {
-    const start = Math.min(Math.max(getPlayhead(), clip.start_time), clip.end_time - 0.5);
-    save([...items, { id: Math.random().toString(36).slice(2, 9), text: 'Your text', start, end: Math.min(start + 3, clip.end_time), y: 34, look: 'bold' }]);
-  };
-  return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between">
-        <p className="text-xs font-semibold text-text-muted">Text overlays</p>
-        <button type="button" onClick={add} className="inline-flex items-center gap-1 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-black">
-          <Plus className="h-3 w-3" /> Add text
-        </button>
-      </div>
-      {items.map((o) => {
-        const patch = (p: Partial<typeof o>) => save(items.map((x) => (x.id === o.id ? { ...x, ...p } : x)));
-        return (
-          <div key={o.id} className="space-y-1.5 rounded-xl border border-border bg-panel p-2.5">
-            <div className="flex gap-1.5">
-              <input value={o.text} onChange={(e) => patch({ text: e.target.value })}
-                className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-xs text-text outline-none" />
-              <button type="button" onClick={() => save(items.filter((x) => x.id !== o.id))} className="px-1 text-text-muted hover:text-red-400">×</button>
-            </div>
-            <div className="flex items-center gap-1.5 text-[11px] text-text-muted">
-              <span>{rel(o.start).toFixed(1)}s–{rel(o.end).toFixed(1)}s</span>
-              <div className="ml-auto flex gap-1">
-                {(['bold', 'pill', 'subtle'] as const).map((look) => (
-                  <button key={look} type="button" onClick={() => patch({ look })}
-                    className={cn('rounded px-1.5 py-0.5 text-[10px] capitalize', o.look === look ? 'bg-accent text-black' : 'bg-panel-light text-text')}>
-                    {look}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}

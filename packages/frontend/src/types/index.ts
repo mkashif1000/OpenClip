@@ -148,7 +148,8 @@ export interface ClipEdits {
   /** Name tags and location cards (source seconds). */
   lowerThirds?: import('@viral-clipper/shared/rendering/lowerThirds').LowerThirdItem[];
   /** Free text on screen for a time range (source seconds). */
-  textOverlays?: Array<{ id: string; text: string; start: number; end: number; y: number; look: 'bold' | 'pill' | 'subtle' }>;
+  /** Texts on screen (the old opening hook is one of these too, id 'hook'). */
+  textOverlays?: import('@viral-clipper/shared/rendering/cards').TextOverlayItem[];
   /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
   musicTrack?: string;
   /** When the title is on screen (absolute source seconds). Unset = the template's timing. */

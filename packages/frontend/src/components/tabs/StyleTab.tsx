@@ -52,7 +52,7 @@ const LAYOUT_NAME: Record<string, string> = { standard: 'full frame', boxed: 'fr
 
 const TITLES: Record<Exclude<View, 'list'>, string> = {
   kits: 'All brand kits', video: 'Layout and background', sizes: 'Sizes and layouts', captions: 'Captions', headline: 'Text on screen',
-  fonts: 'Fonts', logo: 'Logo and watermark', intro: 'Intro and outro', sound: 'Music and sound',
+  fonts: 'Fonts', logo: 'Logo and text', intro: 'Intro and outro', sound: 'Music and sound',
 };
 
 export function StyleTab() {
@@ -95,7 +95,7 @@ export function StyleTab() {
                   <NavRow icon={CaseSensitive} label="Fonts" onClick={() => setView('fonts')} />
                 </ListSection>
                 <ListSection title="Brand">
-                  <NavRow icon={ImageIcon} label="Logo and watermark" value={<BrandSummary />} onClick={() => setView('logo')} />
+                  <NavRow icon={ImageIcon} label="Logo and text" value={<BrandSummary />} onClick={() => setView('logo')} />
                   <NavRow icon={Film} label="Intro and outro" value={<IntroSummary />} onClick={() => setView('intro')} />
                   <NavRow icon={AudioLines} label="Music and sound" value={<SoundSummary />} onClick={() => setView('sound')} />
                 </ListSection>
@@ -295,7 +295,7 @@ function BrandSummary() {
   const e = useStyleStore((st) => st.styles.export);
   const bits = [p?.logo_config?.file_id && 'logo', (e.text_labels?.length ?? 0) > 0 && `${e.text_labels!.length} text${e.text_labels!.length > 1 ? 's' : ''}`,
     e.caption_watermark?.text && 'watermark'].filter(Boolean);
-  return <>{bits.length ? bits.join(' · ') : 'Your logo, a watermark, text on every clip'}</>;
+  return <>{bits.length ? bits.join(' · ') : 'Your logo, text on every clip'}</>;
 }
 
 

@@ -6,31 +6,25 @@ import type { TextLabel } from '@viral-clipper/shared/rendering/cards';
 const field = 'w-full rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent';
 
 /**
- * Brand text: a watermark under the captions (e.g. your channel name) and any
- * text placed anywhere on the video. Project settings, never part of a template.
+ * Brand text: any text placed anywhere on every clip (an episode number, a handle).
  */
 export function BrandTextPanel() {
   const exp = useStyleStore((s) => s.styles.export);
   const set = useStyleStore((s) => s.setExportSettings);
   const wm = exp.caption_watermark;
   const labels = exp.text_labels ?? [];
-  const patchWm = (p: Partial<NonNullable<typeof wm>>) => set({ caption_watermark: { text: wm?.text ?? '', ...wm, ...p } });
   const patchLabel = (i: number, p: Partial<TextLabel>) => set({ text_labels: labels.map((l, j) => (j === i ? { ...l, ...p } : l)) });
   return (
     <div className="space-y-5">
-      <section aria-label="Watermark under captions" className="space-y-2">
-        <h3 className="text-sm font-semibold text-text">Watermark under captions</h3>
-        <p className="text-xs text-text-dim">Your channel or show name, small, under every caption line. Empty = off.</p>
-        <input aria-label="Watermark text" value={wm?.text ?? ''} placeholder="e.g. YOUR CHANNEL" onChange={(e) => patchWm({ text: e.target.value })} className={field} />
-        {wm?.text?.trim() && <>
-          <FontControl label="Font" value={wm.font ?? 'Archivo Black'} onChange={(v) => patchWm({ font: v })} />
-          <ColorField label="Colour" value={wm.color ?? '#D4D4D4'} onChange={(v) => patchWm({ color: v })} />
-          <NumberControl label="Size" value={Math.round((wm.scale ?? 0.46) * 100)} min={20} max={100} unit="% of captions" onChange={(v) => patchWm({ scale: v / 100 })} />
-          <NumberControl label="Opacity" value={Math.round((wm.opacity ?? 0.7) * 100)} min={10} max={100} unit="%" onChange={(v) => patchWm({ opacity: v / 100 })} />
-        </>}
-      </section>
+      {/* The text watermark (a "text logo") was removed; an old one can still be cleared. */}
+      {wm?.text?.trim() && (
+        <p className="flex items-center justify-between gap-2 rounded-lg bg-white/[.03] px-3 py-2 text-xs text-text-muted">
+          Text watermark “{wm.text}” is on.
+          <button type="button" onClick={() => set({ caption_watermark: undefined })} className="shrink-0 font-medium text-text hover:text-error">Remove</button>
+        </p>
+      )}
 
-      <section aria-label="Text on the video" className="space-y-2 border-t border-white/[0.07] pt-5">
+      <section aria-label="Text on the video" className="space-y-2">
         <h3 className="text-sm font-semibold text-text">Text on the video</h3>
         <p className="text-xs text-text-dim">Put any text anywhere on every clip: an episode number, your handle, a disclaimer. Leave the times empty to show it the whole clip.</p>
         {labels.map((l, i) => (

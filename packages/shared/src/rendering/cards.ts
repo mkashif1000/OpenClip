@@ -13,7 +13,11 @@
 import { fontStack, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
 import { drawLowerThird, type LowerThirdItem } from './lowerThirds';
-import { drawHook, type ClipHook } from './hookStyles';
+import { drawHook, type ClipHook, type HookStyle } from './hookStyles';
+
+/** Plain looks, plus every opening-hook style (a text can look like a hook anywhere in the clip). */
+export type TextLook = 'bold' | 'pill' | 'subtle' | HookStyle;
+export const PLAIN_LOOKS = ['bold', 'pill', 'subtle'] as const;
 
 export interface TextOverlayItem {
   id: string;
@@ -23,8 +27,18 @@ export interface TextOverlayItem {
   end: number;
   /** Vertical center, % of frame height. */
   y: number;
-  look: 'bold' | 'pill' | 'subtle';
+  /** Horizontal center, % of frame width (default 50). */
+  x?: number;
+  /** Size, 1 = normal. */
+  scale?: number;
+  /** Text colour (plain looks) or accent colour (hook looks). */
+  color?: string;
+  /** Small line above, for the kicker look. */
+  kicker?: string;
+  look: TextLook;
 }
+
+const isPlainLook = (l: TextLook): l is 'bold' | 'pill' | 'subtle' => (PLAIN_LOOKS as readonly string[]).includes(l);
 
 /** A fixed line of text that is part of the template ("Episode #498", a handle). */
 export interface TextLabel {
@@ -121,21 +135,34 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
   ctx.shadowColor = 'transparent';
   ctx.globalAlpha = 1;
 
-  // Text overlays.
+  // Texts on screen (each with its own time, place, size and look).
   for (const o of ex.overlays ?? []) {
     if (srcT < o.start || srcT > o.end || !o.text.trim()) continue;
+    const k = Math.min(3, Math.max(0.3, o.scale ?? 1));
+    const dx = (((o.x ?? 50) - 50) / 100) * width;
+    if (!isPlainLook(o.look)) {
+      // Hook looks animate themselves over the text's own time.
+      ctx.save();
+      if (o.look !== 'big') ctx.translate(dx, 0);
+      drawHook(ctx, { style: o.look, text: o.text, sec: Math.max(0.3, o.end - o.start), color: o.color, kicker: o.kicker, y: o.y / 100, scale: k }, srcT - o.start, width, height);
+      ctx.restore();
+      continue;
+    }
     const a = Math.min(ramp(srcT, o.start, 0.15), Math.min(1, (o.end - srcT) / 0.15));
     ctx.globalAlpha = Math.max(0.0001, a);
     const size = Math.round((o.look === 'subtle' ? 44 : 62) * u);
     const cy = height * (o.y / 100);
-    const maxW = width * 0.84;
+    // Bigger text wraps sooner, so it stays inside the frame.
+    const maxW = (width * 0.84) / k;
+    ctx.save();
+    ctx.translate(width / 2 + dx, cy); ctx.scale(k, k); ctx.translate(-width / 2, -cy);
     if (o.look === 'pill') {
       ctx.font = `800 ${size}px ${fontStack('Inter')}`;
       const lines = wrap(ctx, o.text, maxW - size).slice(0, 5);
       const lh = size * 1.18;
       const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)) + size * 1.1);
       const h = lines.length * lh + size * 0.6;
-      ctx.fillStyle = '#FFD43B';
+      ctx.fillStyle = o.color || '#FFD43B';
       roundRect(ctx, width / 2 - w / 2, cy - h / 2, w, h, size * 0.35);
       ctx.fill();
       centeredText(ctx, o.text, width / 2, cy, size, maxW - size, '#14161B');
@@ -143,9 +170,10 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
       ctx.shadowColor = 'rgba(0,0,0,0.75)';
       ctx.shadowBlur = Math.round(10 * u);
       ctx.shadowOffsetY = Math.round(3 * u);
-      centeredText(ctx, o.text, width / 2, cy, size, maxW, '#FFFFFF', o.look === 'subtle' ? 600 : 800);
+      centeredText(ctx, o.text, width / 2, cy, size, maxW, o.color || '#FFFFFF', o.look === 'subtle' ? 600 : 800);
       ctx.shadowColor = 'transparent';
     }
+    ctx.restore();
   }
   ctx.globalAlpha = 1;
 

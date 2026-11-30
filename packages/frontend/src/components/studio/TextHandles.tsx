@@ -6,8 +6,11 @@ import { goTo } from '@/lib/navigate';
 import { drawnBox } from '@viral-clipper/shared/rendering/drawnBounds';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared/rendering/hook';
-import { hookDefaultY, type ClipHook } from '@viral-clipper/shared/rendering/hookStyles';
+import type { TextOverlayItem } from '@viral-clipper/shared/rendering/cards';
 import { useClipStore } from '@/stores/clipStore';
+import { useProjectStore } from '@/stores/projectStore';
+import { clipTexts, textsPatch } from '@/lib/clipExtras';
+import type { ClipEdits } from '@/types';
 
 /**
  * Move and resize text right on the preview (like CapCut): tap the title, the
@@ -15,16 +18,18 @@ import { useClipStore } from '@/stores/clipStore';
  * make it bigger or smaller. Sizes are in the template's units (px on a
  * 1080-tall frame) and positions in % of the frame, so preview and export agree.
  */
-type Target = { kind: 'title' } | { kind: 'captions' } | { kind: 'hook' } | { kind: 'label'; id: string };
+type Target = { kind: 'title' } | { kind: 'captions' } | { kind: 'text'; id: string } | { kind: 'logo' } | { kind: 'label'; id: string };
 type Box = { target: Target; label: string; cx: number; cy: number; w: number; h: number };
 
 const REF_H = 1080;
 
-export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'studio', clip, relTime = 0 }: { hasTitle: boolean;
+export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'studio', clip, relTime = 0, logo = null }: { hasTitle: boolean;
   /** This clip shows its title even though the template has titles off. */
   titleOn?: boolean; history?: StudioHistory; aspect: number; context?: 'studio' | 'edit';
   /** With the opening card on, captions sit under the card: the box follows them. */
-  clip?: { clip_id?: string; entries?: Array<{ start: string; end: string; text: string }>; start_time: number; edits?: { hook?: ClipHook } } | null; relTime?: number }) {
+  clip?: { clip_id?: string; entries?: Array<{ start: string; end: string; text: string }>; start_time: number; end_time?: number; edits?: ClipEdits } | null; relTime?: number;
+  /** The project's logo (centre %, width % of the frame, height/width of the image): drag and resize it too. */
+  logo?: { x: number; y: number; size: number; ratio: number } | null }) {
   const styles = useStyleStore((s) => s.styles);
   const setTitle = useStyleStore((s) => s.setTitleStyle);
   const setSub = useStyleStore((s) => s.setSubtitleStyle);
@@ -84,19 +89,36 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     const w = Math.min(0.95, Math.max(0.12, l.text.length * fh * 0.55 / aspect));
     boxes.push({ target: { kind: 'label', id: l.id }, label: l.text || 'Text', cx: (l.x ?? 50) / 100, cy: l.y / 100, w, h: fh * 1.5 });
   }
-  // The opening hook (this clip), while it shows: drag to move, corner to resize.
-  const hook = clip?.edits?.hook;
-  if (context === 'edit' && hook?.text?.trim() && relTime <= (hook.sec ?? 2.5)) {
-    const k = hook.scale ?? 1;
-    const big = hook.style === 'big';
-    boxes.push({ target: { kind: 'hook' }, label: 'Hook', cx: 0.5, cy: hook.y ?? hookDefaultY(hook.style),
-      w: Math.min(0.96, 0.84 * k), h: Math.min(0.5, (big ? 0.16 : 0.07) * k) });
+  // Texts on this clip that show right now (Edit): drag to move, corner to resize.
+  const texts = context === 'edit' && clip ? clipTexts({ start_time: clip.start_time, end_time: clip.end_time ?? clip.start_time + 1e6, edits: clip.edits }) : [];
+  const srcNow = (clip?.start_time ?? 0) + relTime;
+  for (const o of texts) {
+    if (!o.text.trim() || srcNow < o.start - 0.05 || srcNow > o.end + 0.05) continue;
+    const k = o.scale ?? 1;
+    const longest = Math.max(...o.text.split('\n').map((l) => l.length), 4);
+    const big = o.look === 'big';
+    const w = Math.min(0.96, Math.max(0.18, longest * 0.034 * k / Math.min(1, aspect / 0.5625)));
+    const lines = Math.min(4, Math.ceil((longest * 0.034 * k) / 0.84));
+    boxes.push({ target: { kind: 'text', id: o.id }, label: o.id === 'hook' ? 'Hook' : 'Text', cx: big ? 0.5 : (o.x ?? 50) / 100, cy: o.y / 100,
+      w, h: Math.min(0.5, (big ? 0.11 : 0.055) * k * Math.max(1, lines)) });
   }
-  const keyOf = (b: Box) => (b.target.kind === 'label' ? `label:${b.target.id}` : b.target.kind);
-  const setHook = (patch: Partial<ClipHook>) => {
-    const c = clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id) : null;
-    if (!c?.edits?.hook) return;
-    void useClipStore.getState().updateClipEdits(c.clip_id, { hook: { ...c.edits.hook, ...patch } });
+  // The logo: drag to move, corner to resize.
+  if (logo) {
+    const w = logo.size / 100;
+    boxes.push({ target: { kind: 'logo' }, label: 'Logo', cx: logo.x / 100, cy: logo.y / 100, w, h: w * aspect * logo.ratio });
+  }
+  const keyOf = (b: Box) => (b.target.kind === 'label' ? `label:${b.target.id}` : b.target.kind === 'text' ? `text:${b.target.id}` : b.target.kind);
+  const liveClip = () => (clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id) ?? null : null);
+  const setText = (id: string, patch: Partial<TextOverlayItem>) => {
+    const c = liveClip();
+    if (!c) return;
+    const items = clipTexts(c).map((o) => (o.id === id ? { ...o, ...patch } : o));
+    void useClipStore.getState().updateClipEdits(c.clip_id, textsPatch(items));
+  };
+  const setLogo = (patch: { x?: number; y?: number; size?: number }) => {
+    const p = useProjectStore.getState().currentProject;
+    if (!p?.logo_config) return;
+    void useProjectStore.getState().updateCurrentProject({ logo_config: { ...p.logo_config, ...patch } });
   };
 
   useEffect(() => {
@@ -117,7 +139,8 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
         const p = d.pos;
         const px = Math.round(clamp(p.x + mx * 100, 3, 97) * 10) / 10;
         if (d.box.target.kind === 'title') setTitle({ position_x: px, position_y: Math.round(clamp(p.y + my * 100, 2, 98) * 10) / 10 });
-        else if (d.box.target.kind === 'hook') setHook({ y: Math.round(clamp(p.y + my * 100, 5, 90)) / 100 });
+        else if (d.box.target.kind === 'text') setText(d.box.target.id, { x: px, y: Math.round(clamp(p.y + my * 100, 3, 97) * 10) / 10 });
+        else if (d.box.target.kind === 'logo') setLogo({ x: px, y: Math.round(clamp(p.y + my * 100, 2, 98) * 10) / 10 });
         else if (d.box.target.kind === 'captions') setSub({ position_x: px, margin_v: Math.round(clamp(p.y - my * REF_H, 0, REF_H)) });
         else {
           const id = d.box.target.id;
@@ -125,11 +148,14 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
         }
       } else {
         // Corner drag: the new height over the old one scales the text.
-        const k = clamp((d.box.h + dy * 2) / d.box.h, 0.3, 4);
+        // Texts and the logo grow with the box's width (steadier than its short height).
+        const wide = d.box.target.kind === 'text' || d.box.target.kind === 'logo';
+        const k = clamp(wide ? (d.box.w + dx * 2) / d.box.w : (d.box.h + dy * 2) / d.box.h, 0.3, 4);
         const start = d.start as number;
         const size = Math.round(clamp(start * k, 8, 260));
         if (d.box.target.kind === 'title') setTitle({ font_size: size });
-        else if (d.box.target.kind === 'hook') setHook({ scale: Math.round(clamp(start * k, 50, 200)) / 100 });
+        else if (d.box.target.kind === 'text') setText(d.box.target.id, { scale: Math.round(clamp(start * k, 30, 300)) / 100 });
+        else if (d.box.target.kind === 'logo') setLogo({ size: Math.round(clamp(start * k, 3, 90) * 10) / 10 });
         else if (d.box.target.kind === 'captions') setSub({ font_size: size });
         else { const id = d.box.target.id; setExp({ text_labels: (st.export.text_labels ?? []).map((l) => (l.id === id ? { ...l, size } : l)) }); }
       }
@@ -147,13 +173,17 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     setSel(key);
     history?.record(`drag:${key}:${mode}`);
     const st = useStyleStore.getState().styles;
-    const curHook = clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id)?.edits?.hook : undefined;
-    const start = b.target.kind === 'title' ? st.title.font_size ?? 32 : b.target.kind === 'hook' ? Math.round((curHook?.scale ?? 1) * 100) : b.target.kind === 'captions' ? st.subtitle.font_size ?? 46
+    const c = liveClip();
+    const curText = b.target.kind === 'text' && c ? clipTexts(c).find((o) => b.target.kind === 'text' && o.id === b.target.id) : undefined;
+    const curLogo = useProjectStore.getState().currentProject?.logo_config;
+    const start = b.target.kind === 'title' ? st.title.font_size ?? 32 : b.target.kind === 'text' ? Math.round((curText?.scale ?? 1) * 100)
+      : b.target.kind === 'logo' ? curLogo?.size ?? 15 : b.target.kind === 'captions' ? st.subtitle.font_size ?? 46
       : (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id)?.size ?? 30;
     // Where the item is now, in its own units: moves are added to this.
     const lbl = b.target.kind === 'label' ? (st.export.text_labels ?? []).find((l) => b.target.kind === 'label' && l.id === b.target.id) : null;
     const pos = b.target.kind === 'title' ? { x: st.title.position_x ?? 50, y: st.title.position_y ?? 20 }
-      : b.target.kind === 'hook' ? { x: 50, y: ((curHook?.y ?? (curHook ? hookDefaultY(curHook.style) : 0.3)) * 100) }
+      : b.target.kind === 'text' ? { x: curText?.x ?? 50, y: curText?.y ?? 50 }
+      : b.target.kind === 'logo' ? { x: curLogo?.x ?? 50, y: curLogo?.y ?? 85 }
       : b.target.kind === 'captions' ? { x: st.subtitle.position_x ?? 50, y: st.subtitle.margin_v ?? 380 }
       : { x: lbl?.x ?? 50, y: lbl?.y ?? 50 };
     drag.current = { key, mode, x: ev.clientX, y: ev.clientY, box: b, start, pos };

@@ -15,6 +15,7 @@ import { TemplateSample } from '@/components/styles/TemplateSample';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl } from '@/services/opfs';
+import { useImageRatio } from '@/lib/useImageRatio';
 import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
 import { useStudioMedia } from '@/stores/studioMediaStore';
 import { computeOutputDims } from '@/lib/outputDims';
@@ -49,6 +50,7 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker, hi
   const videoUrl = previewMedia.url;
   useAutoFocus(clip, project?.video_file?.path);
   const logoUrl = useMediaUrl(project?.logo_config?.file_id);
+  const logoRatio = useImageRatio(logoUrl);
   const music = project?.music_tracks?.find((t) => t.selected);
   const musicUrl = useMediaUrl(music?.path);
   const dims = computeOutputDims(styles.export, project?.video_file?.width, project?.video_file?.height);
@@ -106,7 +108,8 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker, hi
             layout={(clip?.edits?.layout as 'standard') ?? 'standard'} width={dims.width} height={dims.height} />
         )}
         {vertical && <PlatformOverlay platform={safePlatformOf(styles.export)} />}
-        {player && !playing && clip && <TextHandles hasTitle={!!(clip.edits?.customTitle ?? clip.title)} history={history} aspect={dims.width / dims.height} clip={clip} relTime={(player.getCurrentFrame?.() ?? 0) / 30} />}
+        {player && !playing && clip && <TextHandles hasTitle={!!(clip.edits?.customTitle ?? clip.title)} history={history} aspect={dims.width / dims.height} clip={clip} relTime={(player.getCurrentFrame?.() ?? 0) / 30}
+          logo={project?.logo_config && logoUrl ? { x: project.logo_config.x ?? 50, y: project.logo_config.y ?? 85, size: project.logo_config.size ?? 15, ratio: logoRatio } : null} />}
         {player && (
           <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
             className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none">
