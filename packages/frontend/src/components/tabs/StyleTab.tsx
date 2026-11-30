@@ -1,10 +1,10 @@
 import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
 /**
- * Templates tab: the look of every clip, in three steps.
+ * Brand kit page: every setting of every clip, in three steps.
  *
- *   1. Pick a look   the gallery: cards that play the template, filters by purpose.
- *   2. Customize     one panel, five plain groups: Captions, Headline, Video, Sound, Brand.
- *   3. Save          "Save as my template" at the bottom.
+ *   1. Pick a kit    the gallery: your kits and premade ones.
+ *   2. Customize     plain groups in the order people think of them.
+ *   3. Save          "Save as brand kit" at the bottom (or into the kit in use).
  *
  * Changes apply to every clip at once and save themselves (undo covers them).
  * Anything that belongs to one clip (its title text, word colours) is in Edit.
@@ -12,9 +12,12 @@ import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
 
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, Palette, SlidersHorizontal, Save, AlertTriangle, Loader2, ListChecks,
+  ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, SlidersHorizontal, Save, AlertTriangle, Loader2, ListChecks,
+  Image as ImageIcon, PanelsTopLeft, Repeat, Film, CaseSensitive,
 } from 'lucide-react';
-import { saveCurrentAsTemplate, appliedTemplateInfo } from '@/lib/applyTemplate';
+import { appliedTemplateInfo } from '@/lib/applyTemplate';
+import { saveBrandKit } from '@/lib/brandKit';
+import { AutoEditsPanel, IntroOutroPanel, KitStatus, MusicChoice, SizesPanel } from '@/components/brandkit/KitPanels';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -38,9 +41,9 @@ import { MUSIC_BEDS } from '@/data/musicBeds';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 
-type GroupId = 'captions' | 'headline' | 'video' | 'sound' | 'brand';
+type GroupId = 'captions' | 'headline' | 'intro' | 'logo' | 'video' | 'sizes' | 'auto' | 'sound' | 'fonts';
 /** Older links (search, "Edit style") name the old tabs: map them to the groups. */
-const GROUP_OF: Record<string, GroupId> = { captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'brand', sound: 'sound' };
+const GROUP_OF: Record<string, GroupId> = { captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'logo', sound: 'sound', sizes: 'sizes', auto: 'auto', intro: 'intro' };
 const SHAPE: Record<string, string> = { match_source: '9:16', vertical_9_16: '9:16', tiktok: '9:16', instagram_reels: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
 const LAYOUT_NAME: Record<string, string> = { standard: 'full frame', boxed: 'framed', 'split-2h': 'stacked', gameplay: 'gameplay', pip: 'screen + face' };
 
@@ -80,21 +83,23 @@ export function StyleTab() {
         {side.handle}
         {mode === 'gallery' ? (
           <div className="relative border-b border-white/[0.07] px-4 py-3">
-            <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-text">Pick a look</h2><SetupPill /></div>
-            <p className="text-xs text-text-dim">Hover a card to see it move, click to use it on every clip. You can customize it afterwards.</p>
+            <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-text">Brand kits</h2><SetupPill /></div>
+            <p className="text-xs text-text-dim">A kit sets everything at once: captions, text, intro and outro, logo, layouts, sizes, automatic edits and music. Click one to use it.</p>
+            <KitStatus className="mt-2" />
           </div>
         ) : (
           <div className="relative flex items-center gap-2 border-b border-white/[0.07] px-3 py-2.5">
             <button type="button" onClick={() => setMode('gallery')} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text">
-              <ArrowLeft className="h-3.5 w-3.5" /> All templates
+              <ArrowLeft className="h-3.5 w-3.5" /> All kits
             </button>
-            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{creating ? 'New template' : <AppliedName prefix="Customize: " />}</h2>
+            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{creating ? 'New brand kit' : <AppliedName prefix="" />}</h2>
             <SetupPill />
           </div>
         )}
+        {mode === 'customize' && !creating && <div className="border-b border-white/[0.07] px-4 py-2"><KitStatus /></div>}
         {creating && mode === 'customize' && (
           <p className="border-b border-white/[0.07] bg-accent/[.06] px-4 py-2 text-xs leading-5 text-text-muted">
-            You’re making a new template from a plain look. Style each group below, then <span className="font-medium text-text">Save as my template</span> at the bottom. Undo brings back your previous look.
+            You’re making a new brand kit from plain settings. Set each group below, then <span className="font-medium text-text">Save as brand kit</span> at the bottom. Undo brings back your previous settings.
           </p>
         )}
         <div className="min-h-0 flex-1 p-4 lg:overflow-y-auto">
@@ -110,22 +115,40 @@ export function StyleTab() {
               <Group id="captions" icon={Captions} title="Captions" summary={<CaptionsSummary />} open={open.has('captions')} onToggle={toggle}>
                 <CaptionsPanel history={history} />
               </Group>
-              <Group id="headline" icon={Type} title="Headline" summary={<HeadlineSummary />} open={open.has('headline')} onToggle={toggle}>
+              <Group id="headline" icon={Type} title="Text on screen" summary={<HeadlineSummary />} open={open.has('headline')} onToggle={toggle}>
                 <TitlePanel history={history} clip={clip} />
               </Group>
-              <Group id="video" icon={Clapperboard} title="Video" summary={<VideoSummary />} open={open.has('video')} onToggle={toggle}>
-                <LayoutPanel history={history} clip={clip} part="video" />
-                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Colour</p><ColorPanel history={history} /></div>
+              <Group id="intro" icon={Film} title="Intro and outro" summary={<IntroSummary />} open={open.has('intro')} onToggle={toggle}>
+                <IntroOutroPanel />
               </Group>
-              <Group id="sound" icon={AudioLines} title="Sound" summary={<SoundSummary />} open={open.has('sound')} onToggle={toggle}>
-                <LayoutPanel history={history} clip={clip} part="sound" />
-              </Group>
-              <Group id="brand" icon={Palette} title="Brand" summary={<BrandSummary />} open={open.has('brand')} onToggle={toggle}>
+              <Group id="logo" icon={ImageIcon} title="Logo and watermark" summary={<BrandSummary />} open={open.has('logo')} onToggle={toggle}>
                 <div className="space-y-6">
                   <section aria-label="Logo"><LogoPanel /></section>
                   <div className="border-t border-white/[0.07] pt-5"><BrandTextPanel /></div>
-                  <section aria-label="Background music" className="border-t border-white/[0.07] pt-5"><MusicPanel onTrackSelect={() => {}} /></section>
-                  <section aria-label="Fonts" className="border-t border-white/[0.07] pt-5"><FontsPanel /></section>
+                </div>
+              </Group>
+              <Group id="video" icon={Clapperboard} title="Layout and background" summary={<VideoSummary />} open={open.has('video')} onToggle={toggle}>
+                <LayoutPanel history={history} clip={clip} part="video" />
+                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Colour</p><ColorPanel history={history} /></div>
+              </Group>
+              <Group id="sizes" icon={PanelsTopLeft} title="Sizes and layouts" summary={<SizesSummary />} open={open.has('sizes')} onToggle={toggle}>
+                <SizesPanel />
+              </Group>
+              <Group id="auto" icon={Repeat} title="Automatic edits" summary={<AutoSummary />} open={open.has('auto')} onToggle={toggle}>
+                <AutoEditsPanel />
+              </Group>
+              <Group id="sound" icon={AudioLines} title="Music and sound" summary={<SoundSummary />} open={open.has('sound')} onToggle={toggle}>
+                <div className="space-y-4">
+                  <section aria-label="Background music">
+                    <MusicPanel onTrackSelect={() => {}} />
+                    <div className="mt-2"><MusicChoice /></div>
+                  </section>
+                  <div className="border-t border-white/[0.07] pt-2"><LayoutPanel history={history} clip={clip} part="sound" /></div>
+                </div>
+              </Group>
+              <Group id="fonts" icon={CaseSensitive} title="Fonts" summary="Upload your own fonts for captions and text" open={open.has('fonts')} onToggle={toggle}>
+                <div className="space-y-6">
+                  <FontsPanel />
                   <div className="border-t border-white/[0.07] pt-5"><BrandKitPanel existing={[]} onImported={() => {}} /></div>
                 </div>
               </Group>
@@ -174,6 +197,22 @@ function VideoSummary() {
   const filter = VIDEO_FILTERS.find((f) => f.id === e.video_filter)?.label;
   return <>{SHAPE[e.format] ?? e.format} · {LAYOUT_NAME[layout] ?? layout}{e.hook_card ? ' · opening card' : ''}{e.camera_style === 'punch' ? ' · punch-ins' : ''}{filter ? ` · ${filter}` : ''}</>;
 }
+function IntroSummary() {
+  const e = useStyleStore((st) => st.styles.export);
+  const on = [e.intro_card && 'intro', e.outro_card && 'outro'].filter(Boolean);
+  return <>{on.length ? `On: ${on.join(' and ')}` : 'Off'}</>;
+}
+function SizesSummary() {
+  const e = useStyleStore((st) => st.styles.export);
+  const n = 1 + (e.extra_formats?.filter((f) => f !== e.format).length ?? 0);
+  return <>{SHAPE[e.format] ?? e.format}{n > 1 ? ` + ${n - 1} more` : ''} · {1 + (e.auto_layouts?.length ?? 0)} layouts</>;
+}
+function AutoSummary() {
+  const e = useStyleStore((st) => st.styles.export);
+  const on = [e.clean_audio && 'enhance audio', e.broll && 'B-roll', e.sfx_auto && 'sound effects', e.fade_transitions && 'transitions', e.auto_zoom && 'zoom',
+    e.remove_silences && 'no pauses', e.video_filter && e.video_filter !== 'none' && 'filter', e.auto_translate && 'translation'].filter(Boolean);
+  return <>{on.length ? on.join(' · ') : 'None on'}</>;
+}
 function SoundSummary() {
   const e = useStyleStore((st) => st.styles.export);
   const bed = MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name;
@@ -183,8 +222,8 @@ function BrandSummary() {
   const p = useProjectStore((st) => st.currentProject);
   const e = useStyleStore((st) => st.styles.export);
   const bits = [p?.logo_config?.file_id && 'logo', (e.text_labels?.length ?? 0) > 0 && `${e.text_labels!.length} text${e.text_labels!.length > 1 ? 's' : ''}`,
-    e.caption_watermark?.text && 'watermark', p?.music_tracks?.some((t) => t.selected) && 'your music'].filter(Boolean);
-  return <>{bits.length ? bits.join(' · ') : 'Logo, text on the video, your music, fonts'}</>;
+    e.caption_watermark?.text && 'watermark'].filter(Boolean);
+  return <>{bits.length ? bits.join(' · ') : 'Your logo, a watermark, text on every clip'}</>;
 }
 
 function AppliedName({ prefix }: { prefix: string }) {
@@ -196,7 +235,7 @@ function AppliedName({ prefix }: { prefix: string }) {
     window.addEventListener('openclip:templates-changed', load);
     return () => window.removeEventListener('openclip:templates-changed', load);
   }, [applied]);
-  return <>{prefix}{name ?? 'your look'}</>;
+  return <>{prefix}{name ?? 'Your settings'}</>;
 }
 
 /**
@@ -262,14 +301,14 @@ function SetupPill() {
   );
 }
 
-/** Bottom of the panel: Customize (in the gallery) and Save as my template. */
+/** Bottom of the panel: Customize (in the gallery) and Save as brand kit. */
 function Footer({ mode, creating, onCustomize, onSaved }: { mode: 'gallery' | 'customize'; creating?: boolean; onCustomize: () => void; onSaved?: () => void }) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const save = async () => {
     if (!name.trim()) return;
-    try { const t = await saveCurrentAsTemplate(name); setNote(`Saved “${t.name}”. It’s first in the gallery.`); setName(''); setNaming(false); onSaved?.(); }
+    try { const t = await saveBrandKit(name); setNote(`Saved “${t.name}”. It’s first in your kits.`); setName(''); setNaming(false); onSaved?.(); }
     catch { setNote('Couldn’t save. Browser storage may be full.'); }
     window.setTimeout(() => setNote(null), 4000);
   };
@@ -278,21 +317,21 @@ function Footer({ mode, creating, onCustomize, onSaved }: { mode: 'gallery' | 'c
       {note && <p role="status" className="mb-2 text-xs text-success">{note}</p>}
       {naming ? (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your template" aria-label="Template name"
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your brand kit" aria-label="Brand kit name"
             className="min-w-0 flex-1 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-          <button disabled={!name.trim()} className="rounded-lg bg-accent px-3.5 text-xs font-semibold text-black disabled:opacity-40">Save template</button>
+          <button disabled={!name.trim()} className="rounded-lg bg-accent px-3.5 text-xs font-semibold text-black disabled:opacity-40">Save kit</button>
           <button type="button" onClick={() => setNaming(false)} className="px-1 text-xs text-text-muted hover:text-text">Cancel</button>
         </form>
       ) : (
         <div className="flex gap-2">
           {mode === 'gallery' && (
             <button type="button" onClick={onCustomize} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2.5 text-sm font-semibold text-black hover:brightness-105">
-              <SlidersHorizontal className="h-4 w-4" /> Customize this look
+              <SlidersHorizontal className="h-4 w-4" /> Customize this kit
             </button>
           )}
           <button type="button" onClick={() => setNaming(true)}
             className={cn('flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium', mode === 'gallery' ? 'text-text ring-1 ring-white/15 hover:bg-white/5' : 'flex-1 bg-accent font-semibold text-black hover:brightness-105')}>
-            <Save className="h-4 w-4" /> {creating ? 'Save new template' : 'Save as my template'}
+            <Save className="h-4 w-4" /> {creating ? 'Save new kit' : 'Save as brand kit'}
           </button>
         </div>
       )}

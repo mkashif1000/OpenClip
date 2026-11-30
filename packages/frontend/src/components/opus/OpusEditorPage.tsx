@@ -944,7 +944,7 @@ export function OpusEditorPage() {
             type="button"
             onClick={() => setTemplateModalOpen(true)}
             className="hidden h-8 items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:text-text lg:inline-flex"
-            title="Use a different brand template for this clip"
+            title="Use a different brand kit for this clip"
           >
             <Palette className="h-3.5 w-3.5 text-text-muted" />
             <span className="max-w-[110px] truncate">{ownTemplateName ?? 'Clip look'}</span>
@@ -2120,7 +2120,7 @@ function ClipTitleEditor({ clip, updateEdits }: { clip: ClipData; updateEdits: (
           value={clip.edits?.titleFont ?? ''}
           onChange={(v) => void updateEdits({ titleFont: v || undefined })}
           options={[
-            { value: '', label: 'Template default' },
+            { value: '', label: 'Brand kit default' },
             ...customFonts.map((f) => ({ value: f.family, label: f.family, group: 'Your fonts', style: { fontFamily: `'${f.family}'` } })),
             ...FONT_OPTIONS.map((f) => ({ value: f, label: f, group: 'Built-in fonts', style: { fontFamily: `'${f}', sans-serif` } })),
           ]}

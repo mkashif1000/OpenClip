@@ -184,10 +184,10 @@ export function ImportTab() {
         <section aria-label="Templates" className="import-templates">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-text">Template</h2>
-              <p className="text-xs text-text-dim">The look of every clip: captions, title and layout. Pick one to see it in the preview.</p>
+              <h2 className="text-sm font-semibold text-text">Brand kit</h2>
+              <p className="text-xs text-text-dim">Sets every clip at once: captions, text, logo, layouts and automatic edits. Pick one to see it in the preview.</p>
             </div>
-            <button type="button" onClick={() => setActiveTab('style')} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Customize or save your own</button>
+            <button type="button" onClick={() => setActiveTab('style')} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Customize or make your own</button>
           </div>
           <TemplateGallery cardWidth={112} />
         </section>

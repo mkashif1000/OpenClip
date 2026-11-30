@@ -200,7 +200,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
 
             {/* One template for every clip in the queue. */}
             <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="text-[13px] font-medium text-text-muted">Template</span>
+              <span className="text-[13px] font-medium text-text-muted">Brand kit</span>
               <button type="button" disabled={isProcessing} onClick={() => setGalleryOpen(true)} aria-label="Choose a template for all clips"
                 className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg bg-black/25 px-3 py-2 text-left text-[13px] text-text ring-1 ring-white/10 hover:ring-white/25 disabled:opacity-50">
                 <span className="truncate">{templateName}</span>
@@ -771,7 +771,7 @@ function ClipTemplatePill({ clipId, clipName, templateId }: { clipId: string; cl
   const own = useClipTemplateName(templateId);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="Use a different template for this clip"
+      <button type="button" onClick={() => setOpen(true)} title="Use a different brand kit for this clip"
         className={cn('flex max-w-[180px] items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-medium shrink-0 border',
           own ? 'bg-accent/15 text-text border-accent/40 hover:bg-accent/25' : 'bg-white/6 text-text-muted border-white/10 hover:bg-white/12 hover:text-text')}>
         <Layers className="w-3 h-3 shrink-0" />

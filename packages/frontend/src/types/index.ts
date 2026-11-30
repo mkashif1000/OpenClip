@@ -488,6 +488,10 @@ export interface ExportSettings {
   dub_voice?: string;
   /** Language code of a stored caption translation, or 'original'. */
   caption_language?: string;
+  /** Brand kit: translate the captions of new clips into this language automatically (code from TRANSLATE_TARGETS). */
+  auto_translate?: string;
+  /** Brand kit: with several music tracks, let the AI pick one per clip ('ai'), or use the selected one ('one'). */
+  music_pick?: 'ai' | 'one';
 }
 
 export interface StyleConfig {
@@ -557,6 +561,12 @@ export interface Template {
   region_crops?: Array<{ x: number; y: number; w: number; h: number }>;
   layout_range?: { start: number; end: number } | null;
   pip_config?: PIPConfig;
+  /**
+   * A brand kit: the template also carries every setting (not only the look),
+   * plus its own logo and music. Files are the kit's own copies in browser
+   * storage, so deleting a project never breaks the kit.
+   */
+  kit?: { logo?: LogoConfig | null; music?: MusicTrack[] };
 }
 
 export interface ClipProgress {
@@ -685,6 +695,20 @@ export const DEFAULT_EXPORT: ExportSettings = {
   box_height: 52,
   box_y: 20,
 };
+
+/** Everything a brand kit sets: the look, plus brand pieces, automatic edits,
+ *  sizes and sound. (Not per-project things like the translation on screen.) */
+export const KIT_EXPORT_KEYS = [
+  'format', 'width', 'height', 'extra_formats', 'export_res', 'video_quality',
+  'clean_audio', 'clean_noise', 'clean_voice', 'normalize_audio',
+  'remove_silences', 'silence_level', 'remove_filler_phrases',
+  'broll', 'broll_sfx', 'face_tracking', 'face_tracking_mode', 'subject_tracking',
+  'auto_layouts', 'auto_split_faces', 'auto_split_people', 'auto_split_screen_share', 'auto_split_center_captions',
+  'auto_zoom', 'keyword_highlight', 'auto_emoji', 'censor_captions', 'censor_bleep', 'sound_effects',
+  'text_labels', 'caption_watermark',
+  'intro_card', 'intro_text', 'intro_seconds', 'outro_card', 'outro_text', 'outro_handle', 'outro_seconds', 'card_text_color', 'card_accent', 'card_dim',
+  'auto_translate', 'music_pick',
+] as const;
 
 /** Export fields that belong to a template's LOOK (geometry + frame), as
  *  opposed to the user's encode/quality choices. Templates carry only these. */

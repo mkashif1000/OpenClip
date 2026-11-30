@@ -5,7 +5,7 @@ import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { NumberControl, Toggle } from '@/components/styles/EditorControls';
 import { LayoutEditorModal, type Rect01 } from '@/components/edit/LayoutEditorModal';
-import { FORMAT_PRESETS, formatAspect, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
+import { formatAspect, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
 import { cn } from '@/lib/cn';
 import { Chips, ColorField, Section, Segmented } from './controls';
 import { BROLL_TRANSITIONS, resolveOut } from '@viral-clipper/shared/rendering/brollFx';
@@ -137,9 +137,7 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
         )}
       </Section>
 
-      <Section title="Shape" hint={`${shape} · 9:16 for TikTok, Reels, Shorts`}>
-        <Segmented label="Aspect ratio" value={shape} onChange={(v) => setExp({ format: v, width: FORMAT_PRESETS[v].width, height: FORMAT_PRESETS[v].height })} options={SHAPES} />
-        <p className="text-xs text-text-dim">9:16 for TikTok, Reels and Shorts. 4:5 and 1:1 for feed posts.</p>
+      <Section title="Frame rate" hint={`${shape} · sizes are in Sizes and layouts`}>
         <Segmented label="Frame rate" value={exp.frame_rate ?? 0} onChange={(v) => setExp({ frame_rate: v === 0 ? undefined : v })}
           options={[{ value: 0, label: 'Like the video' }, { value: 24, label: '24 (film)' }, { value: 30, label: '30' }]} />
       </Section>

@@ -6,7 +6,8 @@ import { useStyleStore } from '@/stores/styleStore';
 import { dbGetTemplates, dbSaveTemplate, dbDeleteTemplate } from '@/services/db';
 import { PODCAST_TEMPLATES, type PodcastTemplate } from '@/data/premadeTemplates';
 import { TemplateGalleryCard } from '@/components/styles/TemplateGalleryCard';
-import { applyTemplate, resetAppliedTemplate, updateAppliedTemplate } from '@/lib/applyTemplate';
+import { resetAppliedTemplate, updateAppliedTemplate } from '@/lib/applyTemplate';
+import { applyBrandKit } from '@/lib/brandKit';
 import { loadTemplateOverride } from '@/lib/templateOverrides';
 import type { StyleConfig, Template } from '@/types';
 import { cn } from '@/lib/cn';
@@ -16,7 +17,7 @@ import type { StudioHistory } from './useStudioHistory';
 /** A saved template in the shape the gallery card and thumbnails expect. */
 function asCard(t: Template): PodcastTemplate {
   return {
-    id: `saved:${t.template_id}`, name: t.name, blurb: t.description || 'Your template',
+    id: `saved:${t.template_id}`, name: t.name, blurb: t.description || 'Your brand kit',
     layout: (['standard', 'boxed', 'split-2h', 'split-2v'].includes(t.layout ?? '') ? t.layout : 'standard') as PodcastTemplate['layout'],
     captionPreset: t.styles.subtitle.preset ?? 'karaoke', styles: () => JSON.parse(JSON.stringify(t.styles)) as StyleConfig,
   };
@@ -40,8 +41,8 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
   }, []);
   const flash = (text: string, error = false) => { setNote({ text, error }); window.setTimeout(() => setNote(null), 3500); };
 
-  const applyPremade = (t: PodcastTemplate) => { history.record(`template:${t.id}`); void applyTemplate(t.id); };
-  const applySaved = (t: Template) => { history.record(`template:saved:${t.template_id}`); void applyTemplate(`saved:${t.template_id}`, saved); };
+  const applyPremade = (t: PodcastTemplate) => { history.record(`template:${t.id}`); void applyBrandKit(t.id, saved); };
+  const applySaved = (t: Template) => { history.record(`template:saved:${t.template_id}`); void applyBrandKit(`saved:${t.template_id}`, saved); };
 
   const addImported = async (data: Partial<Template>) => {
     if (!data.name || !data.styles) throw new Error('missing fields');
@@ -53,14 +54,14 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
   };
   const importFile = async (file: File | undefined) => {
     if (!file) return;
-    try { await addImported(JSON.parse(await file.text())); } catch { flash('That file isn’t an OpenClip template.', true); }
+    try { await addImported(JSON.parse(await file.text())); } catch { flash('That file isn’t an OpenClip brand kit.', true); }
     if (fileRef.current) fileRef.current.value = '';
   };
   const pasteCode = async () => {
-    const raw = window.prompt('Paste a template code (it starts with OCT1.)')?.trim();
+    const raw = window.prompt('Paste a brand kit code (it starts with OCT1.)')?.trim();
     if (!raw) return;
     try { await addImported(JSON.parse(decodeURIComponent(escape(atob(raw.startsWith('OCT1.') ? raw.slice(5) : raw))))); }
-    catch { flash('That code isn’t a valid template.', true); }
+    catch { flash('That code isn’t a valid brand kit.', true); }
   };
 
   const current = styles.export.applied_template;
@@ -69,7 +70,7 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
   const customize = async (id: string, apply: () => unknown) => { if (current !== id) await apply(); onCustomize?.(); };
   const update = async (name: string) => {
     if (!window.confirm(`Save the current look into “${name}”? Every project that uses it gets the new look.`)) return;
-    flash((await updateAppliedTemplate().catch(() => null)) ? `Updated “${name}”.` : 'Couldn’t update the template.', false);
+    flash((await updateAppliedTemplate().catch(() => null)) ? `Updated “${name}”.` : 'Couldn’t update the brand kit.', false);
   };
   const reset = async (name: string) => {
     if (!window.confirm(`Put “${name}” back the way it came? Your changes to it are lost.`)) return;
@@ -81,7 +82,7 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
     <div className="space-y-4">
       {about && <AboutTemplate name={about.name} blurb={about.blurb} styles={about.styles} layout={about.layout} onClose={() => setAbout(null)}
         onCustomize={onCustomize ? () => { const a = about; setAbout(null); void customize(a.id, a.apply); } : undefined} />}
-      <div role="radiogroup" aria-label="Show templates for" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+      <div role="radiogroup" aria-label="Show kits for" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
         {FILTERS.map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={filter === k} onClick={() => setFilter(k)}
             className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-white text-black' : 'text-text-muted ring-1 ring-white/10 hover:text-text')}>{l}</button>
@@ -94,8 +95,8 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
           className="flex w-full items-center gap-3 rounded-xl border border-dashed border-white/20 bg-white/[.02] p-3 text-left hover:border-accent/60 hover:bg-accent/5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-black"><Plus className="h-5 w-5" /></span>
           <span className="min-w-0">
-            <span className="block text-sm font-semibold text-text">Create a new template</span>
-            <span className="block text-xs text-text-dim">Start from a plain look, style the captions, headline, video and sound, then save it.</span>
+            <span className="block text-sm font-semibold text-text">Create a brand kit</span>
+            <span className="block text-xs text-text-dim">Start from plain settings, set captions, text, logo, layouts and automatic edits, then save it.</span>
           </span>
         </button>
       )}
@@ -111,17 +112,17 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
                   <TemplateGalleryCard template={asCard(t)} onClick={() => applySaved(t)} selected={current === id} label={`Use ${t.name}`} />
                   <CardMenu name={t.name} items={[
                     ...(onCustomize ? [['Customize', () => void customize(id, () => applySaved(t))] as MenuItem] : []),
-                    ['About this template', () => setAbout({ id, name: t.name, blurb: t.description || undefined, styles: t.styles, layout: t.layout, apply: () => applySaved(t) })],
+                    ['About this kit', () => setAbout({ id, name: t.name, blurb: t.description || undefined, styles: t.styles, layout: t.layout, apply: () => applySaved(t) })],
                     ...(current === id ? [['Update with the current look', () => void update(t.name)] as MenuItem] : []),
                     ['Rename', async () => {
-                      const n = window.prompt('Template name', t.name)?.trim();
+                      const n = window.prompt('Brand kit name', t.name)?.trim();
                       if (!n || n === t.name) return;
                       const u = { ...t, name: n }; await dbSaveTemplate(u); setSaved((p) => p.map((x) => (x.template_id === t.template_id ? u : x)));
                     }],
                     ['Duplicate', async () => { const c = { ...t, template_id: crypto.randomUUID().slice(0, 8), name: `${t.name} copy` }; await dbSaveTemplate(c); setSaved((p) => [...p, c]); }],
                     ['Copy code to share', async () => {
                       const { template_id: _id, ...rest } = t; void _id;
-                      try { await navigator.clipboard.writeText('OCT1.' + btoa(unescape(encodeURIComponent(JSON.stringify(rest))))); flash('Template code copied. Anyone can paste it into OpenClip.'); }
+                      try { await navigator.clipboard.writeText('OCT1.' + btoa(unescape(encodeURIComponent(JSON.stringify(rest))))); flash('Brand kit code copied. Anyone can paste it into OpenClip.'); }
                       catch { flash('Couldn’t reach the clipboard.', true); }
                     }],
                     ['Download file', () => {
@@ -151,7 +152,7 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
                 <TemplateGalleryCard template={t} onClick={() => applyPremade(t)} selected={current === t.id} />
                 <CardMenu name={t.name} items={[
                   ...(onCustomize ? [['Customize', () => void customize(t.id, () => applyPremade(t))] as MenuItem] : []),
-                  ['About this template', () => setAbout({ id: t.id, name: t.name, blurb: t.blurb, styles: getPodcastStyleConfig(t.id) ?? t.styles(), layout: t.layout, apply: () => applyPremade(t) })],
+                  ['About this kit', () => setAbout({ id: t.id, name: t.name, blurb: t.blurb, styles: getPodcastStyleConfig(t.id) ?? t.styles(), layout: t.layout, apply: () => applyPremade(t) })],
                   ...(current === t.id ? [['Update with the current look', () => void update(t.name)] as MenuItem] : []),
                   ...(current === t.id && loadTemplateOverride(t.id) ? [['Reset to the original', () => void reset(t.name)] as MenuItem] : []),
                 ]} />
@@ -163,7 +164,7 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
 
       <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-white/[0.07] pt-3 text-xs">
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => void importFile(e.target.files?.[0])} />
-        <button type="button" onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 text-text-muted hover:text-text"><Upload className="h-3.5 w-3.5" /> Import a template file</button>
+        <button type="button" onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 text-text-muted hover:text-text"><Upload className="h-3.5 w-3.5" /> Import a brand kit file</button>
         <button type="button" onClick={() => void pasteCode()} className="flex items-center gap-1.5 text-text-muted hover:text-text"><ClipboardPaste className="h-3.5 w-3.5" /> Paste a code</button>
         <button type="button" onClick={() => { history.record('reset'); resetToDefaults(); }} className="flex items-center gap-1.5 text-text-muted hover:text-text"><RotateCcw className="h-3.5 w-3.5" /> Start from plain</button>
       </div>
