@@ -35,8 +35,10 @@ function useMediaUrl(id?: string | null) {
   return url;
 }
 
-export function StudioPreview({ clips, clip, onClip, history, templatePicker }: {
+export function StudioPreview({ clips, clip, onClip, history, templatePicker, hideUndo = false }: {
   clips: ClipData[]; clip: ClipData | null; onClip: (id: string) => void; history?: StudioHistory;
+  /** The page has its own undo/redo (Brand kit top bar). */
+  hideUndo?: boolean;
   /** Show a template dropdown under the preview (Import tab). */
   templatePicker?: boolean;
 }) {
@@ -81,7 +83,7 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker }: 
           <button type="button" aria-label="Next clip" disabled={idx < 0 || idx >= clips.length - 1} onClick={() => onClip(clips[idx + 1].clip_id)}
             className="rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
         </div>
-        {history && <div className="flex shrink-0 items-center gap-1">
+        {history && !hideUndo && <div className="flex shrink-0 items-center gap-1">
           <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={() => void history.undo()}
             className="rounded-lg p-2 text-text-muted ring-1 ring-white/10 hover:text-text disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
           <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={() => void history.redo()}

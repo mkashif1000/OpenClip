@@ -30,7 +30,6 @@ type Step = 'video' | 'srt' | 'json' | 'ready';
 export function ImportTab() {
   const { currentProject } = useProjectStore();
   const { clips, loadJsonClips } = useClipStore();
-  const setActiveTab = useUIStore((s) => s.setActiveTab);
   const findMode = useUIStore((s) => s.findMode);
   const [clipNotice, setClipNotice] = useState<string | null>(null);
 

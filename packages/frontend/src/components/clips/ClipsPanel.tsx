@@ -43,7 +43,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 const chip = (on: boolean) => cn('min-h-8 rounded-full px-3 text-xs font-medium ring-1', on ? 'bg-accent text-[#1a1408] ring-accent' : 'text-text-muted ring-white/15 hover:text-text');
 
 /** Export settings, shown next to the Export button that uses them. */
-function ExportSettingsPopover({ count, onExport, onClose }: { count: number; onExport: () => void; onClose: () => void }) {
+function ExportSettingsPopover({ count, onExport, onClose, align }: { count: number; onExport: () => void; onClose: () => void; align: 'left' | 'right' }) {
   const exp = useStyleStore((s) => s.styles.export);
   const set = useStyleStore((s) => s.setExportSettings);
   const ref = useRef<HTMLDivElement>(null);
@@ -57,7 +57,7 @@ function ExportSettingsPopover({ count, onExport, onClose }: { count: number; on
   const res = exp.export_res ?? 'auto';
   const q = exp.video_quality ?? 'standard';
   return (
-    <div ref={ref} role="dialog" aria-label="Export settings" className="absolute right-0 top-full z-30 mt-2 w-[min(340px,90vw)] space-y-4 rounded-xl bg-panel p-4 text-left shadow-2xl ring-1 ring-white/10">
+    <div ref={ref} role="dialog" aria-label="Export settings" className={cn('absolute top-full z-30 mt-2 w-[min(340px,90vw)]', align === 'left' ? 'left-0' : 'right-0', 'space-y-4 rounded-xl bg-panel p-4 text-left shadow-2xl ring-1 ring-white/10')}>
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-text">Export settings</h3>
         <button type="button" onClick={onClose} aria-label="Close" className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-white/5"><X className="h-4 w-4" /></button>
@@ -87,6 +87,7 @@ function ExportSettingsPopover({ count, onExport, onClose }: { count: number; on
 }
 
 function ExportButton({ clipIds, label, primary }: { clipIds: string[]; label: string; primary?: boolean }) {
+  // The big "Export all" sits on the right; a card's button opens towards the card.
   const [open, setOpen] = useState(false);
   const renderClips = useProcessingStore((s) => s.renderClips);
   const busy = useProcessingStore((s) => s.isProcessing);
@@ -97,7 +98,7 @@ function ExportButton({ clipIds, label, primary }: { clipIds: string[]; label: s
           primary ? 'bg-accent text-[#1a1408] hover:bg-accent-hover' : 'text-text ring-1 ring-white/15 hover:bg-white/5')}>
         <Upload className="h-4 w-4" /> {label}
       </button>
-      {open && <ExportSettingsPopover count={clipIds.length} onExport={() => void renderClips(clipIds)} onClose={() => setOpen(false)} />}
+      {open && <ExportSettingsPopover align={primary ? 'right' : 'left'} count={clipIds.length} onExport={() => void renderClips(clipIds)} onClose={() => setOpen(false)} />}
     </div>
   );
 }

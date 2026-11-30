@@ -1,22 +1,23 @@
-import { useSidePanelWidth } from '@/lib/useSidePanelWidth';
 /**
- * Brand kit page: every setting of every clip, in three steps.
+ * Brand kit page: one place to set up every clip.
  *
- *   1. Pick a kit    the gallery: your kits and premade ones.
- *   2. Customize     plain groups in the order people think of them.
- *   3. Save          "Save as brand kit" at the bottom (or into the kit in use).
+ *   Top bar   which kit (pick or start a new one), undo/redo, Save.
+ *   Left      the settings as a list: Style, Brand, Automatic. A row with an
+ *             arrow opens its options in the same panel (Back returns); a row
+ *             with a switch works right there.
+ *   Right     a big live preview of a clip with these settings.
  *
  * Changes apply to every clip at once and save themselves (undo covers them).
- * Anything that belongs to one clip (its title text, word colours) is in Edit.
+ * The kit status line says when the settings no longer match the kit.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  ArrowLeft, ChevronDown, Captions, Type, Clapperboard, AudioLines, SlidersHorizontal, Save, AlertTriangle, Loader2, ListChecks,
-  Image as ImageIcon, PanelsTopLeft, Repeat, Film, CaseSensitive,
+  ArrowLeft, ChevronRight, ChevronsUpDown, Captions, Type, AudioLines, Save, AlertTriangle, Loader2, ListChecks, Undo2, Redo2,
+  Image as ImageIcon, PanelsTopLeft, Film, CaseSensitive, LayoutTemplate, Plus, LayoutGrid,
 } from 'lucide-react';
-import { appliedTemplateInfo } from '@/lib/applyTemplate';
-import { saveBrandKit } from '@/lib/brandKit';
+import { savedTemplates } from '@/lib/applyTemplate';
+import { applyBrandKit, saveBrandKit } from '@/lib/brandKit';
 import { AutoEditsPanel, IntroOutroPanel, KitStatus, MusicChoice, SizesPanel } from '@/components/brandkit/KitPanels';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
@@ -34,149 +35,226 @@ import { TemplatesPanel } from '@/components/studio/TemplatesPanel';
 import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
 import { TitlePanel } from '@/components/studio/TitlePanel';
 import { LayoutPanel } from '@/components/studio/LayoutPanel';
-import { useStudioHistory } from '@/components/studio/useStudioHistory';
+import { useStudioHistory, type StudioHistory } from '@/components/studio/useStudioHistory';
 import { onNav, takeNav } from '@/lib/navigate';
+import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
 import { CAPTION_LOOKS } from '@/data/captionLooks';
 import { MUSIC_BEDS } from '@/data/musicBeds';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
+import type { ClipData, Template } from '@/types';
 
-type GroupId = 'captions' | 'headline' | 'intro' | 'logo' | 'video' | 'sizes' | 'auto' | 'sound' | 'fonts';
-/** Older links (search, "Edit style") name the old tabs: map them to the groups. */
-const GROUP_OF: Record<string, GroupId> = { captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'logo', sound: 'sound', sizes: 'sizes', auto: 'auto', intro: 'intro' };
+type View = 'list' | 'kits' | 'video' | 'sizes' | 'captions' | 'headline' | 'fonts' | 'logo' | 'intro' | 'sound';
+/** Links from search and "Edit style" name older panels: map them to the views. */
+const VIEW_OF: Record<string, View> = { templates: 'kits', captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'logo', sound: 'sound', sizes: 'sizes', intro: 'intro' };
 const SHAPE: Record<string, string> = { match_source: '9:16', vertical_9_16: '9:16', tiktok: '9:16', instagram_reels: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
 const LAYOUT_NAME: Record<string, string> = { standard: 'full frame', boxed: 'framed', 'split-2h': 'stacked', gameplay: 'gameplay', pip: 'screen + face' };
+
+const TITLES: Record<Exclude<View, 'list'>, string> = {
+  kits: 'All brand kits', video: 'Layout and background', sizes: 'Sizes and layouts', captions: 'Captions', headline: 'Text on screen',
+  fonts: 'Fonts', logo: 'Logo and watermark', intro: 'Intro and outro', sound: 'Music and sound',
+};
 
 export function StyleTab() {
   const clips = useClipStore((s) => s.clips);
   const firstNav = useMemo(() => takeNav('studio'), []);
-  const [mode, setMode] = useState<'gallery' | 'customize'>(firstNav && firstNav !== 'templates' ? 'customize' : 'gallery');
-  const [open, setOpen] = useState<Set<GroupId>>(() => new Set([GROUP_OF[firstNav ?? ''] ?? 'captions']));
-  useEffect(() => onNav((w) => {
-    if (!w.studio) return;
-    if (w.studio === 'templates') { setMode('gallery'); return; }
-    setMode('customize');
-    const g = GROUP_OF[w.studio];
-    if (g) setOpen((o) => new Set([...o, g]));
-  }), []);
-  const side = useSidePanelWidth('openclip_style_side_w', 440);
+  const [view, setView] = useState<View>(VIEW_OF[firstNav ?? ''] ?? 'list');
+  useEffect(() => onNav((w) => { if (w.studio) setView(VIEW_OF[w.studio] ?? 'list'); }), []);
   const [clipId, setClipId] = useState<string | null>(null);
   const clip = clips.find((c) => c.clip_id === clipId) ?? clips[0] ?? null;
   const history = useStudioHistory();
   const [creating, setCreating] = useState(false);
-  useEffect(() => { if (mode === 'gallery') setCreating(false); }, [mode]);
-  const toggle = (g: GroupId) => setOpen((o) => { const n = new Set(o); if (n.has(g)) n.delete(g); else n.add(g); return n; });
+
+  const startNew = () => {
+    // A new kit starts from plain settings; the current one stays saved as it was.
+    history.record('new-kit');
+    useStyleStore.getState().resetToDefaults();
+    setCreating(true);
+    setView('list');
+  };
 
   return (
-    <div className="studio mx-auto flex max-w-[1500px] flex-col gap-4 p-3 sm:p-4 lg:h-[calc(100dvh-57px)] lg:min-h-[560px] lg:flex-row lg:gap-6 lg:p-6">
-      {/* Preview: sticky on phones so every tweak is visible while scrolling. */}
-      <section aria-label="Preview"
-        className="sticky top-0 z-10 -mx-3 flex flex-col bg-surface/95 px-3 pb-3 pt-1 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:min-h-0 lg:flex-1 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
-        <p className="mb-1 text-center text-[11px] text-text-dim">Changes here apply to <span className="font-medium text-text-muted">all clips</span>. Use the arrows to preview another clip.</p>
-        <div className="h-[44vh] min-h-[260px] lg:h-auto lg:min-h-0 lg:flex-1">
-          <StudioPreview clips={clips} clip={clip} onClip={setClipId} history={history} />
-        </div>
-      </section>
-
-      <section aria-label="Template controls" className="relative flex min-w-0 flex-col rounded-2xl bg-panel/60 ring-1 ring-white/[0.07] lg:min-h-0 lg:w-[var(--side-w)] lg:shrink-0"
-        style={{ '--side-w': `${side.width}px` } as React.CSSProperties}>
-        {side.handle}
-        {mode === 'gallery' ? (
-          <div className="relative border-b border-white/[0.07] px-4 py-3">
-            <div className="flex items-center gap-2"><h2 className="min-w-0 flex-1 text-base font-semibold text-text">Brand kits</h2><SetupPill /></div>
-            <p className="text-xs text-text-dim">A kit sets everything at once: captions, text, intro and outro, logo, layouts, sizes, automatic edits and music. Click one to use it.</p>
-            <KitStatus className="mt-2" />
-          </div>
-        ) : (
-          <div className="relative flex items-center gap-2 border-b border-white/[0.07] px-3 py-2.5">
-            <button type="button" onClick={() => setMode('gallery')} className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-text-muted hover:bg-white/5 hover:text-text">
-              <ArrowLeft className="h-3.5 w-3.5" /> All kits
-            </button>
-            <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{creating ? 'New brand kit' : <AppliedName prefix="" />}</h2>
-            <SetupPill />
-          </div>
-        )}
-        {mode === 'customize' && !creating && <div className="border-b border-white/[0.07] px-4 py-2"><KitStatus /></div>}
-        {creating && mode === 'customize' && (
-          <p className="border-b border-white/[0.07] bg-accent/[.06] px-4 py-2 text-xs leading-5 text-text-muted">
-            You’re making a new brand kit from plain settings. Set each group below, then <span className="font-medium text-text">Save as brand kit</span> at the bottom. Undo brings back your previous settings.
-          </p>
-        )}
-        <div className="min-h-0 flex-1 p-4 lg:overflow-y-auto">
-          {mode === 'gallery' ? <TemplatesPanel history={history} onCustomize={() => setMode('customize')} onNew={() => {
-            // A new template starts from the plain look; the current one stays saved as it was.
-            history.record('new-template');
-            useStyleStore.getState().resetToDefaults();
-            setCreating(true);
-            setOpen(new Set(['captions']));
-            setMode('customize');
-          }} /> : (
-            <div className="space-y-2">
-              <Group id="captions" icon={Captions} title="Captions" summary={<CaptionsSummary />} open={open.has('captions')} onToggle={toggle}>
-                <CaptionsPanel history={history} />
-              </Group>
-              <Group id="headline" icon={Type} title="Text on screen" summary={<HeadlineSummary />} open={open.has('headline')} onToggle={toggle}>
-                <TitlePanel history={history} clip={clip} />
-              </Group>
-              <Group id="intro" icon={Film} title="Intro and outro" summary={<IntroSummary />} open={open.has('intro')} onToggle={toggle}>
-                <IntroOutroPanel />
-              </Group>
-              <Group id="logo" icon={ImageIcon} title="Logo and watermark" summary={<BrandSummary />} open={open.has('logo')} onToggle={toggle}>
-                <div className="space-y-6">
-                  <section aria-label="Logo"><LogoPanel /></section>
-                  <div className="border-t border-white/[0.07] pt-5"><BrandTextPanel /></div>
-                </div>
-              </Group>
-              <Group id="video" icon={Clapperboard} title="Layout and background" summary={<VideoSummary />} open={open.has('video')} onToggle={toggle}>
-                <LayoutPanel history={history} clip={clip} part="video" />
-                <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Colour</p><ColorPanel history={history} /></div>
-              </Group>
-              <Group id="sizes" icon={PanelsTopLeft} title="Sizes and layouts" summary={<SizesSummary />} open={open.has('sizes')} onToggle={toggle}>
-                <SizesPanel />
-              </Group>
-              <Group id="auto" icon={Repeat} title="Automatic edits" summary={<AutoSummary />} open={open.has('auto')} onToggle={toggle}>
-                <AutoEditsPanel />
-              </Group>
-              <Group id="sound" icon={AudioLines} title="Music and sound" summary={<SoundSummary />} open={open.has('sound')} onToggle={toggle}>
-                <div className="space-y-4">
-                  <section aria-label="Background music">
-                    <MusicPanel onTrackSelect={() => {}} />
-                    <div className="mt-2"><MusicChoice /></div>
-                  </section>
-                  <div className="border-t border-white/[0.07] pt-2"><LayoutPanel history={history} clip={clip} part="sound" /></div>
-                </div>
-              </Group>
-              <Group id="fonts" icon={CaseSensitive} title="Fonts" summary="Upload your own fonts for captions and text" open={open.has('fonts')} onToggle={toggle}>
-                <div className="space-y-6">
-                  <FontsPanel />
-                  <div className="border-t border-white/[0.07] pt-5"><BrandKitPanel existing={[]} onImported={() => {}} /></div>
-                </div>
-              </Group>
-            </div>
+    <div className="flex flex-col lg:h-full lg:min-h-0">
+      <TopBar history={history} creating={creating} onNew={startNew} onSaved={() => setCreating(false)} onBrowse={() => setView('kits')} />
+      <div className="flex flex-col gap-4 p-3 sm:p-4 lg:min-h-0 lg:flex-1 lg:flex-row lg:gap-6 lg:p-6">
+        <section aria-label="Settings" className="order-2 flex flex-col overflow-hidden rounded-2xl lg:min-h-0 bg-panel ring-1 ring-white/[0.07] lg:order-1 lg:w-[400px] lg:shrink-0">
+          {view === 'list' ? (
+            <>
+              <div className="border-b border-white/[0.07] px-5 py-4">
+                <h2 className="text-base font-semibold text-text">Settings</h2>
+                {creating
+                  ? <p className="mt-1 text-xs leading-5 text-text-muted">A new kit from plain settings. Set what you want, then press <span className="font-medium text-text">Save kit</span>.</p>
+                  : <KitStatus className="mt-1.5" />}
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 lg:overflow-y-auto">
+                <ListSection title="Style">
+                  <NavRow icon={LayoutTemplate} label="Layout and background" value={<VideoSummary />} onClick={() => setView('video')} />
+                  <NavRow icon={PanelsTopLeft} label="Sizes and layouts" value={<SizesSummary />} onClick={() => setView('sizes')} />
+                  <NavRow icon={Captions} label="Captions" value={<CaptionsSummary />} onClick={() => setView('captions')} />
+                  <NavRow icon={Type} label="Text on screen" value={<HeadlineSummary />} onClick={() => setView('headline')} />
+                  <NavRow icon={CaseSensitive} label="Fonts" onClick={() => setView('fonts')} />
+                </ListSection>
+                <ListSection title="Brand">
+                  <NavRow icon={ImageIcon} label="Logo and watermark" value={<BrandSummary />} onClick={() => setView('logo')} />
+                  <NavRow icon={Film} label="Intro and outro" value={<IntroSummary />} onClick={() => setView('intro')} />
+                  <NavRow icon={AudioLines} label="Music and sound" value={<SoundSummary />} onClick={() => setView('sound')} />
+                </ListSection>
+                <ListSection title="Automatic">
+                  <div className="px-2"><AutoEditsPanel /></div>
+                </ListSection>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-3">
+                <button type="button" onClick={() => setView('list')} aria-label="Back to settings"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-white/5 hover:text-text">
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <h2 className="min-w-0 flex-1 truncate text-base font-semibold text-text">{TITLES[view]}</h2>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                <ViewBody view={view} history={history} clip={clip} onPicked={() => { setCreating(false); setView('list'); }} onNew={startNew} />
+              </div>
+            </>
           )}
-        </div>
-        <Footer mode={mode} creating={creating} onCustomize={() => setMode('customize')} onSaved={() => setCreating(false)} />
-      </section>
+        </section>
+
+        <section aria-label="Preview" className="order-1 flex flex-col lg:order-2 lg:min-h-0 lg:flex-1">
+          <div className="h-[46vh] min-h-[280px] lg:h-auto lg:min-h-0 lg:flex-1">
+            <StudioPreview clips={clips} clip={clip} onClip={setClipId} history={history} hideUndo />
+          </div>
+          <p className="mt-2 text-center text-[11px] text-text-dim">Changes apply to <span className="font-medium text-text-muted">every clip</span>. Use the arrows to preview another clip.</p>
+        </section>
+      </div>
     </div>
   );
 }
 
-/** One group of the Customize panel: title, a one-line summary, and its settings. */
-function Group({ id, icon: Icon, title, summary, open, onToggle, children }: {
-  id: GroupId; icon: React.ElementType; title: string; summary: React.ReactNode; open: boolean; onToggle: (g: GroupId) => void; children: React.ReactNode;
-}) {
+function ViewBody({ view, history, clip, onPicked, onNew }: { view: View; history: StudioHistory; clip: ClipData | null; onPicked: () => void; onNew: () => void }) {
+  switch (view) {
+    case 'kits': return <TemplatesPanel history={history} onCustomize={onPicked} onNew={onNew} />;
+    case 'video': return (
+      <>
+        <LayoutPanel history={history} clip={clip} part="video" />
+        <div className="mt-3 border-t border-white/[0.07] pt-2"><p className="pb-1 text-xs font-semibold text-text-muted">Colour</p><ColorPanel history={history} /></div>
+      </>
+    );
+    case 'sizes': return <SizesPanel />;
+    case 'captions': return <CaptionsPanel history={history} />;
+    case 'headline': return <TitlePanel history={history} clip={clip} />;
+    case 'fonts': return <div className="space-y-6"><FontsPanel /><div className="border-t border-white/[0.07] pt-5"><BrandKitPanel existing={[]} onImported={() => {}} /></div></div>;
+    case 'logo': return <div className="space-y-6"><section aria-label="Logo"><LogoPanel /></section><div className="border-t border-white/[0.07] pt-5"><BrandTextPanel /></div></div>;
+    case 'intro': return <IntroOutroPanel />;
+    case 'sound': return (
+      <div className="space-y-4">
+        <section aria-label="Background music"><MusicPanel onTrackSelect={() => {}} /><div className="mt-2"><MusicChoice /></div></section>
+        <div className="border-t border-white/[0.07] pt-2"><LayoutPanel history={history} clip={clip} part="sound" /></div>
+      </div>
+    );
+    default: return null;
+  }
+}
+
+function ListSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn('rounded-xl ring-1', open ? 'bg-white/[.02] ring-white/[.1]' : 'ring-white/[.07]')}>
-      <button type="button" aria-expanded={open} onClick={() => onToggle(id)} className="flex w-full items-center gap-3 px-3 py-3 text-left">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[.06] text-text-muted"><Icon className="h-4 w-4" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-text">{title}</span>
-          <span className="block truncate text-xs text-text-dim">{summary}</span>
-        </span>
-        <ChevronDown className={cn('h-4 w-4 shrink-0 text-text-dim transition-transform', open && 'rotate-180')} />
-      </button>
-      {open && <div className="px-3 pb-3">{children}</div>}
+    <section aria-label={title} className="pt-4">
+      <h3 className="px-2 pb-1 text-xs font-medium text-text-dim">{title}</h3>
+      {children}
     </section>
+  );
+}
+
+/** A setting that opens its options: icon, name, what it's set to now, arrow. */
+function NavRow({ icon: Icon, label, value, onClick }: { icon: React.ElementType; label: string; value?: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick}
+      className="group flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-accent">
+      <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted group-hover:text-text" strokeWidth={1.8} />
+      <span className="shrink-0 text-sm font-medium text-text">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-xs text-text-dim">{value}</span>
+      <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-text-dim group-hover:text-text" />
+    </button>
+  );
+}
+
+/** Which kit, undo/redo, and Save (into this kit, or as a new one). */
+function TopBar({ history, creating, onNew, onSaved, onBrowse }: { history: StudioHistory; creating: boolean; onNew: () => void; onSaved: () => void; onBrowse: () => void }) {
+  const applied = useStyleStore((s) => s.styles.export.applied_template);
+  const [saved, setSaved] = useState<Template[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const load = () => { void savedTemplates().then(setSaved); };
+    load();
+    window.addEventListener('openclip:templates-changed', load);
+    return () => window.removeEventListener('openclip:templates-changed', load);
+  }, []);
+  const mine = applied?.startsWith('saved:') ? saved.find((t) => `saved:${t.template_id}` === applied) : undefined;
+  const value = creating ? '__new' : applied ?? '';
+  const flash = (t: string) => { setNote(t); window.setTimeout(() => setNote(null), 3500); };
+
+  const pick = async (id: string) => {
+    if (id === '__new') { onNew(); return; }
+    if (id === '__all') { onBrowse(); return; }
+    history.record(`kit:${id}`);
+    await applyBrandKit(id, saved);
+    onSaved();
+  };
+  const save = async (asNew: boolean) => {
+    if (!asNew && mine && !creating) { await saveBrandKit(mine.name, mine.template_id); flash(`Saved “${mine.name}”.`); return; }
+    if (!name.trim()) { setNaming(true); return; }
+    const t = await saveBrandKit(name);
+    setNaming(false); setName(''); onSaved(); flash(`Saved “${t.name}”.`);
+  };
+
+  return (
+    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 sm:px-6 xl:flex-nowrap">
+      <div className="min-w-0">
+        <h1 className="text-lg font-bold leading-tight text-text">Brand kit</h1>
+        <p className="text-xs text-text-dim">Set up every clip once</p>
+      </div>
+      <div className="relative order-last w-full xl:order-none xl:mx-auto xl:w-[300px]">
+        <label htmlFor="kit-select" className="sr-only">Brand kit</label>
+        <select id="kit-select" value={value} onChange={(e) => void pick(e.target.value)}
+          className="h-10 w-full min-w-[240px] appearance-none rounded-full bg-panel-light pl-4 pr-10 text-sm font-medium text-text ring-1 ring-white/10 hover:ring-white/20 focus:outline-none focus:ring-accent">
+          {!applied && !creating && <option value="">Choose a brand kit</option>}
+          {creating && <option value="__new">New brand kit</option>}
+          {saved.length > 0 && <optgroup label="Your kits">{saved.map((t) => <option key={t.template_id} value={`saved:${t.template_id}`}>{t.name}</option>)}</optgroup>}
+          <optgroup label="Premade">{PODCAST_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
+          <optgroup label="More">
+            {!creating && <option value="__new">+ New brand kit</option>}
+            <option value="__all">See all kits with previews</option>
+          </optgroup>
+        </select>
+        <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+      </div>
+      <div className="ml-auto flex items-center gap-1.5">
+        <SetupPill />
+        <button type="button" onClick={onBrowse} title="All kits with previews" aria-label="All kits with previews" className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-white/5 hover:text-text"><LayoutGrid className="h-4 w-4" /></button>
+        <button type="button" onClick={history.undo} disabled={!history.canUndo} aria-label="Undo" className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
+        <button type="button" onClick={history.redo} disabled={!history.canRedo} aria-label="Redo" className="flex h-9 w-9 items-center justify-center rounded-lg text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+        {naming ? (
+          <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void save(true); }}>
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Kit name" aria-label="Brand kit name"
+              className="h-9 w-40 rounded-lg bg-black/25 px-3 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+            <button disabled={!name.trim()} className="h-9 rounded-lg bg-accent px-3 text-sm font-semibold text-[#1a1408] disabled:opacity-40">Save</button>
+            <button type="button" onClick={() => setNaming(false)} className="h-9 px-1 text-xs text-text-muted hover:text-text">Cancel</button>
+          </form>
+        ) : (
+          <>
+            {mine && !creating && (
+              <button type="button" onClick={() => setNaming(true)} className="hidden h-9 items-center gap-1.5 rounded-lg px-3 text-sm text-text-muted ring-1 ring-white/12 hover:text-text sm:flex"><Plus className="h-4 w-4" /> Save as new</button>
+            )}
+            <button type="button" onClick={() => void save(false)} className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-sm font-semibold text-[#1a1408] hover:bg-accent-hover">
+              <Save className="h-4 w-4" /> {mine && !creating ? 'Save kit' : 'Save as kit'}
+            </button>
+          </>
+        )}
+      </div>
+      {note && <p role="status" className="w-full text-right text-xs text-success">{note}</p>}
+    </header>
   );
 }
 
@@ -207,12 +285,6 @@ function SizesSummary() {
   const n = 1 + (e.extra_formats?.filter((f) => f !== e.format).length ?? 0);
   return <>{SHAPE[e.format] ?? e.format}{n > 1 ? ` + ${n - 1} more` : ''} · {1 + (e.auto_layouts?.length ?? 0)} layouts</>;
 }
-function AutoSummary() {
-  const e = useStyleStore((st) => st.styles.export);
-  const on = [e.clean_audio && 'enhance audio', e.broll && 'B-roll', e.sfx_auto && 'sound effects', e.fade_transitions && 'transitions', e.auto_zoom && 'zoom',
-    e.remove_silences && 'no pauses', e.video_filter && e.video_filter !== 'none' && 'filter', e.auto_translate && 'translation'].filter(Boolean);
-  return <>{on.length ? on.join(' · ') : 'None on'}</>;
-}
 function SoundSummary() {
   const e = useStyleStore((st) => st.styles.export);
   const bed = MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name;
@@ -226,17 +298,6 @@ function BrandSummary() {
   return <>{bits.length ? bits.join(' · ') : 'Your logo, a watermark, text on every clip'}</>;
 }
 
-function AppliedName({ prefix }: { prefix: string }) {
-  const applied = useStyleStore((s) => s.styles.export.applied_template);
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    const load = () => { void appliedTemplateInfo().then((i) => setName(i?.name ?? null)); };
-    load();
-    window.addEventListener('openclip:templates-changed', load);
-    return () => window.removeEventListener('openclip:templates-changed', load);
-  }, [applied]);
-  return <>{prefix}{name ?? 'Your settings'}</>;
-}
 
 /**
  * What the chosen look needs that this project doesn't have yet, as a small
@@ -298,43 +359,5 @@ function SetupPill() {
         </div>
       )}
     </>
-  );
-}
-
-/** Bottom of the panel: Customize (in the gallery) and Save as brand kit. */
-function Footer({ mode, creating, onCustomize, onSaved }: { mode: 'gallery' | 'customize'; creating?: boolean; onCustomize: () => void; onSaved?: () => void }) {
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState('');
-  const [note, setNote] = useState<string | null>(null);
-  const save = async () => {
-    if (!name.trim()) return;
-    try { const t = await saveBrandKit(name); setNote(`Saved “${t.name}”. It’s first in your kits.`); setName(''); setNaming(false); onSaved?.(); }
-    catch { setNote('Couldn’t save. Browser storage may be full.'); }
-    window.setTimeout(() => setNote(null), 4000);
-  };
-  return (
-    <div className="border-t border-white/[0.07] px-4 py-3">
-      {note && <p role="status" className="mb-2 text-xs text-success">{note}</p>}
-      {naming ? (
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name your brand kit" aria-label="Brand kit name"
-            className="min-w-0 flex-1 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-          <button disabled={!name.trim()} className="rounded-lg bg-accent px-3.5 text-xs font-semibold text-black disabled:opacity-40">Save kit</button>
-          <button type="button" onClick={() => setNaming(false)} className="px-1 text-xs text-text-muted hover:text-text">Cancel</button>
-        </form>
-      ) : (
-        <div className="flex gap-2">
-          {mode === 'gallery' && (
-            <button type="button" onClick={onCustomize} className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2.5 text-sm font-semibold text-black hover:brightness-105">
-              <SlidersHorizontal className="h-4 w-4" /> Customize this kit
-            </button>
-          )}
-          <button type="button" onClick={() => setNaming(true)}
-            className={cn('flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium', mode === 'gallery' ? 'text-text ring-1 ring-white/15 hover:bg-white/5' : 'flex-1 bg-accent font-semibold text-black hover:brightness-105')}>
-            <Save className="h-4 w-4" /> {creating ? 'Save new kit' : 'Save as brand kit'}
-          </button>
-        </div>
-      )}
-    </div>
   );
 }

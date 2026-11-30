@@ -6,7 +6,9 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import {
+  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages,
+} from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { AutoLayoutChoices } from '@/components/edit/AutoLayoutPanel';
@@ -18,12 +20,14 @@ import { savedTemplates, appliedTemplateInfo } from '@/lib/applyTemplate';
 import { cn } from '@/lib/cn';
 
 /** A switch with a name and one line on what it does. Big enough to tap. */
-export function SwitchRow({ label, desc, checked, onChange, children }: {
+export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon }: {
   label: string; desc?: string; checked: boolean; onChange: (v: boolean) => void; children?: ReactNode;
+  icon?: React.ElementType;
 }) {
   return (
     <div className="border-b border-white/[0.06] py-2.5 last:border-0">
       <label className="flex cursor-pointer items-center gap-3">
+        {Icon && <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" strokeWidth={1.8} />}
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-text">{label}</span>
           {desc && <span className="block text-xs leading-4 text-text-dim">{desc}</span>}
@@ -33,7 +37,7 @@ export function SwitchRow({ label, desc, checked, onChange, children }: {
           <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[18px]' : 'translate-x-0.5')} />
         </span>
       </label>
-      {checked && children && <div className="mt-2.5">{children}</div>}
+      {checked && children && <div className={cn('mt-2.5', Icon && 'pl-[30px]')}>{children}</div>}
     </div>
   );
 }
@@ -52,27 +56,31 @@ export function AutoEditsPanel() {
   const filter = exp.video_filter && exp.video_filter !== 'none' ? exp.video_filter : null;
   return (
     <div>
-      <SwitchRow label="Enhance audio" desc="Less background noise, clearer voice." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })} />
-      <SwitchRow label="Auto B-roll" desc="Adds matching stock clips while you talk (needs a free Pexels or Pixabay key)." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })} />
-      <SwitchRow label="Auto sound effects" desc="Pops on emoji and whooshes on zooms and B-roll cuts." checked={!!exp.sfx_auto}
+      <SwitchRow icon={Scissors} label="Remove pauses" desc="Cuts silences between sentences." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
+      <SwitchRow icon={MessageSquareX} label="Remove filler words" desc="Cuts “um”, “uh”, “you know”, “I mean”." checked={!!exp.remove_filler_phrases}
+        onChange={(v) => set({ remove_filler_phrases: v || undefined, ...(v ? { remove_silences: true } : {}) })} />
+      <SwitchRow icon={AudioWaveform} label="Enhance audio" desc="Less background noise, clearer voice." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })} />
+      <SwitchRow icon={Highlighter} label="Highlight keywords" desc="Colours the important words in the captions." checked={!!exp.keyword_highlight} onChange={(v) => set({ keyword_highlight: v || undefined })} />
+      <SwitchRow icon={Smile} label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exp.auto_emoji} onChange={(v) => set({ auto_emoji: v || undefined })} />
+      <SwitchRow icon={Film} label="Stock B-roll" desc="Adds matching stock clips while you talk (needs a free Pexels or Pixabay key)." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })} />
+      <SwitchRow icon={AudioLines} label="Sound effects" desc="Pops on emoji and whooshes on zooms and B-roll cuts." checked={!!exp.sfx_auto}
         onChange={(v) => set({ sfx_auto: v || undefined, ...(v && !exp.sfx_broll ? { sfx_broll: 'whoosh-fast-soft' } : {}), ...(!v ? { sfx_broll: undefined } : {}) })} />
-      <SwitchRow label="Auto transitions" desc="Smooth fades in and out, and around B-roll." checked={!!exp.fade_transitions} onChange={(v) => set({ fade_transitions: v || undefined })} />
-      <SwitchRow label="Auto zoom" desc="Gentle zooms on the speaker to keep it moving." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}>
+      <SwitchRow icon={Blend} label="Transitions" desc="Smooth fades in and out, and around B-roll." checked={!!exp.fade_transitions} onChange={(v) => set({ fade_transitions: v || undefined })} />
+      <SwitchRow icon={ZoomIn} label="Auto zoom" desc="Zooms on the speaker to keep it moving." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}>
         <div role="radiogroup" aria-label="Zoom style" className="flex flex-wrap gap-1.5">
           {([['subtle', 'Gentle'], ['punch', 'Punch-ins']] as const).map(([v, l]) => (
             <button key={v} type="button" role="radio" aria-checked={(exp.camera_style ?? 'subtle') === v} onClick={() => set({ camera_style: v === 'subtle' ? undefined : v })} className={chip((exp.camera_style ?? 'subtle') === v)}>{l}</button>
           ))}
         </div>
       </SwitchRow>
-      <SwitchRow label="Remove pauses" desc="Cuts silences and filler words." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
-      <SwitchRow label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}>
+      <SwitchRow icon={Palette} label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}>
         <div role="radiogroup" aria-label="Colour filter" className="flex flex-wrap gap-1.5">
           {VIDEO_FILTERS.filter((f) => f.id !== 'none').map((f) => (
             <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} onClick={() => set({ video_filter: f.id })} className={chip(filter === f.id)}>{f.label}</button>
           ))}
         </div>
       </SwitchRow>
-      <SwitchRow label="Translate captions" desc="New clips get captions in another language (runs on this computer)." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}>
+      <SwitchRow icon={Languages} label="Translate captions" desc="Captions in another language (runs on this computer)." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}>
         <select aria-label="Translate captions into" value={exp.auto_translate ?? 'es'} onChange={(e) => set({ auto_translate: e.target.value })}
           className="min-h-9 w-full rounded-lg border border-border-light bg-input px-2.5 text-sm text-text focus:border-accent focus:outline-none">
           {TRANSLATE_TARGETS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
