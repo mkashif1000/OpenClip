@@ -8,7 +8,8 @@
  * so the sampling interval is the user's choice and the job is cancellable.
  */
 
-const REPO = 'onnx-community/Florence-2-base-ft';
+import type { ModelInfo } from './modelManager';
+
 const DTYPE = { embed_tokens: 'q8', vision_encoder: 'q4', encoder_model: 'q4', decoder_model_merged: 'q4' };
 
 type Loaded = {
@@ -19,16 +20,21 @@ type Loaded = {
 };
 
 let loaded: Promise<Loaded> | null = null;
+let loadedVisionId: string | null = null;
 
-async function load(allowDownload: boolean, onPct?: (pct: number) => void): Promise<Loaded> {
+async function load(allowDownload: boolean, onPct?: (pct: number) => void, targetModel?: ModelInfo): Promise<Loaded> {
+  const mm = await import('./modelManager');
+  const target = targetModel ?? mm.getSelectedVisionModel();
+  if (loaded && loadedVisionId !== target.id) await releaseVision();
   if (!loaded) {
+    loadedVisionId = target.id;
     loaded = (async () => {
-      const mm = await import('./modelManager');
-      if (!allowDownload) await mm.requireModel(mm.VISION_MODEL);
+      if (!allowDownload) await mm.requireModel(target);
       // Drop the other big models first: this one needs the memory.
       try { (await import('./whisperService')).releaseWhisper(); } catch { /* not loaded */ }
       try { await (await import('./translationService')).releaseTranslator(); } catch { /* not loaded */ }
       const T = await import('transformers-v3');
+      const repo = target.repo ?? 'onnx-community/Florence-2-base-ft';
       const files = new Map<string, { l: number; t: number }>();
       const progress_callback = (p: { status?: string; file?: string; loaded?: number; total?: number }) => {
         if (p.status === 'progress' && p.file && p.total) {
@@ -38,24 +44,25 @@ async function load(allowDownload: boolean, onPct?: (pct: number) => void): Prom
           onPct?.(Math.min(99, Math.round((l / Math.max(t, 1)) * 100)));
         }
       };
-      const model = await T.Florence2ForConditionalGeneration.from_pretrained(REPO, { device: 'wasm', dtype: DTYPE, progress_callback } as never);
-      const processor = await T.AutoProcessor.from_pretrained(REPO);
-      const tokenizer = await T.AutoTokenizer.from_pretrained(REPO);
+      const model = await T.Florence2ForConditionalGeneration.from_pretrained(repo, { device: 'wasm', dtype: DTYPE, progress_callback } as never);
+      const processor = await T.AutoProcessor.from_pretrained(repo);
+      const tokenizer = await T.AutoTokenizer.from_pretrained(repo);
       return { model, processor, tokenizer, RawImage: T.RawImage } as unknown as Loaded;
     })();
-    loaded.catch(() => { loaded = null; });
+    loaded.catch(() => { loaded = null; loadedVisionId = null; });
   }
   return loaded;
 }
 
-export async function preloadVision(onPct?: (pct: number) => void): Promise<void> {
-  await load(true, onPct);
+export async function preloadVision(onPct?: (pct: number) => void, model?: ModelInfo): Promise<void> {
+  await load(true, onPct, model);
   await releaseVision();
 }
 
 export async function releaseVision(): Promise<void> {
   const p = loaded;
   loaded = null;
+  loadedVisionId = null;
   if (p) { try { await (await p).model.dispose?.(); } catch { /* gone */ } }
 }
 

@@ -10,6 +10,7 @@ import { ChevronDown, Plus, Trash2, Clock } from 'lucide-react';
 import type { ClipData, ClipEdits } from '@/types';
 import type { TextLook, TextOverlayItem } from '@viral-clipper/shared/rendering/cards';
 import { HOOK_STYLES } from '@viral-clipper/shared/rendering/hookStyles';
+import { FontControl } from '@/components/styles/EditorControls';
 import { clipTexts, textsPatch } from '@/lib/clipExtras';
 import { cn } from '@/lib/cn';
 
@@ -98,10 +99,26 @@ export function TextsTool({ clip, getPlayhead, updateEdits }: { clip: ClipData; 
                 </div>
 
                 <div>
-                  <p className="mb-1.5 flex items-center gap-1.5 text-xs text-text-muted"><Clock className="h-3.5 w-3.5" /> On screen <span className="ml-auto tabular-nums text-text-dim">{r1(to - from)} s</span></p>
+                  <p className="mb-1.5 flex items-center gap-1.5 text-xs text-text-muted"><Clock className="h-3.5 w-3.5" /> Time on screen <span className="ml-auto tabular-nums text-text-dim">{r1(to - from)} s</span></p>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
                     From <input type="number" step={0.1} min={0} max={r1(len)} value={from} aria-label="Shows from (seconds)" onChange={(e) => setFrom(Number(e.target.value) || 0)} className={num} />
                     to <input type="number" step={0.1} min={0} max={r1(len)} value={to} aria-label="Shows until (seconds)" onChange={(e) => setTo(Number(e.target.value) || 0)} className={num} /> s
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                    Duration
+                    <input
+                      type="number"
+                      step={0.1}
+                      min={0.3}
+                      max={r1(Math.max(0.3, len - from))}
+                      value={r1(Math.max(0.3, to - from))}
+                      aria-label="Duration on screen (seconds)"
+                      onChange={(e) => {
+                        const d = Math.max(0.3, Number(e.target.value) || 0.3);
+                        setTo(Math.min(len, from + d));
+                      }}
+                      className={num}
+                    /> s
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {[
@@ -114,6 +131,8 @@ export function TextsTool({ clip, getPlayhead, updateEdits }: { clip: ClipData; 
                     ))}
                   </div>
                 </div>
+
+                <FontControl label="Font" value={o.font ?? 'Inter'} onChange={(v) => patch({ font: v })} />
 
                 <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2 text-xs text-text-muted">
                   <span>Left–right</span>

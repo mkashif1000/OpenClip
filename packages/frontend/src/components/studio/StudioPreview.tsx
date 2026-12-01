@@ -19,7 +19,6 @@ import { useImageRatio } from '@/lib/useImageRatio';
 import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
 import { useStudioMedia } from '@/stores/studioMediaStore';
 import { computeOutputDims } from '@/lib/outputDims';
-import { cn } from '@/lib/cn';
 import type { ClipData, Template } from '@/types';
 import type { StudioHistory } from './useStudioHistory';
 import { PlatformOverlay } from '@/components/player/PlatformOverlay';
@@ -45,13 +44,17 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker, hi
 }) {
   const project = useProjectStore((s) => s.currentProject);
   const styles = useStyleStore((s) => s.styles);
+  const draftLogo = useStyleStore((s) => s.draftLogo);
+  const draftMusic = useStyleStore((s) => s.draftMusic);
+  const activeLogo = project ? project.logo_config : draftLogo;
+  const activeMusicTracks = project ? (project.music_tracks ?? []) : draftMusic;
   const previewSrc = usePreviewSource(clip);
   const previewMedia = usePreviewMedia(previewSrc);
   const videoUrl = previewMedia.url;
   useAutoFocus(clip, project?.video_file?.path);
-  const logoUrl = useMediaUrl(project?.logo_config?.file_id);
+  const logoUrl = useMediaUrl(activeLogo?.file_id);
   const logoRatio = useImageRatio(logoUrl);
-  const music = project?.music_tracks?.find((t) => t.selected);
+  const music = activeMusicTracks.find((t) => t.selected);
   const musicUrl = useMediaUrl(music?.path);
   const dims = computeOutputDims(styles.export, project?.video_file?.width, project?.video_file?.height);
   // Template cards play this same clip when hovered.
@@ -63,27 +66,35 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker, hi
   const idx = clip ? clips.findIndex((c) => c.clip_id === clip.clip_id) : -1;
   const [player, setPlayer] = useState<PlayerRef | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [relTime, setRelTime] = useState(0);
   useEffect(() => {
     if (!player) return;
-    const on = () => setPlaying(true), off = () => setPlaying(false);
+    const on = () => setPlaying(true), off = () => { setPlaying(false); setRelTime((player.getCurrentFrame?.() ?? 0) / 30); };
+    const onFrame = (e: { detail: { frame: number } }) => { if (!player.isPlaying?.()) setRelTime(e.detail.frame / 30); };
     player.addEventListener('play', on);
     player.addEventListener('pause', off);
-    return () => { player.removeEventListener('play', on); player.removeEventListener('pause', off); };
+    player.addEventListener('frameupdate', onFrame);
+    setRelTime((player.getCurrentFrame?.() ?? 0) / 30);
+    return () => {
+      player.removeEventListener('play', on);
+      player.removeEventListener('pause', off);
+      player.removeEventListener('frameupdate', onFrame);
+    };
   }, [player]);
   const vertical = dims.height > dims.width;
 
   return (
-    <div className="flex h-full min-h-0 flex-col items-center gap-3">
-      <div className="flex w-full items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1">
+    <div className="flex h-full w-full min-w-0 min-h-0 flex-col items-center gap-3">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <button type="button" aria-label="Previous clip" disabled={idx <= 0} onClick={() => onClip(clips[idx - 1].clip_id)}
-            className="rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
+            className="shrink-0 rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronLeft className="h-4 w-4" /></button>
           {clip ? (
-            <Select ariaLabel="Clip to preview" size="sm" className="min-w-0 max-w-[340px]" value={clip.clip_id} onChange={onClip}
+            <Select ariaLabel="Clip to preview" size="sm" className="min-w-0 flex-1 max-w-[340px]" value={clip.clip_id} onChange={onClip}
               options={clips.map((c, i) => ({ value: c.clip_id, label: `${i + 1}. ${c.edits?.customTitle ?? c.title}`, hint: `${Math.round(c.duration)} s${c.score ? ` · score ${c.score}` : ''}` }))} />
           ) : <p className="text-[13px] text-text-muted">Sample preview</p>}
           <button type="button" aria-label="Next clip" disabled={idx < 0 || idx >= clips.length - 1} onClick={() => onClip(clips[idx + 1].clip_id)}
-            className="rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
+            className="shrink-0 rounded-lg p-1.5 text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-30"><ChevronRight className="h-4 w-4" /></button>
         </div>
         {history && !hideUndo && <div className="flex shrink-0 items-center gap-1">
           <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={() => void history.undo()}
@@ -93,33 +104,42 @@ export function StudioPreview({ clips, clip, onClip, history, templatePicker, hi
         </div>}
       </div>
 
-      <div className={cn('relative min-h-0 overflow-hidden rounded-xl bg-black shadow-2xl ring-1 ring-white/10', vertical ? 'h-full max-h-full' : 'w-full')}
-        style={{ aspectRatio: `${dims.width}/${dims.height}`, maxWidth: '100%' }}>
-        {project?.video_file && clip ? (
-          videoUrl ? (
-            <StudioPlayer clip={clip} videoUrl={videoUrl} videoOffsetSec={previewMedia.offsetSec} width={dims.width} height={dims.height} onPlayer={setPlayer}
-              logoUrl={logoUrl} musicUrl={musicUrl ?? musicBedUrl(styles.export.music_bed) ?? undefined}
-              musicVolume={music?.volume ?? (styles.export.music_bed ? styles.export.music_bed_volume ?? 0.14 : undefined)}
-              sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined} />
-          ) : <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-text-dim" aria-label="Loading preview" /></div>
-        ) : (
-          <TemplateSample styles={styles}
-            title="Your next clip starts here" colors={[0, 0, 1, 0, 0]}
-            layout={(clip?.edits?.layout as 'standard') ?? 'standard'} width={dims.width} height={dims.height} />
-        )}
-        {vertical && <PlatformOverlay platform={safePlatformOf(styles.export)} />}
-        {player && !playing && clip && <TextHandles hasTitle={!!(clip.edits?.customTitle ?? clip.title)} history={history} aspect={dims.width / dims.height} clip={clip} relTime={(player.getCurrentFrame?.() ?? 0) / 30}
-          logo={project?.logo_config && logoUrl ? { x: project.logo_config.x ?? 50, y: project.logo_config.y ?? 85, size: project.logo_config.size ?? 15, ratio: logoRatio } : null} />}
-        {player && (
-          <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
-            className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none">
-            {!playing && (
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
-                <Play className="ml-0.5 h-6 w-6" fill="currentColor" />
-              </span>
-            )}
-          </button>
-        )}
+      <div className="flex min-h-0 w-full flex-1 items-center justify-center" style={{ containerType: 'size' }}>
+        <div
+          className="relative overflow-hidden rounded-xl bg-black shadow-2xl ring-1 ring-white/10"
+          style={{
+            aspectRatio: `${dims.width}/${dims.height}`,
+            width: `min(100cqw, calc(100cqh * ${dims.width} / ${dims.height}))`,
+            height: `min(100cqh, calc(100cqw * ${dims.height} / ${dims.width}))`,
+          }}
+        >
+          {project?.video_file && clip ? (
+            videoUrl ? (
+              <StudioPlayer clip={clip} videoUrl={videoUrl} videoOffsetSec={previewMedia.offsetSec} width={dims.width} height={dims.height} onPlayer={setPlayer}
+                logoUrl={logoUrl} musicUrl={musicUrl ?? musicBedUrl(styles.export.music_bed) ?? undefined}
+                musicVolume={music?.volume ?? (styles.export.music_bed ? styles.export.music_bed_volume ?? 0.14 : undefined)}
+                sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined} />
+            ) : <div className="flex h-full items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-text-dim" aria-label="Loading preview" /></div>
+          ) : (
+            <TemplateSample styles={styles}
+              title="Your next clip starts here" colors={[0, 0, 1, 0, 0]}
+              layout={(clip?.edits?.layout as 'standard') ?? 'standard'} width={dims.width} height={dims.height}
+              logoUrl={logoUrl} logoConfig={activeLogo} />
+          )}
+          {vertical && <PlatformOverlay platform={safePlatformOf(styles.export)} />}
+          {(!player || !playing) && <TextHandles hasTitle={clip ? !!(clip.edits?.customTitle ?? clip.title) : true} history={history} aspect={dims.width / dims.height} clip={clip} relTime={relTime}
+            logo={activeLogo && logoUrl ? { x: activeLogo.x ?? 50, y: activeLogo.y ?? 85, size: activeLogo.size ?? 15, ratio: logoRatio } : null} />}
+          {player && (
+            <button type="button" onClick={() => (playing ? player.pause() : player.play())} aria-label={playing ? 'Pause' : 'Play'}
+              className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none">
+              {!playing && (
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                  <Play className="ml-0.5 h-6 w-6" fill="currentColor" />
+                </span>
+              )}
+            </button>
+          )}
+        </div>
       </div>
 
       {player && clip && <PlayerBar player={player} playing={playing} durationSec={clip.duration} />}
@@ -192,16 +212,16 @@ function TemplatePicker() {
   const groups = { podcast: 'Podcasts and interviews', creator: 'Creators and talking heads', gaming: 'Gaming', any: 'Any video' } as const;
   return (
     <div className="flex w-full max-w-[420px] items-center gap-2">
-      <Select ariaLabel="Template" className="min-w-0 flex-1" value={applied ?? ''} placeholder="Choose a template"
+      <Select ariaLabel="Brand kit" className="min-w-0 flex-1" value={applied ?? ''} placeholder="Choose a brand kit"
         disabled={busy}
         onChange={async (v) => { setBusy(true); try { await applyTemplate(v, saved); } finally { setBusy(false); } }}
         collapsibleGroups
         options={(() => {
           const premade = PODCAST_TEMPLATES.map((t) => ({ value: t.id, label: t.name, group: groups[t.category ?? 'podcast'] as string, hint: t.blurb }));
-          // Your own templates first when you have some; otherwise a pointer at the end.
+          // Your own brand kits first when you have some; otherwise a quiet note at the end.
           return saved.length
-            ? [...saved.map((t) => ({ value: `saved:${t.template_id}`, label: t.name, group: 'Your templates' })), ...premade]
-            : [...premade, { value: '__none', label: 'Save one in the Templates tab', group: 'Your templates', disabled: true }];
+            ? [...saved.map((t) => ({ value: `saved:${t.template_id}`, label: t.name, group: 'Your brand kits' })), ...premade]
+            : [...premade, { value: '__none', label: 'No saved brand kits yet', group: 'Your brand kits', disabled: true }];
         })()} />
       {busy && <Loader2 className="h-4 w-4 animate-spin text-text-dim" aria-label="Applying" />}
     </div>

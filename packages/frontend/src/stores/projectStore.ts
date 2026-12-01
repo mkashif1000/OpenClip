@@ -148,6 +148,23 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
   createProject: async (name) => {
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
+    const [{ stylesForTemplate, rememberedTemplate }, { dbGetTemplates }, { useStyleStore }, { useClipStore }] = await Promise.all([
+      import('@/lib/applyTemplate'),
+      import('@/services/db'),
+      import('./styleStore'),
+      import('./clipStore'),
+    ]);
+    const kitId = rememberedTemplate();
+    const saved = await dbGetTemplates().catch(() => []);
+    const savedKit = kitId.startsWith('saved:') ? saved.find((t) => `saved:${t.template_id}` === kitId) : undefined;
+    const baseStyles = savedKit?.kit
+      ? (JSON.parse(JSON.stringify(savedKit.styles)) as Project['styles'])
+      : (stylesForTemplate(kitId, saved)?.styles ?? getPodcastStyleConfig('pod_title_captions') ?? {
+        subtitle: { ...DEFAULT_SUBTITLE_STYLE },
+        title: { ...DEFAULT_TITLE_STYLE },
+        export: { ...DEFAULT_EXPORT },
+      });
+    const styleState = useStyleStore.getState();
     const project: Project = {
       project_id: id,
       name,
@@ -156,20 +173,20 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       srt_file: null,
       json_file: null,
       clips: [],
-      // New projects start on a good-looking default (bold captions + title)
-      // so skipping the Style step never produces unstyled clips.
-      // …or the template you picked last time (remembered across projects).
-      styles: (await import('@/lib/applyTemplate')).stylesForTemplate((await import('@/lib/applyTemplate')).rememberedTemplate(), await (await import('@/services/db')).dbGetTemplates().catch(() => []))?.styles ?? getPodcastStyleConfig('pod_title_captions') ?? {
-        subtitle: { ...DEFAULT_SUBTITLE_STYLE },
-        title: { ...DEFAULT_TITLE_STYLE },
-        export: { ...DEFAULT_EXPORT },
+      styles: {
+        ...baseStyles,
+        export: { ...baseStyles.export, applied_template: baseStyles.export.applied_template ?? kitId },
       },
+      logo_config: savedKit?.kit ? (savedKit.kit.logo ?? undefined) : (styleState.draftLogo ?? undefined),
+      music_tracks: savedKit?.kit ? (savedKit.kit.music ?? []) : (styleState.draftMusic.length ? styleState.draftMusic : undefined),
       status: 'idle',
     };
 
-    // Your export setup from earlier projects (auto-split, cleanup, quality…).
-    const { rememberedExportDefaults } = await import('@/lib/exportDefaults');
-    project.styles = { ...project.styles, export: { ...project.styles.export, ...rememberedExportDefaults() } };
+    // Only merge remembered export defaults when starting from a legacy non-kit template.
+    if (!savedKit?.kit && !project.styles.export.applied_template) {
+      const { rememberedExportDefaults } = await import('@/lib/exportDefaults');
+      project.styles = { ...project.styles, export: { ...project.styles.export, ...rememberedExportDefaults() } };
+    }
     await dbSaveProject(project);
     await dbSaveStyles(id, project.styles);
     projectIdGlobal = id;
@@ -178,7 +195,6 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
       currentProjectId: id,
       currentProject: project,
     }));
-    const [{ useStyleStore }, { useClipStore }] = await Promise.all([import('./styleStore'), import('./clipStore')]);
     useStyleStore.setState({ styles: project.styles });
     useClipStore.setState({ clips: [], selectedClipId: null });
     return project;

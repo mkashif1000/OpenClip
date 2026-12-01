@@ -24,6 +24,22 @@ export async function withKitMusic(clips: ClipData[]): Promise<ClipData[]> {
   });
 }
 
+/**
+ * Auto Hook: when the brand kit has auto_hook enabled, check each clip that
+ * didn't already get an AI-picked cold-open hook and attach a strong hook
+ * moment from inside the clip if its opening is weak.
+ */
+export async function withAutoHook(clips: ClipData[]): Promise<ClipData[]> {
+  const { useStyleStore } = await import('@/stores/styleStore');
+  if (!useStyleStore.getState().styles.export.auto_hook) return clips;
+  const { detectAutoHook } = await import('@/lib/clipSegments');
+  return clips.map((c) => {
+    if (c.edits?.hookDisabled || c.edits?.hookSegment) return c;
+    const detected = detectAutoHook(c);
+    return detected ? { ...c, edits: { ...(c.edits ?? {}), hookSegment: detected } } : c;
+  });
+}
+
 let running: Promise<void> | null = null;
 
 /** Translate new clips' captions when the kit asks for it (English speech only, like the Translate panel). */

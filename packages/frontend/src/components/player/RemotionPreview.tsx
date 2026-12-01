@@ -8,6 +8,7 @@ import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfi
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 import { captionEntries, entrySpeakers, isTranslated } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
+import { isStitchedPlayback, remapCaptionsToSegments, resolvePlaybackSegments } from '@/lib/clipSegments';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { cameraFrom, zoomOn } from '@/lib/camera';
 import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
@@ -20,7 +21,6 @@ import {
 } from '@viral-clipper/shared/compositions';
 import { useStyleStore } from '@/stores/styleStore';
 import type { ClipData, SubtitleStyle, TitleStyle, PIPBox } from '@/types';
-import { getPerformanceProfile } from '@/services/performanceProfile';
 
 export type { PlayerRef };
 
@@ -146,15 +146,27 @@ export function RemotionPreview({
   const hookOpts = hookOptionsFrom(exp);
   const sourceWidth = width ?? exp.width;
   const sourceHeight = height ?? exp.height;
-  // Keep final exports untouched, but render the interactive preview at a
-  // device-appropriate size so Remotion does not rasterize 1080p frames on a
-  // low-memory laptop while the user is scrubbing.
-  const previewLimit = getPerformanceProfile().previewWidth;
-  const previewScale = Math.min(1, previewLimit / Math.max(sourceWidth, sourceHeight));
-  const compWidth = Math.max(2, Math.round(sourceWidth * previewScale));
-  const compHeight = Math.max(2, Math.round(sourceHeight * previewScale));
+  // CanvasOverlay already caps each preview canvas backing store to the actual
+  // on-screen display pixels, and the <video> uses the preview proxy. Keeping
+  // the composition in exact output coordinates guarantees 1:1 preview/export
+  // typography and geometry parity on every device tier.
+  const compWidth = Math.max(2, Math.round(sourceWidth));
+  const compHeight = Math.max(2, Math.round(sourceHeight));
   const fps = 30;
-  const duration = clip?.duration ?? 30;
+  // Stitched clips (Auto Hook cold-open or multi-section narrative clips) play
+  // segments back-to-back from frame 0 with output-time remapped captions.
+  const stitched = isStitchedPlayback(clip, !!exp.auto_hook);
+  const stitchedSegments = stitched && clip
+    ? resolvePlaybackSegments(clip, !!exp.auto_hook, keeps?.length ? keeps : null, clip.edits?.cutRanges)
+    : null;
+  const rawEntries = captionEntries(clip, exp.caption_language);
+  const remapped = stitchedSegments?.length
+    ? remapCaptionsToSegments(rawEntries, wordTimes, stitchedSegments)
+    : null;
+  const effectiveEntries = remapped ? remapped.entries : rawEntries;
+  const effectiveWordTimes = remapped ? remapped.wordTimes : wordTimes;
+  const effectiveClipStart = remapped ? 0 : (clip?.start_time ?? 0);
+  const duration = remapped ? Math.max(0.5, remapped.totalDuration) : (clip?.duration ?? 30);
   const durationInFrames = Math.max(Math.ceil(duration * fps), 1);
 
 
@@ -175,12 +187,12 @@ export function RemotionPreview({
     ...(hasVideoGrade(exp) ? { videoGrade: { filter: videoGradeFilter(exp), vignette: videoVignette(exp) } } : {}),
     videoSrc: videoSegmentUrl,
     title: (exp.censor_captions ? censorText : (t: string) => t)(clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines'),
-    entries: captionEntries(clip, exp.caption_language),
-    extras: buildClipExtras(clip, exp),
-    ...(keeps && keeps.length > 1 ? { keeps } : {}),
-    ...(hookOpts && !boxed && !splitLayout && !overridePip ? { hook: hookOpts, hookEndSec: hookEndSec(clip?.entries ?? [], clip?.start_time ?? 0, hookOpts) } : {}),
-    ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: clip?.entries ?? [], zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus) } : {}),
-    clipStartSec: clip?.start_time ?? 0,
+    entries: effectiveEntries,
+    extras: buildClipExtras(clip ? { ...clip, start_time: effectiveClipStart, end_time: effectiveClipStart + duration, duration } : clip, exp),
+    ...(stitchedSegments?.length ? { stitchedSegments } : (keeps && keeps.length > 1 ? { keeps } : {})),
+    ...(hookOpts && !boxed && !splitLayout && !overridePip ? { hook: hookOpts, hookEndSec: hookEndSec(effectiveEntries, effectiveClipStart, hookOpts) } : {}),
+    ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: effectiveEntries, zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus) } : {}),
+    clipStartSec: effectiveClipStart,
     // Title style
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, ...(clip?.edits?.titleShow ? { enabled: true } : {}), font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),
     titleEnabled: title.enabled || !!clip?.edits?.titleShow,
@@ -201,7 +213,7 @@ export function RemotionPreview({
     titleAccentColor: title.accent_color ?? '#FF4D4D',
     titleWordColors: titleWordColors ?? clip?.edits?.titleColors,
     // Boxed layout (centered rounded inset) — only meaningful for ClipComposition.
-    ...(boxed ? { boxed: true, boxRadiusPx: Math.round((boxRadiusPx ?? 40) * previewScale), boxWidthPct, boxHeightPct, boxYPct,
+    ...(boxed ? { boxed: true, boxRadiusPx: boxRadiusPx ?? 40, boxWidthPct, boxHeightPct, boxYPct,
       frame: frame ?? { style: exp.frame ?? 'none', name: exp.frame_name, handle: exp.frame_handle, verified: exp.frame_verified, bg: exp.frame_bg } } : {}),
     // Pass through B-roll overlays so the live preview shows what the export
     // will actually render at each broll span.
@@ -211,8 +223,8 @@ export function RemotionPreview({
     // Automatic layout: split stretches drawn over the normal video (vertical output only, like the export).
     ...(!boxed && !splitLayout && clip?.edits?.layoutSegments?.length && compHeight > compWidth
       ? { layoutSegments: clip.edits.layoutSegments, centerCaptionsOnSplit: !!exp.auto_split_center_captions, sourceAspect, layoutLook: layoutLookFrom(exp) } : {}),
-    // MultiSplitComposition needs the layout name to pick its regions.
-    ...(splitLayout ? { layout: splitLayout, sourceAspect } : {}),
+    // MultiSplitComposition needs the layout name + brand-kit layout look (floating cam, host share, dividers).
+    ...(splitLayout ? { layout: splitLayout, sourceAspect, layoutLook: layoutLookFrom(exp) } : {}),
     ...(splitLayout && regionCrops && regionCrops.length ? { regionCrops } : {}),
     ...(splitLayout && splitRange ? { splitStartSec: splitRange.start, splitEndSec: splitRange.end } : {}),
     // Subtitle style
@@ -225,8 +237,8 @@ export function RemotionPreview({
       // Brand: a text watermark under the captions (not part of templates).
       ...(exp.caption_watermark?.text?.trim() ? { tagText: exp.caption_watermark.text, tagColor: exp.caption_watermark.color,
         tagOpacity: exp.caption_watermark.opacity, tagScale: exp.caption_watermark.scale, tagFont: exp.caption_watermark.font } : {}),
-      ...(clip?.edits?.speakerTurns?.length ? { entrySpeakers: entrySpeakers(captionEntries(clip, exp.caption_language), clip.edits.speakerTurns) } : {}),
-      ...(isTranslated(exp.caption_language, clip) ? {} : { keywords: clip?.keywords, emojis: clip?.emojis, ...(wordTimes ? { wordTimes } : {}) }),
+      ...(clip?.edits?.speakerTurns?.length && !remapped ? { entrySpeakers: entrySpeakers(effectiveEntries, clip.edits.speakerTurns) } : {}),
+      ...(isTranslated(exp.caption_language, clip) ? {} : { keywords: clip?.keywords, emojis: clip?.emojis, ...(effectiveWordTimes ? { wordTimes: effectiveWordTimes } : {}) }),
     },
     subtitlePrimaryColor: subtitle.primary_color,
     subtitleHighlightColor: subtitle.highlight_color,

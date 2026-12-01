@@ -59,5 +59,5 @@ export function CanvasOverlay({ draw, fonts = [], label }: {
     // fontRevision repaints paused previews after a font finishes loading.
   }, [draw, fontRevision, width, height, k]);
   return <canvas ref={ref} aria-label={label}
-    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }} />;
+    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', textRendering: 'auto', fontFeatureSettings: 'normal' }} />;
 }

@@ -41,23 +41,27 @@ async function copyForKit(fileId: string, kitId: string, tag: string): Promise<s
   return id;
 }
 
-/** Save the open project's settings as a brand kit (new, or into an existing one). */
+/** Save the open project's (or draft brand kit's) settings as a brand kit (new, or into an existing one). */
 export async function saveBrandKit(name: string, existingId?: string): Promise<Template> {
   const { dbSaveTemplate, dbGetTemplates } = await import('@/services/db');
-  const styles = JSON.parse(JSON.stringify(useStyleStore.getState().styles)) as StyleConfig;
+  const styleState = useStyleStore.getState();
+  const styles = JSON.parse(JSON.stringify(styleState.styles)) as StyleConfig;
   const project = useProjectStore.getState().currentProject;
   const { useClipStore } = await import('@/stores/clipStore');
   const first = useClipStore.getState().clips[0]?.edits;
   const prev = existingId ? (await dbGetTemplates()).find((t) => t.template_id === existingId) : undefined;
   const kitId = prev?.template_id ?? crypto.randomUUID().slice(0, 8);
 
+  const activeLogo = project ? (project.logo_config ?? null) : styleState.draftLogo;
+  const activeMusic = project ? (project.music_tracks ?? []) : styleState.draftMusic;
+
   let logo: LogoConfig | null = null;
-  if (project?.logo_config?.file_id) {
-    try { logo = { ...project.logo_config, file_id: await copyForKit(project.logo_config.file_id, kitId, 'logo') }; }
+  if (activeLogo?.file_id) {
+    try { logo = { ...activeLogo, file_id: await copyForKit(activeLogo.file_id, kitId, 'logo') }; }
     catch { logo = prev?.kit?.logo ?? null; }
   }
   const music: MusicTrack[] = [];
-  for (const [i, t] of (project?.music_tracks ?? []).entries()) {
+  for (const [i, t] of activeMusic.entries()) {
     try { music.push({ ...t, path: await copyForKit(t.path, kitId, `music${i}`) }); } catch { /* file gone */ }
   }
 
@@ -74,12 +78,18 @@ export async function saveBrandKit(name: string, existingId?: string): Promise<T
   };
   await dbSaveTemplate(t);
   useStyleStore.getState().setExportSettings({ applied_template: `saved:${kitId}` });
+  // Keep active project/draft media aligned with the kit's stored copies so KitStatus matches immediately.
+  useStyleStore.getState().setDraftLogo(logo);
+  useStyleStore.getState().setDraftMusic(music);
+  if (project) {
+    await useProjectStore.getState().updateCurrentProject({ logo_config: logo ?? undefined, music_tracks: music });
+  }
   rememberTemplate(`saved:${kitId}`);
   window.dispatchEvent(new Event('openclip:templates-changed'));
   return t;
 }
 
-/** Use a kit on the open project: its look, every setting, its logo and music. */
+/** Use a kit on the open project (or brand kit workspace): its look, every setting, its logo and music. */
 export async function applyBrandKit(id: string, saved: Template[]): Promise<boolean> {
   const ok = await applyTemplate(id, saved);
   if (!ok) return false;
@@ -92,6 +102,8 @@ export async function applyBrandKit(id: string, saved: Template[]): Promise<bool
   }
   if (!t.kit) return true;
   useStyleStore.getState().setExportSettings({ ...pickKitExport(t.styles.export), applied_template: id });
+  if (t.kit.logo !== undefined) useStyleStore.getState().setDraftLogo(t.kit.logo ?? null);
+  if (t.kit.music) useStyleStore.getState().setDraftMusic(t.kit.music);
   const update = useProjectStore.getState().updateCurrentProject;
   const patch: Rec = {};
   if (t.kit.logo !== undefined) patch.logo_config = t.kit.logo ?? undefined;
@@ -110,22 +122,37 @@ export function kitStyles(id: string | undefined, saved: Template[]): StyleConfi
 
 /** Friendly names for the settings people notice. Anything else is grouped. */
 const NAMES: Record<string, string> = {
-  format: 'Aspect ratio', extra_formats: 'Extra sizes', clean_audio: 'Enhance audio', broll: 'Auto B-roll', sfx_auto: 'Auto sound effects',
-  sfx_broll: 'Sound on B-roll cuts', fade_transitions: 'Auto transitions', broll_transition: 'B-roll transition', auto_zoom: 'Auto zoom', camera_style: 'Zoom style',
+  format: 'Aspect ratio', extra_formats: 'Extra sizes', export_res: 'Resolution', video_quality: 'Video quality',
+  clean_audio: 'Enhance audio', clean_noise: 'Enhance audio', clean_voice: 'Enhance audio', normalize_audio: 'Audio level', loudness: 'Audio loudness',
+  broll: 'Auto B-roll', broll_sfx: 'Sound on B-roll cuts', sfx_auto: 'Auto sound effects', sfx_broll: 'Sound on B-roll cuts', sound_effects: 'Sound effects',
+  fade_transitions: 'Auto transitions', broll_transition: 'B-roll transition', broll_transition_out: 'B-roll transition',
+  auto_zoom: 'Auto zoom', camera_style: 'Zoom style', punch_amount: 'Zoom style', push_in: 'Auto zoom',
   video_filter: 'Colour filter', video_filter_strength: 'Filter strength', video_adjust: 'Colour adjustments', auto_translate: 'Caption translation',
-  auto_layouts: 'Layouts', intro_card: 'Intro', outro_card: 'Outro', intro_text: 'Intro text', outro_text: 'Outro text', outro_handle: 'Outro handle',
-  frame: 'Background', frame_bg: 'Background colour', music_bed: 'Music bed', music_pick: 'Music choice', remove_silences: 'Remove pauses',
-  keyword_highlight: 'Highlighted words', auto_emoji: 'Emoji', text_labels: 'Text on the video', caption_watermark: 'Watermark',
-  hook_card: 'Opening card', face_tracking: 'Face tracking',
+  auto_layouts: 'Layouts', auto_split_faces: 'Layouts', auto_split_people: 'Layouts', auto_split_screen_share: 'Layouts', auto_split_center_captions: 'Layouts',
+  gameplay_cam: 'Gameplay camera', screen_cam: 'Screen share host', cam_box: 'Floating camera box', screen_cam_share: 'Host size', layout_divider: 'Layout divider',
+  intro_card: 'Intro', outro_card: 'Outro', intro_text: 'Intro text', intro_seconds: 'Intro length', outro_text: 'Outro text', outro_handle: 'Outro handle', outro_seconds: 'Outro length',
+  frame: 'Background', frame_bg: 'Background colour', music_bed: 'Music bed', music_pick: 'Music choice',
+  remove_silences: 'Remove pauses', silence_level: 'Remove pauses', remove_filler_phrases: 'Remove filler words', pacing: 'Pacing',
+  keyword_highlight: 'Highlighted words', auto_emoji: 'Emoji', censor_captions: 'Censor captions', censor_bleep: 'Bleep swears',
+  text_labels: 'Text on the video', caption_watermark: 'Watermark',
+  hook_card: 'Opening card', face_tracking: 'Camera tracking', face_tracking_mode: 'Camera tracking', subject_tracking: 'Subject tracking',
+  auto_hook: 'Auto hook', narrative_clip: 'Multi-section clips',
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+export interface KitMediaCompare {
+  currentLogo?: LogoConfig | null;
+  kitLogo?: LogoConfig | null;
+  currentMusic?: MusicTrack[];
+  kitMusic?: MusicTrack[];
+}
 
 /**
  * What the project's settings change from the kit, in plain words
  * ("Captions", "Auto zoom", …). Empty = exactly the kit.
  */
-export function kitChanges(current: StyleConfig, kit: StyleConfig, full: boolean): string[] {
+export function kitChanges(current: StyleConfig, kit: StyleConfig, full: boolean, media?: KitMediaCompare): string[] {
   const out = new Set<string>();
   const sub = current.subtitle as unknown as Rec, ksub = kit.subtitle as unknown as Rec;
   for (const k of new Set([...Object.keys(sub), ...Object.keys(ksub)])) {
@@ -143,6 +170,10 @@ export function kitChanges(current: StyleConfig, kit: StyleConfig, full: boolean
     const a = k === 'frame' ? exp[k] ?? 'none' : exp[k];
     const b = k === 'frame' ? kexp[k] ?? 'none' : kexp[k];
     if (!same(a, b)) out.add(NAMES[k] ?? (k.startsWith('box_') || k.startsWith('hook_') ? 'Video frame' : k.startsWith('card_') ? 'Intro and outro' : 'Other settings'));
+  }
+  if (full && media) {
+    if (!same(media.currentLogo ?? null, media.kitLogo ?? null)) out.add('Logo');
+    if (!same(media.currentMusic ?? [], media.kitMusic ?? [])) out.add('Background music');
   }
   return [...out];
 }

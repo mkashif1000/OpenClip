@@ -91,7 +91,8 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const projectId = getCurrentProjectId();
     if (!projectId) return;
 
-    const clips = await detectClipsFromSrt(srtFileId, params);
+    const { withAutoHook } = await import('@/lib/kitAfterClips');
+    const clips = await withAutoHook(await detectClipsFromSrt(srtFileId, params));
     if (!clips.length) throw new Error('No clips matched. Try a shorter minimum length or the AI finder. Existing clips were kept.');
     await dbSaveClips(projectId, clips);
     if (getCurrentProjectId() === projectId) set({ clips });
@@ -101,8 +102,8 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const projectId = getCurrentProjectId();
     if (!projectId) return;
 
-    const { withKitMusic, translateForKit } = await import('@/lib/kitAfterClips');
-    const clips = await withKitMusic(await loadClipsFromJsonFile(jsonFileId, srtFileId));
+    const { withKitMusic, withAutoHook, translateForKit } = await import('@/lib/kitAfterClips');
+    const clips = await withAutoHook(await withKitMusic(await loadClipsFromJsonFile(jsonFileId, srtFileId)));
     if (!clips.length) throw new Error('No usable clips found in this JSON. Existing clips were kept.');
     await dbSaveClips(projectId, clips);
     if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }
@@ -115,8 +116,8 @@ export const useClipStore = create<ClipState>((set, get) => ({
     const srtId = proj?.srt_file?.path;
     if (!srtId) throw new Error('Generate or upload subtitles first, then load clips.');
 
-    const { withKitMusic, translateForKit } = await import('@/lib/kitAfterClips');
-    const clips = await withKitMusic(await loadClipsFromJsonData(jsonData, srtId));
+    const { withKitMusic, withAutoHook, translateForKit } = await import('@/lib/kitAfterClips');
+    const clips = await withAutoHook(await withKitMusic(await loadClipsFromJsonData(jsonData, srtId)));
     if (!clips.length) return 0;
     await dbSaveClips(projectId, clips);
     if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }

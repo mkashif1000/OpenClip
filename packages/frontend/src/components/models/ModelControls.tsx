@@ -74,8 +74,29 @@ export function ModelPrompt({ model, className, compact }: { model: ModelInfo; c
   );
 }
 
-/** One row in Settings → AI models. */
-export function ModelRow({ model, note }: { model: ModelInfo; note?: string }) {
+const SPEED_LABEL: Record<NonNullable<ModelInfo['speed']>, string> = {
+  'very-fast': 'Very fast', fast: 'Fast', medium: 'Medium speed', slow: 'Slow',
+};
+const ACCURACY_LABEL: Record<NonNullable<ModelInfo['accuracy']>, string> = {
+  basic: 'Basic accuracy', good: 'Good accuracy', high: 'High accuracy', best: 'Best accuracy',
+};
+
+/** One row in Models Manager / Settings → AI models. */
+export function ModelRow({
+  model,
+  note,
+  active,
+  onSelect,
+  recommended,
+  heavyHint,
+}: {
+  model: ModelInfo;
+  note?: string;
+  active?: boolean;
+  onSelect?: () => void;
+  recommended?: boolean;
+  heavyHint?: boolean;
+}) {
   const { ready } = useModelStatus(model);
   const { downloading, pct, error, start } = useModelDownload(model);
   const [deleting, setDeleting] = useState(false);
@@ -86,19 +107,49 @@ export function ModelRow({ model, note }: { model: ModelInfo; note?: string }) {
     finally { setDeleting(false); setConfirm(false); }
   };
   return (
-    <li className="models-row">
+    <li className={cn('models-row', active && 'ring-1 ring-accent/50 bg-accent/[0.04]')}>
       <div className="models-row-main">
-        <p className="models-row-name">
-          {model.name}
+        <p className="models-row-name flex flex-wrap items-center gap-1.5">
+          <span>{model.name}</span>
+          {active && (
+            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent/30">
+              Active
+            </span>
+          )}
+          {recommended && (
+            <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success ring-1 ring-success/30">
+              Recommended
+            </span>
+          )}
+          {model.englishOnly && (
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-text-muted">
+              English only
+            </span>
+          )}
           <span className={cn('models-pill', ready ? 'models-pill--on' : '')}>
-            {ready ? <><Check aria-hidden="true" /> On this computer</> : ready === false ? 'Not downloaded' : '…'}
+            {ready ? <><Check aria-hidden="true" /> Downloaded</> : ready === false ? 'Not downloaded' : '…'}
           </span>
         </p>
         <p className="models-row-purpose">{model.purpose}{note ? ` ${note}` : ''}</p>
-        <p className="models-row-size">{model.sizeMB} MB</p>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
+          <span className="font-mono tabular-nums">{model.sizeMB} MB</span>
+          {model.speed && <span>· {SPEED_LABEL[model.speed]}</span>}
+          {model.accuracy && <span>· {ACCURACY_LABEL[model.accuracy]}</span>}
+          {heavyHint && <span className="text-warning">· May run slowly on this computer</span>}
+        </div>
         {error && <p role="alert" className="models-row-error">{error}</p>}
       </div>
       <div className="models-row-actions">
+        {onSelect && !active && (
+          <button
+            type="button"
+            className="models-btn"
+            onClick={onSelect}
+            aria-label={`Use ${model.name}`}
+          >
+            Use
+          </button>
+        )}
         {ready ? (
           confirm ? (
             <>

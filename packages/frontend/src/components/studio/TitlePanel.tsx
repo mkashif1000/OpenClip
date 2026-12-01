@@ -52,15 +52,14 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
   };
   const overlayList = overlays.length > 0 && clip && (
     <div className="mb-4 space-y-2 rounded-lg bg-white/[0.04] p-3">
-      <p className="text-xs text-text-muted">Other text on this clip (not the title)</p>
+      <p className="text-xs text-text-muted">Timed text on this clip</p>
       {overlays.map((o) => (
         <div key={o.id} className="flex items-center gap-2 text-xs">
-          <span className="min-w-0 flex-1 truncate text-text" title={o.text}>{o.id === 'hook' ? 'Text hook: ' : ''}“{o.text}”</span>
+          <span className="min-w-0 flex-1 truncate text-text" title={o.text}>“{o.text}”</span>
           <span className="shrink-0 tabular-nums text-text-dim">{Math.max(0, o.start - clip.start_time).toFixed(1)}–{Math.max(0, o.end - clip.start_time).toFixed(1)} s</span>
           <button type="button" onClick={() => removeOverlay(o.id)} className="shrink-0 rounded-md px-2 py-1 text-text-muted ring-1 ring-white/10 hover:text-error">Remove</button>
         </div>
       ))}
-      <p className="text-xs text-text-dim">Add or change these in Edit → Title → Text on screen.</p>
     </div>
   );
 
@@ -103,7 +102,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
             {(['All', ...(favs.size ? ['Favourites' as const] : []), ...TITLE_CATEGORIES, ...(saved.length ? ['Saved' as const] : [])] as const).map((c) => (
               <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
                 className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium', cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>
-                {c === 'Saved' ? 'Yours' : c === 'Favourites' ? `★ Favourites ${favs.size}` : c}
+                {c === 'Saved' ? 'Yours' : c === 'Favourites' ? `Favourites ${favs.size}` : c}
               </button>
             ))}
           </div>

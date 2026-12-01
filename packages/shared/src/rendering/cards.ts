@@ -35,6 +35,8 @@ export interface TextOverlayItem {
   color?: string;
   /** Small line above, for the kicker look. */
   kicker?: string;
+  /** Font family (default Inter). */
+  font?: string;
   look: TextLook;
 }
 
@@ -95,8 +97,8 @@ function wrap(ctx: Ctx, text: string, maxW: number): string[] {
   return lines;
 }
 
-function centeredText(ctx: Ctx, text: string, cx: number, cy: number, size: number, maxW: number, color: string, weight = 800) {
-  ctx.font = `${weight} ${size}px ${fontStack('Inter')}`;
+function centeredText(ctx: Ctx, text: string, cx: number, cy: number, size: number, maxW: number, color: string, weight = 800, family = 'Inter') {
+  ctx.font = `${isSingleWeightFont(family) ? 400 : weight} ${size}px ${fontStack(family)}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const lines = wrap(ctx, text, maxW).slice(0, 5);
@@ -140,11 +142,11 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
     if (srcT < o.start || srcT > o.end || !o.text.trim()) continue;
     const k = Math.min(3, Math.max(0.3, o.scale ?? 1));
     const dx = (((o.x ?? 50) - 50) / 100) * width;
+    const family = o.font || 'Inter';
     if (!isPlainLook(o.look)) {
-      // Hook looks animate themselves over the text's own time.
+      // Styled looks animate themselves over the text's own time.
       ctx.save();
-      if (o.look !== 'big') ctx.translate(dx, 0);
-      drawHook(ctx, { style: o.look, text: o.text, sec: Math.max(0.3, o.end - o.start), color: o.color, kicker: o.kicker, y: o.y / 100, scale: k }, srcT - o.start, width, height);
+      drawHook(ctx, { style: o.look, text: o.text, sec: Math.max(0.3, o.end - o.start), color: o.color, kicker: o.kicker, font: family, x: (o.x ?? 50) / 100, y: o.y / 100, scale: k }, srcT - o.start, width, height);
       ctx.restore();
       continue;
     }
@@ -157,7 +159,7 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
     ctx.save();
     ctx.translate(width / 2 + dx, cy); ctx.scale(k, k); ctx.translate(-width / 2, -cy);
     if (o.look === 'pill') {
-      ctx.font = `800 ${size}px ${fontStack('Inter')}`;
+      ctx.font = `${isSingleWeightFont(family) ? 400 : 800} ${size}px ${fontStack(family)}`;
       const lines = wrap(ctx, o.text, maxW - size).slice(0, 5);
       const lh = size * 1.18;
       const w = Math.min(maxW, Math.max(...lines.map((l) => ctx.measureText(l).width)) + size * 1.1);
@@ -165,12 +167,12 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
       ctx.fillStyle = o.color || '#FFD43B';
       roundRect(ctx, width / 2 - w / 2, cy - h / 2, w, h, size * 0.35);
       ctx.fill();
-      centeredText(ctx, o.text, width / 2, cy, size, maxW - size, '#14161B');
+      centeredText(ctx, o.text, width / 2, cy, size, maxW - size, '#14161B', 800, family);
     } else {
       ctx.shadowColor = 'rgba(0,0,0,0.75)';
       ctx.shadowBlur = Math.round(10 * u);
       ctx.shadowOffsetY = Math.round(3 * u);
-      centeredText(ctx, o.text, width / 2, cy, size, maxW, o.color || '#FFFFFF', o.look === 'subtle' ? 600 : 800);
+      centeredText(ctx, o.text, width / 2, cy, size, maxW, o.color || '#FFFFFF', o.look === 'subtle' ? 600 : 800, family);
       ctx.shadowColor = 'transparent';
     }
     ctx.restore();

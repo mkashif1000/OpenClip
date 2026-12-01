@@ -17,6 +17,10 @@ export interface ClipHook {
   color?: string;
   /** Small line above the text, for the kicker style ("WATCH THIS"). */
   kicker?: string;
+  /** Font family (default Inter). */
+  font?: string;
+  /** Horizontal centre, fraction of frame width (0–1, default 0.5). */
+  x?: number;
   /** Where its middle sits, from the top (0–1). Default: the style's own spot. */
   y?: number;
   /** Size, 1 = normal. */
@@ -66,22 +70,31 @@ export function drawHook(ctx: Ctx, hook: ClipHook, rel: number, width: number, h
   const cx = width / 2;
   const maxW = width * 0.82;
   ctx.save();
+  // Full-frame dim for 'big' must be drawn before moving/scaling the text so
+  // dragging or resizing the text never leaves un-dimmed bars on the frame.
+  if (hook.style === 'big') {
+    ctx.save();
+    ctx.globalAlpha = vis;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+  }
   // Your position and size, applied around the style's own spot (same in preview and export).
   const baseY = hookDefaultY(hook.style) * height;
   const k = Math.min(2.5, Math.max(0.4, hook.scale ?? 1));
+  const dx = ((hook.x ?? 0.5) - 0.5) * width;
   const dy = ((hook.y ?? hookDefaultY(hook.style)) * height) - baseY;
-  if (dy || k !== 1) { ctx.translate(cx, baseY + dy); ctx.scale(k, k); ctx.translate(-cx, -baseY); }
+  if (dx || dy || k !== 1) { ctx.translate(cx + dx, baseY + dy); ctx.scale(k, k); ctx.translate(-cx, -baseY); }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const font = (size: number, weight = 900) => { ctx.font = `${weight} ${size}px ${fontStack('Inter')}`; };
+  const family = hook.font || 'Inter';
+  const font = (size: number, weight = 900) => { ctx.font = `${weight} ${size}px ${fontStack(family)}`; };
   const shadow = (b = 12) => { ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = b * u; ctx.shadowOffsetY = 4 * u; };
   const noShadow = () => { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; };
 
   switch (hook.style) {
     case 'big': {
       ctx.globalAlpha = vis;
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(0, 0, width, height);
       const size = Math.round(96 * u * (0.9 + 0.1 * easeOut(pin)));
       font(size);
       const lines = wrap(ctx, text.toUpperCase(), maxW);

@@ -4,7 +4,7 @@ import type { AutoLayoutChoice } from '@/services/layoutPlanner';
 /** The layouts you can pick, in the order shown. One person full screen is always on. */
 export const AUTO_LAYOUT_OPTIONS: Array<{ id: AutoLayoutChoice; label: string; hint: string }> = [
   { id: 'split-2h', label: '2 people', hint: 'Stacked top and bottom' },
-  { id: 'split-3', label: '3 people', hint: 'Stacked in thirds' },
+  { id: 'split-3', label: '3 people', hint: 'Speaker on top, two below' },
   { id: 'split-4', label: '4 people', hint: 'A 2×2 grid' },
   { id: 'screen', label: 'Screen share', hint: 'Screen on top, the host’s camera below' },
   { id: 'gameplay', label: 'Gameplay', hint: 'Facecam on top, the game below' },
@@ -46,10 +46,12 @@ export function needsLayoutCheck(clip: ClipData | null | undefined, exp: Partial
   if (!clip || !choices.length) return false;
   const e = clip.edits;
   if (e?.layoutManual || (e?.layout ?? 'standard') !== 'standard') return false;
-  // Not checked yet, or checked for a different set of layouts.
-  return e?.layoutSegments === undefined || (e.layoutCheckedFor ?? '') !== choicesKey(choices);
+  // Not checked yet, or checked for a different set of layouts / tracking speed.
+  return e?.layoutSegments === undefined || (e.layoutCheckedFor ?? '') !== choicesKey(choices, exp?.face_tracking_mode === 'rapid');
 }
 
 /** Bump the version when detection improves: clips checked before are checked again (hand edits kept). */
-const DETECT_VERSION = 'v4'; // v4: three people = one on top, two below
-export function choicesKey(choices: readonly string[]): string { return `${DETECT_VERSION}:${[...choices].sort().join(',')}`; }
+const DETECT_VERSION = 'v5'; // v5: 3-person active speaker on top + rapid face-lock tracking
+export function choicesKey(choices: readonly string[], rapid = false): string {
+  return `${DETECT_VERSION}${rapid ? ':rapid' : ''}:${[...choices].sort().join(',')}`;
+}

@@ -13,6 +13,7 @@ import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import { renderFrame, type LayoutType, type VideoSourceLike } from './canvasRenderer';
 import { getPerformanceProfile } from './performanceProfile';
 import type { AutoSplitFrame } from './autoSplitPolicy';
+import { splitMonotonicRuns } from '@/lib/clipSegments';
 import type { BrollPlacement, BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
 
 export type FaceCenter = { x: number; y: number };
@@ -170,6 +171,8 @@ export interface ClipEncodeSpec {
   /** Per-region source crops for split / gameplay layouts. */
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }> | null;
   layoutRange?: { start: number; end: number } | null;
+  /** True when overlays/captions are remapped onto output time 0..duration (Auto Hook / narrative). */
+  stitched?: boolean;
 }
 
 /**
@@ -191,6 +194,7 @@ export function emitFrame(
     canvas,
     currentTimeSec: srcT,
     clipStartSec: spec.clip.start_time,
+    ...(spec.stitched ? { overlayTimeSec: i / spec.fps, overlayClipStartSec: 0 } : {}),
     clip: spec.clip,
     styleConfig: spec.styleConfig,
     logoImg,
@@ -263,20 +267,29 @@ export async function encodeMp4ClipToH264(opts: Mp4EncodeOpts): Promise<Uint8Arr
   }
 
   try {
-    await decodeClipFrames({
-      file,
-      startSec: demuxStartSec,
-      durationSec: demuxDurationSec,
-      fps,
-      frameTimes: { at: (i: number) => opts.frameSrcTimes[i], total: totalFrames },
-      signal,
-       paused: () => encoder.encodeQueueSize > getPerformanceProfile().encoderQueueLimit,
-       onFrame: (src, i) => {
-         if (encoderError) throw encoderError;
-         emitFrame(encoder, canvas, opts, logoImg, i, src);
-       },
-      onProgress: (done) => onProgress(done),
-     });
+    const runs = splitMonotonicRuns(opts.frameSrcTimes);
+    let doneOffset = 0;
+    for (const run of runs) {
+      signal.throwIfAborted();
+      const count = run.endIdx - run.startIdx;
+      const runStart = runs.length === 1 ? demuxStartSec : run.minSrc;
+      const runDur = runs.length === 1 ? demuxDurationSec : Math.max(run.maxSrc - run.minSrc + 1 / fps, 1 / fps);
+      await decodeClipFrames({
+        file,
+        startSec: runStart,
+        durationSec: runDur,
+        fps,
+        frameTimes: { at: (j: number) => opts.frameSrcTimes[run.startIdx + j], total: count },
+        signal,
+        paused: () => encoder.encodeQueueSize > getPerformanceProfile().encoderQueueLimit,
+        onFrame: (src, j) => {
+          if (encoderError) throw encoderError;
+          emitFrame(encoder, canvas, opts, logoImg, run.startIdx + j, src);
+        },
+        onProgress: (done) => onProgress(doneOffset + done),
+      });
+      doneOffset += count;
+    }
 
     if (encoderError) throw encoderError;
     await encoder.flush();
@@ -560,39 +573,45 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
     const { a, b } = seg;
     const count = b - a;
     if (count <= 0) return;
-    const startSec = opts.frameSrcTimes[a];
-    const endSec = opts.frameSrcTimes[b - 1];
-    await decodeClipFrames({
-      file: sourceFile,
-      startSec,
-      durationSec: Math.max(endSec - startSec + 1 / fps, 1 / fps),
-      fps,
-      frameTimes: { at: (j: number) => opts.frameSrcTimes[a + j], total: count },
-      signal,
-      paused: () => encoder.encodeQueueSize > 24,
-      onFrame: (frame, j) => {
-        if (encoderError) throw encoderError;
-        const gi = a + j;
-        renderFrame({
-          video: frame, canvas,
-          currentTimeSec: opts.frameSrcTimes[gi],
-          clipStartSec: opts.clip.start_time,
-          clip: opts.clip, styleConfig: opts.styleConfig,
-          logoImg, logoConfig: opts.logoConfig ?? null,
-          pipConfig: opts.pipConfig ?? null, layoutType: opts.layoutType,
-          pipStartSec: opts.pipStartSec, pipEndSec: opts.pipEndSec,
-          width: W, height: H,
-          faceCenter: opts.faceCenters?.[gi] ?? null,
-          autoSplitFrame: opts.autoSplitFrames?.[gi] ?? null,
-          regionCrops: opts.regionCrops ?? undefined,
-          layoutRange: opts.layoutRange ?? undefined,
-          videoBand: bandAt(gi),
-          splitLineColor: opts.styleConfig.export?.split_line_color,
-          afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
-        });
-        encodeCanvas(gi);
-      },
-    });
+    const runs = splitMonotonicRuns(opts.frameSrcTimes.subarray(a, b));
+    for (const run of runs) {
+      signal.throwIfAborted();
+      const runA = a + run.startIdx;
+      const runCount = run.endIdx - run.startIdx;
+      await decodeClipFrames({
+        file: sourceFile,
+        startSec: run.minSrc,
+        durationSec: Math.max(run.maxSrc - run.minSrc + 1 / fps, 1 / fps),
+        fps,
+        frameTimes: { at: (k: number) => opts.frameSrcTimes[runA + k], total: runCount },
+        signal,
+        paused: () => encoder.encodeQueueSize > 24,
+        onFrame: (frame, k) => {
+          if (encoderError) throw encoderError;
+          const j = run.startIdx + k;
+          const gi = a + j;
+          renderFrame({
+            video: frame, canvas,
+            currentTimeSec: opts.frameSrcTimes[gi],
+            clipStartSec: opts.clip.start_time,
+            ...(opts.stitched ? { overlayTimeSec: gi / fps, overlayClipStartSec: 0 } : {}),
+            clip: opts.clip, styleConfig: opts.styleConfig,
+            logoImg, logoConfig: opts.logoConfig ?? null,
+            pipConfig: opts.pipConfig ?? null, layoutType: opts.layoutType,
+            pipStartSec: opts.pipStartSec, pipEndSec: opts.pipEndSec,
+            width: W, height: H,
+            faceCenter: opts.faceCenters?.[gi] ?? null,
+            autoSplitFrame: opts.autoSplitFrames?.[gi] ?? null,
+            regionCrops: opts.regionCrops ?? undefined,
+            layoutRange: opts.layoutRange ?? undefined,
+            videoBand: bandAt(gi),
+            splitLineColor: opts.styleConfig.export?.split_line_color,
+            afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
+          });
+          encodeCanvas(gi);
+        },
+      });
+    }
   };
 
   const cropFrame = cropper();
@@ -604,6 +623,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       video: src, canvas,
       currentTimeSec: opts.frameSrcTimes[gi],
       clipStartSec: opts.clip.start_time,
+      ...(opts.stitched ? { overlayTimeSec: gi / fps, overlayClipStartSec: 0 } : {}),
       clip: opts.clip, styleConfig: opts.styleConfig,
       logoImg, logoConfig: opts.logoConfig ?? null,
       pipConfig: null, layoutType: 'standard',

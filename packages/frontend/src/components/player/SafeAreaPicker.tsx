@@ -15,7 +15,7 @@ export function SafeAreaPicker({ className }: { className?: string }) {
   const value = safePlatformOf(exp);
   return (
     <div role="radiogroup" aria-label="Show an app's interface over the preview" title="Shaded: outside each app’s ad safe-zone template (1080×1920). Preview only, never exported."
-      className={cn('flex items-center rounded-lg bg-black/25 p-0.5 text-xs ring-1 ring-white/[0.08]', className)}>
+      className={cn('flex max-w-full flex-wrap items-center justify-center rounded-lg bg-black/25 p-0.5 text-xs ring-1 ring-white/[0.08]', className)}>
       <span className="whitespace-nowrap px-1.5 text-text-dim sm:px-2">Safe area</span>
       {SAFE_PLATFORMS.map((p) => (
         <button key={p.value} type="button" role="radio" aria-checked={value === p.value}

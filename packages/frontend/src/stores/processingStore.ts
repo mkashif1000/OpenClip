@@ -263,10 +263,11 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
       if (!extraFmt) useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
 
-      // Silence/filler removal + user-disabled transcript words. Both merge
-      // into one cut list. Works from Whisper word timings when available and
-      // from subtitle-derived timings otherwise.
+      // Silence/filler removal + user-disabled transcript words + multi-section narrative + Auto Hook.
+      const { isStitchedPlayback, resolvePlaybackSegments, remapCaptionsToSegments } = await import('@/lib/clipSegments');
+      const stitched = isStitchedPlayback(clip, !!styleConfig.export.auto_hook);
       let keepSegments: Array<{ start: number; end: number }> | null = null;
+      let bodyKeeps: Array<{ start: number; end: number }> | null = null;
       const userCuts = clip.edits?.cutRanges ?? [];
       const gapless = styleConfig.export.pacing === 'gapless';
       const wantAuto = !!styleConfig.export.remove_silences || gapless;
@@ -275,20 +276,29 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           const { loadProjectWords } = await import('@/services/wordTimeline');
           const timeline = await loadProjectWords(project);
           const { computeKeepSegments } = await import('@/services/silenceCuts');
-          const segs = computeKeepSegments(timeline?.words ?? [], clip.start_time, clip.end_time, {
-            autoCuts: wantAuto && !!timeline?.words.length,
-            // Word positions inside subtitle lines are estimates — only trust
-            // the pauses between lines.
-            gapsOnly: timeline?.source === 'subtitles',
-            level: gapless ? 'gapless' : styleConfig.export.silence_level ?? 'natural',
-            cutPhrases: styleConfig.export.remove_filler_phrases !== false,
-            extraCutRanges: userCuts,
-          });
+          const baseSpans = clip.segments?.length ? clip.segments : [{ start: clip.start_time, end: clip.end_time }];
+          const segs: Array<{ start: number; end: number }> = [];
+          for (const sp of baseSpans) {
+            segs.push(...computeKeepSegments(timeline?.words ?? [], sp.start, sp.end, {
+              autoCuts: wantAuto && !!timeline?.words.length,
+              gapsOnly: timeline?.source === 'subtitles',
+              level: gapless ? 'gapless' : styleConfig.export.silence_level ?? 'natural',
+              cutPhrases: styleConfig.export.remove_filler_phrases !== false,
+              extraCutRanges: userCuts,
+            }));
+          }
           const total = segs.reduce((s, k) => s + (k.end - k.start), 0);
-          if (segs.length > 1 || total < clip.duration - 0.05) keepSegments = segs;
+          if (segs.length > 1 || total < clip.duration - 0.05) {
+            bodyKeeps = segs;
+            keepSegments = segs;
+          }
         } catch (err) {
           console.warn('Silence/transcript cuts unavailable for this clip:', err);
         }
+      }
+      if (stitched) {
+        const resolved = resolvePlaybackSegments(clip, !!styleConfig.export.auto_hook, bodyKeeps, userCuts);
+        if (resolved.length) keepSegments = resolved.map(({ start, end }) => ({ start, end }));
       }
 
       // Title override from per-clip edits.
@@ -308,7 +318,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             clip.entries.map((e) => ({ start: timeToSeconds(e.start), end: timeToSeconds(e.end), text: e.text })), tl.words);
           // Captions show only what's still said: cut words leave their caption line (same as the preview).
           const lang = styleConfig.export.caption_language;
-          if (keepSegments && (!lang || lang === 'original')) {
+          if (!stitched && keepSegments && (!lang || lang === 'original')) {
             const { dropCutWords } = await import('@viral-clipper/shared/rendering/wordTimes');
             const dropped = dropCutWords(renderedClip.entries, renderedClip.word_times, keepSegments);
             renderedClip.entries = dropped.entries;
@@ -323,6 +333,18 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
           }
         }
       } catch { /* estimate word timing instead */ }
+
+      // For stitched clips (Auto Hook / multi-section narrative), remap captions,
+      // word timings and translations onto contiguous output time 0..totalDuration.
+      if (stitched && keepSegments?.length) {
+        const remapped = remapCaptionsToSegments(renderedClip.entries, renderedClip.word_times, keepSegments, renderedClip.translations);
+        renderedClip.entries = remapped.entries;
+        if (remapped.wordTimes) renderedClip.word_times = remapped.wordTimes;
+        if (remapped.translations) renderedClip.translations = remapped.translations;
+        renderedClip.start_time = 0;
+        renderedClip.end_time = remapped.totalDuration;
+        renderedClip.duration = remapped.totalDuration;
+      }
 
       // Face tracking pre-pass (auto-center the speaker).
       let faceTrack: { at(t: number): { x: number; y: number } | null } | null = null;
@@ -344,19 +366,36 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             },
           }));
           const { buildFaceTrack } = await import('@/services/faceTracker');
-          faceTrack = await buildFaceTrack({
-            videoOpfsId,
-            startSec: clip.start_time,
-            endSec: clip.end_time,
-            mode: styleConfig.export.face_tracking_mode ?? 'smart',
-            signal: pre.signal,
-          }).catch(() => null);
-          // No usable face: follow the main subject instead, if that's turned on.
-          if (!faceTrack && styleConfig.export.subject_tracking) {
-            faceTrack = await buildFaceTrack({ videoOpfsId, startSec: clip.start_time, endSec: clip.end_time, mode: 'subject', signal: pre.signal }).catch((err) => {
-              console.warn('Subject tracking unavailable:', err);
-              return null;
-            });
+          const trackMode = styleConfig.export.face_tracking_mode ?? 'smart';
+          const buildTrackForRange = async (startSec: number, endSec: number) => {
+            let tr = await buildFaceTrack({ videoOpfsId, startSec, endSec, mode: trackMode, signal: pre.signal }).catch(() => null);
+            if (!tr && styleConfig.export.subject_tracking) {
+              tr = await buildFaceTrack({ videoOpfsId, startSec, endSec, mode: 'subject', signal: pre.signal }).catch((err) => {
+                console.warn('Subject tracking unavailable:', err);
+                return null;
+              });
+            }
+            return tr;
+          };
+          // For wide-span multi-section clips (> 3 min total span), track each
+          // section individually so we don't scan unused minutes of video.
+          const spans = clip.segments?.length && (clip.end_time - clip.start_time > 180) ? clip.segments : null;
+          if (spans) {
+            const perSpan: Array<{ start: number; end: number; track: { at(t: number): { x: number; y: number } | null } }> = [];
+            for (const sp of spans) {
+              const tr = await buildTrackForRange(sp.start, sp.end);
+              if (tr) perSpan.push({ start: sp.start, end: sp.end, track: tr });
+            }
+            if (perSpan.length) {
+              faceTrack = {
+                at: (t: number) => {
+                  const hit = perSpan.find((p) => t >= p.start - 0.5 && t <= p.end + 0.5) ?? perSpan[0];
+                  return hit.track.at(t);
+                },
+              };
+            }
+          } else {
+            faceTrack = await buildTrackForRange(clip.start_time, clip.end_time);
           }
           if (profile.tier === 'low') await yieldToBrowser();
         } catch (err) {
@@ -471,6 +510,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             brollSfxSound: styleConfig.export.sfx_broll,
             regionCrops: clip.edits?.regionCrops ?? template?.region_crops ?? null,
             layoutRange: clip.edits?.layoutRange ?? template?.layout_range ?? null,
+            stitched,
           },
           (progress: RenderProgress) => {
             set((s) => ({
@@ -599,25 +639,48 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
     if (x) downloadBlob(x.blob, x.filename);
   },
 
-  // Reload persisted rendered outputs from OPFS (after a page refresh or
-  // project switch) for completed clips that aren't in memory yet.
+  // Reload persisted rendered outputs (main + extra aspect ratios) from OPFS
+  // after a page refresh or project switch for completed clips not yet in memory.
   hydrateOutputs: async () => {
     const projectId = getCurrentProjectId();
     if (!projectId) return;
     const { clips } = useClipStore.getState();
-    const { outputBlobs } = get();
-    const missing = clips.filter((c) => c.status === 'completed' && !outputBlobs[c.clip_id]);
-    if (!missing.length) return;
+    const { outputBlobs, extraOutputs } = get();
+    const { useStyleStore } = await import('./styleStore');
+    const configuredExtras = useStyleStore.getState().styles.export.extra_formats ?? [];
+    const candidateFormats = Array.from(new Set([...configuredExtras, 'match_source', 'portrait_4_5', 'square', 'horizontal']));
+    const completedClips = clips.filter((c) => c.status === 'completed');
+    if (!completedClips.length) return;
 
     const { opfsReadFile } = await import('@/services/opfs');
     const loaded: Record<string, Blob> = {};
-    for (const clip of missing) {
-      try {
-        loaded[clip.clip_id] = await opfsReadFile(`${projectId}_out_${clip.clip_id}`);
-      } catch { /* nothing persisted for this clip */ }
+    const loadedExtras: Record<string, Array<{ format: string; filename: string; blob: Blob }>> = {};
+    const labelOf: Record<string, string> = { match_source: '9x16', portrait_4_5: '4x5', square: '1x1', horizontal: '16x9' };
+
+    for (const clip of completedClips) {
+      if (!outputBlobs[clip.clip_id]) {
+        try {
+          loaded[clip.clip_id] = await opfsReadFile(`${projectId}_out_${clip.clip_id}`);
+        } catch { /* nothing persisted for this clip */ }
+      }
+      if (!extraOutputs[clip.clip_id]?.length) {
+        const list: Array<{ format: string; filename: string; blob: Blob }> = [];
+        for (const fmt of candidateFormats) {
+          try {
+            const blob = await opfsReadFile(`${projectId}_out_${clip.clip_id}_${fmt}`);
+            const label = labelOf[fmt] ?? fmt;
+            const filename = getClipFilename(clip, clip.index).replace(/(\.\w+)$/, `_${label}$1`);
+            list.push({ format: fmt, filename, blob });
+          } catch { /* not exported in this format */ }
+        }
+        if (list.length) loadedExtras[clip.clip_id] = list;
+      }
     }
-    if (Object.keys(loaded).length) {
-      set((s) => ({ outputBlobs: { ...s.outputBlobs, ...loaded } }));
+    if (Object.keys(loaded).length || Object.keys(loadedExtras).length) {
+      set((s) => ({
+        outputBlobs: { ...s.outputBlobs, ...loaded },
+        extraOutputs: { ...s.extraOutputs, ...loadedExtras },
+      }));
     }
   },
 

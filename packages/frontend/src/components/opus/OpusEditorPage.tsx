@@ -32,6 +32,7 @@ import { TextsTool } from '@/components/edit/TextsTool';
 import { useImageRatio } from '@/lib/useImageRatio';
 import { LowerThirdsTool } from '@/components/edit/LowerThirdsTool';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
+import { LayoutLookPanel } from '@/components/brandkit/KitPanels';
 import { FollowPicker } from '@/components/edit/FollowPicker';
 import { LayoutEditorModal, type EditableLayout, type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
@@ -63,6 +64,7 @@ import { withLanes } from '@/lib/laneToggles';
 import { musicRangeOf, titleRangeOf } from '@/lib/musicPlan';
 import { setLibraryAdder } from '@/lib/libraryAdd';
 import { onNav, takeNav } from '@/lib/navigate';
+import { savedTemplates } from '@/lib/applyTemplate';
 import { MUSIC_BEDS, musicBedUrl } from '@/data/musicBeds';
 import { TITLE_LOOKS } from '@/data/titleLooks';
 import { FACE_MODEL } from '@/services/modelManager';
@@ -74,7 +76,7 @@ import { dropCutWords, dropHiddenCaptionWords, wordTimesForEntries } from '@vira
 import { screenSplitOf } from '@viral-clipper/shared/rendering/geometry';
 import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
-import { FORMAT_PRESETS, formatAspect, type ClipBroll, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
+import { FORMAT_PRESETS, formatAspect, type ClipBroll, type ClipData, type ClipEdits, type ExportSettings, type Template } from '@/types';
 import { cn } from '@/lib/cn';
 
 /** A side column's width (wide screens), kept between visits. */
@@ -1407,16 +1409,44 @@ export function OpusEditorPage() {
                           className="mt-2 w-full accent-[var(--color-accent)]"
                         />
                       )}
+                      {!clip.edits?.frameFocus && !clip.edits?.follow && exportStyles.face_tracking !== false && (
+                        <div className="mt-2 flex gap-1" role="radiogroup" aria-label="Camera tracking speed">
+                          {([['smart', 'Smooth'], ['rapid', 'Rapid lock'], ['active', 'Active']] as const).map(([v, l]) => (
+                            <button
+                              key={v}
+                              type="button"
+                              role="radio"
+                              aria-checked={(exportStyles.face_tracking_mode ?? 'smart') === v}
+                              onClick={() => setExportSettings({ face_tracking_mode: v })}
+                              className={cn(
+                                'flex-1 rounded-lg py-1 text-[11px] font-medium',
+                                (exportStyles.face_tracking_mode ?? 'smart') === v ? 'bg-accent/20 text-accent ring-1 ring-accent/40' : 'bg-surface text-text-muted hover:text-text',
+                              )}
+                            >
+                              {l}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
+                  <div className="mt-3 max-h-60 overflow-y-auto">
+                    <LayoutLookPanel />
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Track ON/OFF */}
+            {/* Track mode cycler: Off → Smooth → Rapid lock → Active */}
             <button
               type="button"
-              onClick={() => setExportSettings({ face_tracking: exportStyles.face_tracking === false })}
+              onClick={() => {
+                if (exportStyles.face_tracking === false) setExportSettings({ face_tracking: true, face_tracking_mode: 'smart' });
+                else if ((exportStyles.face_tracking_mode ?? 'smart') === 'smart') setExportSettings({ face_tracking: true, face_tracking_mode: 'rapid' });
+                else if (exportStyles.face_tracking_mode === 'rapid') setExportSettings({ face_tracking: true, face_tracking_mode: 'active' });
+                else setExportSettings({ face_tracking: false });
+              }}
+              title="Click to cycle camera tracking: Smooth, Rapid face-lock, Active speaker, Off"
               className={cn(
                 'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium',
                 exportStyles.face_tracking !== false
@@ -1425,7 +1455,9 @@ export function OpusEditorPage() {
               )}
             >
               <Crosshair className="h-3.5 w-3.5" />
-              Track: {exportStyles.face_tracking !== false ? 'ON' : 'OFF'}
+              Track: {exportStyles.face_tracking === false ? 'OFF'
+                : exportStyles.face_tracking_mode === 'rapid' ? 'Rapid'
+                : exportStyles.face_tracking_mode === 'active' ? 'Active' : 'Smooth'}
             </button>
 
             <PreviewQualityToggle making={previewSrc.making} smooth={previewSrc.smooth} failed={previewSrc.failed} />
@@ -1461,28 +1493,35 @@ export function OpusEditorPage() {
                   onPlayer={setPlayer}
                   wordTimes={captionWordTimes}
                 />
-                {railTool === 'broll' && selectedBroll?.placement && !isPlaying && (
+                {!isPlaying && (
                   <LivePlayhead playhead={playhead}>
-                    {(sec) => sec >= selectedBroll.startSec - 0.02 && sec < selectedBroll.endSec + 0.02 ? (
-                      <BrollBoxHandle
-                        place={selectedBroll.placement!}
-                        onChange={(p) => void updateEdits({ brolls: (clip.edits?.brolls ?? []).map((b) => (b.id === selectedBroll.id ? { ...b, placement: p } : b)) })}
-                      />
-                    ) : null}
+                    {(sec) => {
+                      const activeBoxBroll = (selectedBroll?.placement && sec >= selectedBroll.startSec - 0.02 && sec < selectedBroll.endSec + 0.02)
+                        ? selectedBroll
+                        : (clip.edits?.brolls ?? []).find((b) => b.placement && sec >= b.startSec - 0.02 && sec < b.endSec + 0.02);
+                      return (
+                        <>
+                          {activeBoxBroll?.placement && (
+                            <BrollBoxHandle
+                              place={activeBoxBroll.placement}
+                              onChange={(p) => void updateEdits({ brolls: (clip.edits?.brolls ?? []).map((b) => (b.id === activeBoxBroll.id ? { ...b, placement: p } : b)) })}
+                            />
+                          )}
+                          <TextHandles
+                            context="edit"
+                            hasTitle={!!(clip.edits?.customTitle ?? clip.title)}
+                            titleOn={!!clip.edits?.titleShow}
+                            aspect={formatAspect(exportStyles.format)}
+                            clip={clip}
+                            relTime={Math.max(0, sec - clip.start_time)}
+                            logo={project.logo_config && logoBlobUrl ? { x: project.logo_config.x ?? 50, y: project.logo_config.y ?? 85, size: project.logo_config.size ?? 15, ratio: logoRatio } : null}
+                          />
+                        </>
+                      );
+                    }}
                   </LivePlayhead>
                 )}
                 {formatAspect(exportStyles.format) < 0.7 && <PlatformOverlay platform={safePlatformOf(exportStyles)} />}
-                {!isPlaying && (
-                  <TextHandles
-                    context="edit"
-                    hasTitle={!!(clip.edits?.customTitle ?? clip.title)}
-                    titleOn={!!clip.edits?.titleShow}
-                    aspect={formatAspect(exportStyles.format)}
-                    clip={clip}
-                    relTime={(player?.getCurrentFrame?.() ?? 0) / PREVIEW_FPS}
-                    logo={project.logo_config && logoBlobUrl ? { x: project.logo_config.x ?? 50, y: project.logo_config.y ?? 85, size: project.logo_config.size ?? 15, ratio: logoRatio } : null}
-                  />
-                )}
                 <button
                   type="button"
                   onClick={togglePlay}
@@ -1530,6 +1569,73 @@ export function OpusEditorPage() {
               <div className="@container min-h-0 flex-1 overflow-y-auto p-3.5">
                 {railTool === 'ai' && (
                   <div className="space-y-4">
+                    <QuickSwitch
+                      label="Auto hook"
+                      desc="Copies the strongest hook line to the start when the opening is slow"
+                      checked={!!exportStyles.auto_hook}
+                      onChange={(v) => {
+                        setExportSettings({ auto_hook: v || undefined });
+                        if (v && !clip.edits?.hookSegment && !clip.edits?.hookDisabled) {
+                          void import('@/lib/clipSegments').then(({ detectAutoHook }) => {
+                            const found = detectAutoHook(clip);
+                            if (found) void updateEdits({ hookSegment: found });
+                          });
+                        }
+                      }}
+                    />
+                    {exportStyles.auto_hook && (
+                      <div className="rounded-xl border border-border bg-panel p-2.5 text-xs">
+                        {clip.edits?.hookSegment && !clip.edits.hookDisabled ? (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-accent">Cold-open hook active</span>
+                              <span className="font-mono text-[11px] text-text-dim">
+                                {fmt(clip.edits.hookSegment.start)}–{fmt(clip.edits.hookSegment.end)}
+                              </span>
+                            </div>
+                            {clip.edits.hookSegment.text && (
+                              <p className="line-clamp-2 text-text-muted">“{clip.edits.hookSegment.text}”</p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void updateEdits({ hookDisabled: true, hookSegment: null })}
+                              className="text-[11px] text-text-muted underline hover:text-error"
+                            >
+                              Remove hook on this clip
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-text-muted">Opening already looks strong (or no hook set).</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void import('@/lib/clipSegments').then(({ detectAutoHook }) => {
+                                  const found = detectAutoHook(clip);
+                                  if (found) void updateEdits({ hookSegment: found, hookDisabled: undefined });
+                                });
+                              }}
+                              className="shrink-0 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-text hover:bg-white/15"
+                            >
+                              Detect hook
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {clip.segments && clip.segments.length > 1 && (
+                      <div className="rounded-xl border border-border bg-panel p-2.5 text-xs">
+                        <p className="mb-1.5 font-semibold text-text">Stitched narrative ({clip.segments.length} sections)</p>
+                        <ul className="space-y-1 text-[11px] text-text-muted">
+                          {clip.segments.map((s, idx) => (
+                            <li key={`${s.start}-${s.end}-${idx}`} className="flex items-center justify-between">
+                              <span>Part {idx + 1}</span>
+                              <span className="font-mono tabular-nums">{fmt(s.start)}–{fmt(s.end)} ({(s.end - s.start).toFixed(1)}s)</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     <QuickSwitch label="Remove silences & fillers" desc="Cuts dead air, um/uh, and stutters" checked={!!exportStyles.remove_silences} onChange={(v) => setExportSettings({ remove_silences: v })} />
                     <QuickSwitch label="Enhance speech" desc="Reduces noise and evens out voice" checked={!!exportStyles.clean_audio} onChange={(v) => setExportSettings({ clean_audio: v })} />
                     <QuickSwitch label="Auto zoom" desc="Dynamic punch-ins on key moments" checked={!!exportStyles.auto_zoom} onChange={(v) => setExportSettings({ auto_zoom: v })} />
@@ -1578,7 +1684,7 @@ export function OpusEditorPage() {
                   <div className="space-y-5">
                     <LogoPanel />
                     <div className="border-t border-border pt-4"><BrandTextPanel /></div>
-                    <div className="border-t border-border pt-4"><BrandKitPanel existing={[]} onImported={() => {}} /></div>
+                    <div className="border-t border-border pt-4"><EditorBrandKitPanel /></div>
                   </div>
                 )}
 
@@ -1629,7 +1735,7 @@ export function OpusEditorPage() {
                     <ToolSection id="title-style" title="Title style" hint="Font, colours, size and position · every clip">
                       <TitlePanel history={studioHistory} clip={clip} />
                     </ToolSection>
-                    <ToolSection id="texts" title="Texts" hint="Hooks, labels, stats: as many as you like, each with its own time" defaultOpen>
+                    <ToolSection id="texts" title="Texts" hint="Labels, callouts, stats: add as many as you like, each with its own time on screen" defaultOpen>
                       <TextsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
                     </ToolSection>
                     <ToolSection id="lower-thirds" title="Name tags & places" hint="Who’s talking, where you are">
@@ -2164,5 +2270,16 @@ function PostCaptionInline({ clip }: { clip: ClipData }) {
       />
     </div>
   );
+}
+
+function EditorBrandKitPanel() {
+  const [saved, setSaved] = useState<Template[]>([]);
+  useEffect(() => {
+    const load = () => { void savedTemplates().then(setSaved); };
+    load();
+    window.addEventListener('openclip:templates-changed', load);
+    return () => window.removeEventListener('openclip:templates-changed', load);
+  }, []);
+  return <BrandKitPanel existing={saved} onImported={() => window.dispatchEvent(new Event('openclip:templates-changed'))} />;
 }
 

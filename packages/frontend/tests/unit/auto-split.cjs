@@ -413,13 +413,20 @@ test('a run keeps its number of people: 2 → 3 people is a new layout, not a co
   assert.ok(policy.isAutoSplitPairContinuous(p3, p3));
 });
 
-test('renderer draws three stacked thirds and a 2×2 grid for four', () => {
-  for (const [faces, n, panes] of [[three(), 3, [[0, 0, 720, 1280 / 3], [0, 1280 / 3, 720, 1280 / 3], [0, 2560 / 3, 720, 1280 / 3]]],
+test('renderer draws three (speaker on top, two below) and a 2×2 grid for four', () => {
+  for (const [faces, n, panes] of [[three(), 3, [[0, 0, 720, 640], [0, 640, 360, 640], [360, 640, 360, 640]]],
     [four(), 4, [[0, 0, 360, 640], [360, 0, 360, 640], [0, 640, 360, 640], [360, 640, 360, 640]]]]) {
     const r = renderer();
     const crops = policy.buildAutoSplitCrops(policy.selectAutoSplitFaces(faces, 768, 432, 4), 1920, 1080, 720, 1280);
     r.draw({ autoSplitFrame: { sourceTimestampUs: 1000000, crops } });
     assert.equal(r.images.length, n);
     r.images.forEach((img, i) => panes[i].forEach((v, k) => assert.ok(Math.abs(img[5 + k] - v) < 1e-6)));
+  }
+  // Active speaker on top: speakerIdx 0 puts left person in pane 0, speakerIdx 2 puts right person in pane 0.
+  const picked = policy.selectAutoSplitFaces(three(), 768, 432, 4);
+  for (const speakerIdx of [0, 1, 2]) {
+    const crops = policy.buildAutoSplitCrops(picked, 1920, 1080, 720, 1280, speakerIdx);
+    assert.ok(crops && crops.length === 3);
+    assert.ok(policy.autoSplitRectsOverlap(crops[0], picked[speakerIdx]), `speaker ${speakerIdx} is in top pane`);
   }
 });

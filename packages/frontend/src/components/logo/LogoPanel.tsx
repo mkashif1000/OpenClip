@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Image, Upload, X, ChevronUp, ChevronDown } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
+import { useStyleStore } from '@/stores/styleStore';
 import { opfsWriteFile, opfsGetBlobUrl } from '@/services/opfs';
 import { dbRegisterFile } from '@/services/db';
 import type { LogoConfig } from '@/types';
@@ -12,17 +13,19 @@ interface LogoPanelProps {
 export function LogoPanel({ onLogoChange }: LogoPanelProps) {
   const project = useProjectStore((s) => s.currentProject);
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
+  const draftLogo = useStyleStore((s) => s.draftLogo);
+  const setDraftLogo = useStyleStore((s) => s.setDraftLogo);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [config, setConfig] = useState<LogoConfig | null>(project?.logo_config || null);
+  // Derive live from store so dragging/resizing the logo on the preview always
+  // updates the numbers here (never overwrites with stale local state).
+  const config: LogoConfig | null = project ? (project.logo_config ?? null) : draftLogo;
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
-    const nextConfig = project?.logo_config ?? null;
-    setConfig(nextConfig);
-    onLogoChange?.(nextConfig);
-  }, [project?.project_id, project?.logo_config?.file_id]);
+    onLogoChange?.(config);
+  }, [config?.file_id, config?.x, config?.y, config?.size, config?.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!config?.file_id) {
@@ -48,29 +51,36 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
   }, [config?.file_id]);
 
   const saveConfig = async (newConfig: LogoConfig | null) => {
-    setConfig(newConfig);
     onLogoChange?.(newConfig);
-    await updateCurrentProject({ logo_config: newConfig });
+    if (project) {
+      await updateCurrentProject({ logo_config: newConfig ?? undefined });
+    } else {
+      setDraftLogo(newConfig);
+    }
   };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !project?.project_id) return;
+    if (!file) return;
     setUploading(true);
     try {
-      const opfsId = `${project.project_id}_logo_${crypto.randomUUID()}`;
+      const opfsId = project?.project_id
+        ? `${project.project_id}_logo_${crypto.randomUUID()}`
+        : `kit_draft_logo_${crypto.randomUUID()}`;
       await opfsWriteFile(opfsId, file);
-      await dbRegisterFile({
-        file_id: opfsId,
-        opfs_id: opfsId,
-        project_id: project.project_id,
-        filename: file.name,
-        file_type: 'logo',
-        size_bytes: file.size,
-      });
+      if (project?.project_id) {
+        await dbRegisterFile({
+          file_id: opfsId,
+          opfs_id: opfsId,
+          project_id: project.project_id,
+          filename: file.name,
+          file_type: 'logo',
+          size_bytes: file.size,
+        });
+      }
 
       const newConfig: LogoConfig = {
-        file_id: opfsId,   // OPFS id used as file_id in client-side arch
+        file_id: opfsId,
         filename: file.name,
         x: config?.x ?? 50,
         y: config?.y ?? 85,
@@ -86,12 +96,12 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
   };
 
   const handleRemove = () => {
-    saveConfig(null);
+    void saveConfig(null);
   };
 
   const updateField = (field: keyof LogoConfig, value: number) => {
-    if (!config) return;
-    saveConfig({ ...config, [field]: value });
+    if (!config || !Number.isFinite(value)) return;
+    void saveConfig({ ...config, [field]: value });
   };
 
   return (
@@ -111,14 +121,15 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
             onChange={handleUpload}
           />
           <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading || !project}
+            disabled={uploading}
             className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-white/20 glass-subtle text-text hover:bg-white/5 hover:border-white/40 text-sm font-medium transition-all w-full justify-center disabled:opacity-50"
           >
             <Upload className="w-4 h-4" />
             {uploading ? 'Importing...' : 'Import Logo Image'}
           </button>
-          <p className="text-xs text-text-dim">Logo stored locally in browser (PNG, SVG, etc.)</p>
+          <p className="text-xs text-text-dim">Stored locally in this browser (PNG, SVG, WebP). Drag and resize directly on the preview.</p>
         </>
       ) : (
         <>
@@ -129,13 +140,16 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
             )}
             <span className="text-xs font-medium text-text truncate flex-1">{config.filename}</span>
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="text-xs font-medium text-text-dim hover:text-white transition-colors shrink-0"
             >
               Change
             </button>
             <button
+              type="button"
               onClick={handleRemove}
+              aria-label="Remove logo"
               className="p-1.5 rounded-lg hover:bg-white/10 text-text-muted hover:text-error transition-colors shrink-0"
             >
               <X className="w-3.5 h-3.5" />
@@ -154,7 +168,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
             {[
               { label: 'X Position', field: 'x' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.x), suffix: '%' },
               { label: 'Y Position', field: 'y' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.y), suffix: '%' },
-              { label: 'Size', field: 'size' as keyof LogoConfig, min: 3, max: 50, val: Math.round(config.size), suffix: '%' },
+              { label: 'Size', field: 'size' as keyof LogoConfig, min: 3, max: 90, val: Math.round(config.size), suffix: '%' },
               { label: 'Opacity', field: 'opacity' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.opacity * 100), suffix: '%', scale: 100 },
             ].map(({ label, field, min, max, val, suffix, scale }) => (
               <div key={field}>
@@ -164,18 +178,20 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
                     <input
                       type="number" min={min} max={max}
                       value={val}
-                      onChange={(e) => updateField(field, scale ? Number(e.target.value) / scale : Number(e.target.value))}
+                      onChange={(e) => updateField(field, scale ? Math.min(max, Math.max(min, Number(e.target.value))) / scale : Math.min(max, Math.max(min, Number(e.target.value))))}
                       className="w-full bg-transparent text-text text-xs font-mono text-center focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
                     <div className="flex flex-col border-l border-white/10 pl-1">
-                      <button 
-                        onClick={() => updateField(field, scale ? Math.min(max, val + 1) / scale : Math.min(max, val + 1))} 
+                      <button
+                        type="button"
+                        onClick={() => updateField(field, scale ? Math.min(max, val + 1) / scale : Math.min(max, val + 1))}
                         className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
                       >
                         <ChevronUp className="w-2.5 h-2.5" />
                       </button>
-                      <button 
-                        onClick={() => updateField(field, scale ? Math.max(min, val - 1) / scale : Math.max(min, val - 1))} 
+                      <button
+                        type="button"
+                        onClick={() => updateField(field, scale ? Math.max(min, val - 1) / scale : Math.max(min, val - 1))}
                         className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
                       >
                         <ChevronDown className="w-2.5 h-2.5" />
@@ -187,6 +203,7 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
               </div>
             ))}
           </div>
+          <p className="text-[11px] text-text-dim">Tip: you can also drag and resize the logo directly on the preview.</p>
         </>
       )}
     </div>

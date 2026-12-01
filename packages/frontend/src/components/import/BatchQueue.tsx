@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
-import { SPEECH_MODEL } from '@/services/modelManager';
+import { getSelectedSpeechModel, onModelsChanged } from '@/services/modelManager';
 import { CheckCircle2, AlertTriangle, Loader2, Pause, Play, X, Clock } from 'lucide-react';
 import { useBatchStore } from '@/services/batchImport';
 import { useProjectStore } from '@/stores/projectStore';
@@ -14,7 +15,9 @@ export function BatchQueue() {
   const selectProject = useProjectStore((s) => s.selectProject);
   const hasAI = useSettingsStore((s) => !!s.openrouterKey);
   const hasAssembly = useSettingsStore((s) => !!s.assemblyaiKey);
-  const { ready: speechReady } = useModelStatus(SPEECH_MODEL);
+  const [speechModel, setSpeechModel] = useState(getSelectedSpeechModel);
+  useEffect(() => onModelsChanged(() => setSpeechModel(getSelectedSpeechModel())), []);
+  const { ready: speechReady } = useModelStatus(speechModel);
   if (!items.length) return null;
   const needsModel = engine === 'local' && speechReady === false;
   const waiting = items.filter((i) => i.status === 'waiting').length;
@@ -49,7 +52,7 @@ export function BatchQueue() {
           : waiting > 0 && <button type="button" onClick={start} disabled={needsModel || (engine === 'local' && speechReady === null)} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-40"><Play className="h-3.5 w-3.5" /> {items.some((i) => i.detail === 'Will resume' || i.detail === 'Paused') ? 'Resume' : 'Start'}</button>}
         {!running && finished > 0 && <button type="button" onClick={clearFinished} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Clear finished</button>}
       </div>
-      {needsModel && waiting > 0 && <div className="mt-3"><ModelPrompt model={SPEECH_MODEL} /></div>}
+      {needsModel && waiting > 0 && <div className="mt-3"><ModelPrompt model={speechModel} /></div>}
       <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
         {items.map((it) => (
           <li key={it.projectId} className={cn('flex items-center gap-2.5 rounded-lg px-3 py-2 ring-1', it.projectId === currentId ? 'bg-white/[.06] ring-white/20' : 'ring-white/[.07]')}>

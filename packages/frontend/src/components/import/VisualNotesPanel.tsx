@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
-import { VISION_MODEL } from '@/services/modelManager';
+import { getSelectedVisionModel, onModelsChanged } from '@/services/modelManager';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { getPerformanceProfile } from '@/services/performanceProfile';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -16,7 +16,9 @@ const SEC_PER_FRAME = 20; // measured on a typical laptop; the live run refines 
 export function VisualNotesPanel() {
   const project = useProjectStore((s) => s.currentProject);
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
-  const { ready } = useModelStatus(VISION_MODEL);
+  const [visionModel, setVisionModel] = useState(getSelectedVisionModel);
+  useEffect(() => onModelsChanged(() => setVisionModel(getSelectedVisionModel())), []);
+  const { ready } = useModelStatus(visionModel);
   const [every, setEvery] = useState(30);
   const [progress, setProgress] = useState<{ done: number; total: number; secPerFrame: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,13 +95,13 @@ export function VisualNotesPanel() {
         <p className="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-text">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           <span>
-            Heavy: a {VISION_MODEL.sizeMB} MB download and about {SEC_PER_FRAME} seconds per frame on a typical laptop.
+            Heavy: a {visionModel.sizeMB} MB download ({visionModel.name}) and about {SEC_PER_FRAME} seconds per frame on a typical laptop.
             For this video that’s {frames} frames, roughly {estimateMin} {estimateMin === 1 ? 'minute' : 'minutes'}
             {lowEnd ? '. This computer looks low-powered, so expect it to take longer and keep the tab open' : ''}.
           </span>
         </p>
         )}
-        {!online && ready === false && <ModelPrompt model={VISION_MODEL} compact />}
+        {!online && ready === false && <ModelPrompt model={visionModel} compact />}
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-text-muted">One frame every
             <span className="ml-2 inline-block w-32 align-middle"><Select ariaLabel="One frame every" size="sm" value={String(every)} disabled={!!progress} className="w-full"

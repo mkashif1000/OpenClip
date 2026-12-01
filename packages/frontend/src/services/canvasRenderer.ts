@@ -25,9 +25,10 @@ export function frameOptionsFrom(exp?: StyleConfig['export'] | null): FrameOptio
 import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { AutoSplitCrop, AutoSplitFrame } from './autoSplitPolicy';
 
-/** Pane `i` of an `n`-person split (same as autoSplitPaneRect): thirds stacked, or a 2×2 grid. */
+/** Pane `i` of an `n`-person split (same as autoSplitPolicy): 3 = speaker on top + 2 below, 4 = 2×2 grid. */
 function autoSplitPaneRect(n: number, i: number): { x: number; y: number; w: number; h: number } {
   if (n === 4) return { x: (i % 2) * 0.5, y: Math.floor(i / 2) * 0.5, w: 0.5, h: 0.5 };
+  if (n === 3) return i === 0 ? { x: 0, y: 0, w: 1, h: 0.5 } : { x: (i - 1) * 0.5, y: 0.5, w: 0.5, h: 0.5 };
   return { x: 0, y: i / n, w: 1, h: 1 / n };
 }
 import { drawTitleOverlay, drawSubtitleOverlay, drawLogoOverlay } from '@viral-clipper/shared/rendering/overlays';
@@ -63,6 +64,9 @@ export interface FrameRenderJob {
   canvas: OffscreenCanvas | HTMLCanvasElement;
   currentTimeSec: number;    // absolute time in source video
   clipStartSec: number;
+  /** Output-timeline clock for stitched clips (Auto Hook / multi-section); defaults to currentTimeSec / clipStartSec. */
+  overlayTimeSec?: number;
+  overlayClipStartSec?: number;
   clip: ClipData;
   styleConfig: StyleConfig;
   logoImg?: ImageBitmap | HTMLImageElement | null;
@@ -115,11 +119,13 @@ export function renderFrame(job: FrameRenderJob): void {
   ctx.clearRect(0, 0, width, height);
 
   // ─── Video layer ────────────────────────────────────────────────────────────
-  const relativeTime = currentTimeSec - clipStartSec;
+  const ovT = job.overlayTimeSec ?? currentTimeSec;
+  const ovStart = job.overlayClipStartSec ?? clipStartSec;
+  const relativeTime = ovT - ovStart;
   // Hook card (full-frame layouts only): the video in a card that grows to full frame.
   const hookOpts = hookOptionsFrom(styleConfig.export);
   const hk = hookOpts && layoutType === 'standard'
-    ? hookRectAt(relativeTime, hookEndSec(clip.entries || [], clipStartSec, hookOpts), width, height, hookOpts) : null;
+    ? hookRectAt(relativeTime, hookEndSec(clip.entries || [], ovStart, hookOpts), width, height, hookOpts) : null;
   const segment = !hk && layoutType === 'standard' && height > width && job.bgZoom === undefined
     ? layoutSegmentAt(clip.edits?.layoutSegments, currentTimeSec) : null;
   const segmentSplit = segment && segment.layout !== 'fill' ? segment : null;
@@ -134,7 +140,7 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.fillRect(0, 0, width, height);
     const r = hk.rect;
     const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
-      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
     ctx.save();
     ctx.beginPath();
     roundRect(ctx, r.x, r.y, r.w, r.h, r.radius);
@@ -171,7 +177,7 @@ export function renderFrame(job: FrameRenderJob): void {
     // smaller speaker box below.
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-    drawSplitLayout(ctx, video, 'pip', width, height, faceCenter, job.regionCrops);
+    drawSplitLayout(ctx, video, 'pip', width, height, faceCenter, job.regionCrops, undefined, layoutLookFrom(styleConfig.export));
   } else if (
     SPLIT_LAYOUTS.has(layoutType) &&
     (!job.layoutRange || (relativeTime >= job.layoutRange.start && relativeTime <= job.layoutRange.end))
@@ -183,7 +189,7 @@ export function renderFrame(job: FrameRenderJob): void {
     // it the clip falls through to the standard full-frame draw below.
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, width, height);
-    drawSplitLayout(ctx, video, layoutType, width, height, faceCenter, job.regionCrops);
+    drawSplitLayout(ctx, video, layoutType, width, height, faceCenter, job.regionCrops, undefined, layoutLookFrom(styleConfig.export));
   } else if (layoutType === 'boxed') {
     // Boxed: video in a centered rounded inset. The frame decides what is
     // around it — black, a color, a blurred copy, or a social-post card.
@@ -215,7 +221,7 @@ export function renderFrame(job: FrameRenderJob): void {
     // Auto zoom applies to the speaker footage only — B-roll frames pass
     // their own bgZoom (Ken Burns) and are left alone.
     const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
-      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), currentTimeSec, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
     if (job.videoBand) {
       // Split screen: the speaker fills its band, cropped around the face (no punch-in).
       const by = Math.round(job.videoBand.y * height), bh = Math.round(job.videoBand.h * height);
@@ -277,7 +283,7 @@ export function renderFrame(job: FrameRenderJob): void {
   // With a hook card the title belongs to the card: it shows with it and slides away as it grows.
   const titleRange = clip.edits?.titleRange;
   const titleTimeOk = hookOpts && layoutType === 'standard' ? !!hk
-    : titleRange ? currentTimeSec >= titleRange.start && currentTimeSec < titleRange.end
+    : titleRange ? ovT >= titleRange.start && ovT < titleRange.end
     : !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
   if (clip.title && titleTimeOk && !(layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame))) {
     const ts = titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors);
@@ -312,12 +318,12 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.textAlign = 'center';
     }
     if (hk) captionStyle.visualCenterY = hookCaptionCenter(hk.rect, hk.p, height - captionStyle.marginV - captionStyle.fontSize * 0.35);
-    drawSubtitleOverlay(ctx, entries, currentTimeSec, clipStartSec, captionStyle, width, height);
+    drawSubtitleOverlay(ctx, entries, ovT, ovStart, captionStyle, width, height);
   }
 
   // ─── Extras: intro / end cards, text overlays, fades ───────────────────────
   const extras = buildClipExtras(clip, styleConfig.export);
-  if (hasClipExtras(extras)) drawClipExtras(ctx, extras, currentTimeSec, width, height);
+  if (hasClipExtras(extras)) drawClipExtras(ctx, extras, ovT, width, height);
 }
 
 /** Reject uncertain timestamps/bounds before drawing either pane. Returns the
@@ -405,24 +411,28 @@ function drawAutoSplitLayout(
     }
     return halfHeight;
   }
-  // Three people stacked in thirds, four in a 2×2 grid; a thin dark line between panes.
+  // Three people: speaker on top + two below; four: 2×2 grid. Honour configured divider if set.
   if (candidate.crops.some((c) => !isAutoSplitCrop(c))) return null;
   for (let i = 0; i < n; i++) {
     const r = autoSplitPaneRect(n, i);
     drawAutoSplitCover(ctx, video, candidate.crops[i], vw, vh, r.x * width, r.y * height, r.w * width, r.h * height);
   }
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.85)';
-  const line = Math.max(2, Math.round(height * 0.002));
+  const div = exportConfig?.layout_divider;
+  ctx.fillStyle = div && div.px > 0 ? div.color : 'rgba(0,0,0,0.85)';
+  const line = div && div.px > 0 ? Math.max(1, (div.px * width) / 1080) : Math.max(2, Math.round(height * 0.002));
   if (n === 4) {
     ctx.fillRect(width / 2 - line / 2, 0, line, height);
     ctx.fillRect(0, height / 2 - line / 2, width, line);
+  } else if (n === 3) {
+    ctx.fillRect(0, height / 2 - line / 2, width, line);
+    ctx.fillRect(width / 2 - line / 2, height / 2, line, height / 2);
   } else {
     for (let i = 1; i < n; i++) ctx.fillRect(0, (i * height) / n - line / 2, width, line);
   }
   ctx.restore();
-  // Captions centred on a split go where the panes meet in the middle.
-  return n === 4 ? height / 2 : (2 * height) / 3;
+  // Captions centred on a split go at the main horizontal seam.
+  return height / 2;
 }
 
 function isAutoSplitCrop(crop: AutoSplitCrop | null | undefined): crop is AutoSplitCrop {
@@ -576,13 +586,25 @@ function drawSplitLayout(
   faceCenter?: { x: number; y: number } | null,
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }>,
   split?: number,
+  look?: import('@viral-clipper/shared/rendering/geometry').LayoutLook,
 ): void {
-  const regions = getSplitRegions(layout, faceCenter, split);
   const { w: vw, h: vh } = sourceSize(video);
+  if (layout === 'pip' || layout === 'gameplay' || layout === 'split-2v' || layout === 'split-2h' || layout === 'split-3' || layout === 'split-4' || layout === 'screen') {
+    const sp = segmentPanes({ layout, crops: regionCrops, split }, vw / Math.max(1, vh), width, height, look ?? {}, faceCenter);
+    if (sp.panes.length) {
+      for (const p of sp.panes) {
+        drawCroppedRegion(ctx, video, { x: p.src.x * 100, y: p.src.y * 100, width: p.src.w * 100, height: p.src.h * 100 }, p.out.x, p.out.y, p.out.w, p.out.h);
+      }
+      if (sp.lines.length) {
+        ctx.fillStyle = look?.divider?.color ?? '#fff';
+        for (const l of sp.lines) ctx.fillRect(l.x, l.y, l.w, l.h);
+      }
+      return;
+    }
+  }
+  const regions = getSplitRegions(layout, faceCenter, split);
   for (let i = 0; i < regions.length; i++) {
     const region = regions[i];
-    // User-edited crop (from Layout Editor modal) wins over the auto default.
-    // Either way it is fitted to the region's aspect so nothing is stretched.
     const out = getRegionRect(region.out, width, height);
     const src = coverCrop(regionCrops?.[i] ?? region.src, vw / vh, out.w / out.h);
     const cropBox = {

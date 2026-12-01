@@ -10,7 +10,7 @@ import { useClipStore } from '@/stores/clipStore';
 import { useUIStore, type FindMode } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useModelStatus } from '@/components/models/ModelControls';
-import { SPEECH_MODEL } from '@/services/modelManager';
+import { SPEECH_MODELS, getSelectedSpeechModel, setSelectedSpeechModel, onModelsChanged } from '@/services/modelManager';
 import { AiClipsGenerator } from '@/components/import/AiClipsGenerator';
 import { VisualNotesPanel } from '@/components/import/VisualNotesPanel';
 import {
@@ -254,7 +254,9 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
 
   const hasVideo = !!currentProject?.video_file?.path;
   const hasTranscript = !!currentProject?.whisper_words;
-  const { ready: speechReady, refresh: refreshModel } = useModelStatus(SPEECH_MODEL);
+  const [speechModel, setSpeechModelState] = useState(getSelectedSpeechModel);
+  useEffect(() => onModelsChanged(() => setSpeechModelState(getSelectedSpeechModel())), []);
+  const { ready: speechReady, refresh: refreshModel } = useModelStatus(speechModel);
   const needsModel = engine === 'local' && speechReady === false;
   const findMode = useUIStore((s) => s.findMode);
   const setFindMode = useUIStore((s) => s.setFindMode);
@@ -294,9 +296,10 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
     try {
       // The speech model downloads once, as part of the first run.
       if (engine === 'local') {
-        const { isDownloaded, downloadModel } = await import('@/services/modelManager');
-        if (!(await isDownloaded(SPEECH_MODEL))) {
-          await downloadModel(SPEECH_MODEL, (pct) => setProgress({ pct: 0, detail: `Getting the speech model ready (one time, ${SPEECH_MODEL.sizeMB} MB): ${Math.round(pct)}%` }));
+        const { isDownloaded, downloadModel, getSelectedSpeechModel: getActive } = await import('@/services/modelManager');
+        const activeModel = getActive();
+        if (!(await isDownloaded(activeModel))) {
+          await downloadModel(activeModel, (pct) => setProgress({ pct: 0, detail: `Getting ${activeModel.name} ready (one time, ${activeModel.sizeMB} MB): ${Math.round(pct)}%` }));
           refreshModel();
         }
       }
@@ -373,18 +376,39 @@ function SubtitlesSection({ onUploadSrt }: { onUploadSrt: (file: File) => Promis
       </fieldset>
 
       {engine === 'local' && (
-        <label className="advanced-transcribe-language">
-          <span><strong>Transcript language</strong><span>Choose a language or let Whisper detect it.</span></span>
-          <Select ariaLabel="Transcript language" value={language} onChange={setLanguage} disabled={running} className="min-w-[150px]"
-            options={[['auto', 'Auto detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']].map(([value, label]) => ({ value, label }))} />
-        </label>
+        <>
+          <label className="advanced-transcribe-language">
+            <span>
+              <strong>Local speech model</strong>
+              <span>English-only models are smaller and faster; larger models are more accurate.</span>
+            </span>
+            <Select
+              ariaLabel="Local speech model"
+              value={speechModel.id}
+              onChange={(id) => setSelectedSpeechModel(id)}
+              disabled={running}
+              className="min-w-[210px]"
+              options={SPEECH_MODELS.map((m) => ({
+                value: m.id,
+                label: `${m.name} · ${m.sizeMB} MB`,
+              }))}
+            />
+          </label>
+          {!speechModel.englishOnly && (
+            <label className="advanced-transcribe-language">
+              <span><strong>Transcript language</strong><span>Choose a language or let Whisper detect it.</span></span>
+              <Select ariaLabel="Transcript language" value={language} onChange={setLanguage} disabled={running} className="min-w-[150px]"
+                options={[['auto', 'Auto detect'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']].map(([value, label]) => ({ value, label }))} />
+            </label>
+          )}
+        </>
       )}
 
       <div className="advanced-transcribe-info">
         {engine === 'local' ? (
           needsModel
-            ? <p>Runs on this computer. The first time, it downloads the free speech model ({SPEECH_MODEL.sizeMB} MB) and keeps it for next time.</p>
-            : <p>Runs on this computer with the speech model you downloaded. Speed depends on the recording length and your hardware.</p>
+            ? <p>Runs on this computer using <strong>{speechModel.name}</strong>. First run downloads {speechModel.sizeMB} MB once and keeps it offline.{speechModel.englishOnly ? ' Optimized for English speech.' : ''}</p>
+            : <p>Runs on this computer with <strong>{speechModel.name}</strong> ({speechModel.sizeMB} MB, already downloaded).{speechModel.englishOnly ? ' English only — faster and sharper on English clips.' : ''}</p>
         ) : (
           <>
             <p>Audio is sent to AssemblyAI for transcription. Usage is billed through your AssemblyAI account.</p>

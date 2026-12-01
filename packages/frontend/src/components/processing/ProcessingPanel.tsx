@@ -16,7 +16,7 @@ import { AspectGlyph } from '@/components/styles/ExportFormatPanel';
 import { TranslatePanel } from './TranslatePanel';
 import { dubVoiceFor } from '@/lib/dubVoice';
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
-import { FACE_MODEL, OBJECT_MODEL } from '@/services/modelManager';
+import { FACE_MODEL, getSelectedObjectModel, onModelsChanged } from '@/services/modelManager';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 import { useUIStore } from '@/stores/uiStore';
@@ -46,11 +46,13 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
   const brollReady = true; // your library, stock video (with a key), or free photos
   const exp = styles.export;
   const faceNeeded = exp.face_tracking !== false || !!exp.auto_split_faces || !!exp.auto_split_screen_share;
+  const [objectModel, setObjectModel] = useState(getSelectedObjectModel);
+  useEffect(() => onModelsChanged(() => setObjectModel(getSelectedObjectModel())), []);
   const { ready: faceReady } = useModelStatus(FACE_MODEL);
-  const { ready: objectReady } = useModelStatus(OBJECT_MODEL);
+  const { ready: objectReady } = useModelStatus(objectModel);
   const heavySummary = listOrNone([exp.subject_tracking && 'Subject tracking', exp.export_4k && '4K', dubVoiceFor(exp) && 'Dubbed']);
   const framingSummary = listOrNone([
-    exp.face_tracking !== false && (exp.face_tracking_mode === 'active' ? 'Follows the speaker' : 'Auto-center'),
+    exp.face_tracking !== false && (exp.face_tracking_mode === 'active' ? 'Follows the speaker' : exp.face_tracking_mode === 'rapid' ? 'Rapid face-lock' : 'Auto-center'),
     exp.auto_split_faces && 'Two-face split', exp.auto_split_screen_share && 'Screen-share split', exp.auto_zoom && 'Auto zoom',
   ]) + (faceNeeded && faceReady === false ? ' · needs face detection' : '');
   const captionSummary = listOrNone([
@@ -487,6 +489,14 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               />
               <div className="pl-11">
                 <OptionToggle
+                  icon={<Crosshair className="w-3.5 h-3.5" />}
+                  title="Rapid face-lock"
+                  subtitle="Keeps the camera tightly locked onto rapid head and face movements."
+                  checked={styles.export.face_tracking_mode === 'rapid'}
+                  onChange={(v) => setExportSettings({ face_tracking_mode: v ? 'rapid' : 'smart' })}
+                  disabled={isProcessing || styles.export.face_tracking === false}
+                />
+                <OptionToggle
                   icon={<Users className="w-3.5 h-3.5" />}
                   title="Follow whoever is talking"
                   subtitle="With two or more people in the shot, cuts to the person whose mouth is moving."
@@ -649,13 +659,13 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
               <OptionToggle
                 icon={<ScanEye className="w-3.5 h-3.5" />}
                 title="Track the subject when there’s no face"
-                subtitle={<>For pets, products, sports or someone facing away: follows the main person or object instead. Needs a {OBJECT_MODEL.sizeMB} MB model and adds a few seconds per clip. For games, or to choose exactly what to follow, use Edit → Layout → <b>Follow something</b>.</>}
+                subtitle={<>For pets, products, sports or someone facing away: follows the main person or object instead. Needs a {objectModel.sizeMB} MB model ({objectModel.name}) and adds a few seconds per clip. For games, or to choose exactly what to follow, use Edit → Layout → <b>Follow something</b>.</>}
                 checked={!!styles.export.subject_tracking}
                 onChange={(v) => setExportSettings({ subject_tracking: v })}
                 disabled={isProcessing}
               />
               {styles.export.subject_tracking && objectReady === false && (
-                <div className="pb-3 pl-11"><ModelPrompt model={OBJECT_MODEL} compact /></div>
+                <div className="pb-3 pl-11"><ModelPrompt model={objectModel} compact /></div>
               )}
             </OptionGroup>
           </section>

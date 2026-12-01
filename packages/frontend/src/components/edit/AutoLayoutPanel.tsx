@@ -139,7 +139,7 @@ export function AutoLayoutSegments({ clip, onSeek, onAdjust, onChange }: {
                 {sg.layout === 'screen' && (
                   <label className="mt-2 flex items-center gap-2 text-xs text-text-muted">
                     <span className="shrink-0">Camera size</span>
-                    <input type="range" min={38} max={72} step={1} value={Math.round((1 - screenSplitOf(sg, aspect)) * 100)}
+                    <input type="range" min={25} max={75} step={1} value={Math.round((1 - screenSplitOf(sg, aspect)) * 100)}
                       aria-label="Camera size" className="min-w-0 flex-1 accent-[var(--color-accent)]"
                       onChange={(e) => {
                         // A smaller camera = a narrower slice of the screen (shown whole, never zoomed).

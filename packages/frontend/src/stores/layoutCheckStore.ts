@@ -55,16 +55,17 @@ export function runLayoutCheck(clipId: string, opts: { hold?: boolean } = {}): P
         return null;
       }
       const file = await opfsReadFile(vf.path);
+      const trackingMode = useStyleStore.getState().styles.export.face_tracking_mode;
       const fresh = choices.length ? await detectLayouts({
         file, clipStart: clip.start_time, clipEnd: clip.end_time,
         sourceWidth: vf.width ?? 1920, sourceHeight: vf.height ?? 1080,
-        choices, signal: ctrl.signal, onProgress: (f) => setStatus(clipId, f),
+        choices, trackingMode, signal: ctrl.signal, onProgress: (f) => setStatus(clipId, f),
       }) : [];
       const latest = useClipStore.getState().clips.find((c) => c.clip_id === clipId);
       // A layout picked by hand while this ran wins.
       if (!latest || latest.edits?.layoutManual) { setStatus(clipId, null); return null; }
       const merged = keepEditedSegments(fresh, latest.edits?.layoutSegments);
-      await withoutUndo(() => useClipStore.getState().updateClipEdits(clipId, { layoutSegments: merged, layoutCheckedFor: choicesKey(choices) }));
+      await withoutUndo(() => useClipStore.getState().updateClipEdits(clipId, { layoutSegments: merged, layoutCheckedFor: choicesKey(choices, trackingMode === 'rapid') }));
       setStatus(clipId, null);
       return merged;
     } catch (err) {

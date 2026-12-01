@@ -137,6 +137,33 @@ function firstDefined<T>(...vals: T[]): T | undefined {
  *    viral_chance_score|score|viral_score, title|name, text|preview|description
  *  - timestamps as seconds (number/string) or "MM:SS" / "HH:MM:SS"
  */
+function parseSegments(raw: unknown): Array<{ start: number; end: number }> {
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ start: number; end: number }> = [];
+  for (const seg of raw) {
+    if (!seg || typeof seg !== 'object') continue;
+    const o = seg as Record<string, unknown>;
+    const start = toSeconds(firstDefined(o.start_time, o.start, o.startTime, o.from, o.begin));
+    const end = toSeconds(firstDefined(o.end_time, o.end, o.endTime, o.to));
+    if (isFinite(start) && isFinite(end) && end - start >= 0.4) {
+      out.push({ start, end });
+    }
+  }
+  return out;
+}
+
+function parseHookClip(raw: unknown): { start: number; end: number; text?: string } | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>;
+  const start = toSeconds(firstDefined(o.start_time, o.start, o.startTime, o.from, o.begin));
+  const end = toSeconds(firstDefined(o.end_time, o.end, o.endTime, o.to));
+  if (!isFinite(start) || !isFinite(end)) return undefined;
+  const dur = end - start;
+  if (dur < 0.5 || dur > 12) return undefined;
+  const text = typeof o.text === 'string' ? o.text.replace(/\s+/g, ' ').trim().slice(0, 140) : undefined;
+  return { start, end, ...(text ? { text } : {}) };
+}
+
 export function loadClipsFromJson(
   jsonData: unknown,
   allEntries: SubtitleEntry[]
@@ -164,6 +191,10 @@ export function loadClipsFromJson(
     questions: string[];
     /** The background track the AI picked (a name from the list it was given). */
     music: string;
+    /** Non-contiguous source sections stitched into one narrative clip. */
+    segments?: Array<{ start: number; end: number }>;
+    /** Auto Hook cold-open segment suggested by the AI. */
+    hookClip?: { start: number; end: number; text?: string };
   }> = [];
 
   let idx = 0;
@@ -171,16 +202,52 @@ export function loadClipsFromJson(
     idx++;
     if (!item || typeof item !== 'object') continue;
 
-    const startSec = toSeconds(firstDefined(item.start_time, item.start, item.startTime, item.from, item.begin));
-    const endSec = toSeconds(firstDefined(item.end_time, item.end, item.endTime, item.to));
+    const parsedSegments = parseSegments(firstDefined(item.segments, item.sections, item.parts, item.ranges));
+    const multi = parsedSegments.length >= 2 ? parsedSegments : undefined;
+
+    let startSec = toSeconds(firstDefined(item.start_time, item.start, item.startTime, item.from, item.begin));
+    let endSec = toSeconds(firstDefined(item.end_time, item.end, item.endTime, item.to));
+    if (multi) {
+      if (!isFinite(startSec)) startSec = Math.min(...multi.map((s) => s.start));
+      if (!isFinite(endSec)) endSec = Math.max(...multi.map((s) => s.end));
+    }
     if (!isFinite(startSec) || !isFinite(endSec)) continue;
-    const duration = endSec - startSec;
+    const duration = multi
+      ? multi.reduce((sum, s) => sum + (s.end - s.start), 0)
+      : endSec - startSec;
     if (duration <= 0) continue;
 
-    const window = allEntries.filter(e =>
-      timeToSeconds(e.start) >= startSec - 0.5 &&
-      timeToSeconds(e.end) <= endSec + 0.5
-    );
+    const window = multi
+      ? (() => {
+          const picked: SubtitleEntry[] = [];
+          const seen = new Set<SubtitleEntry>();
+          for (const seg of multi) {
+            for (const e of allEntries) {
+              if (seen.has(e)) continue;
+              const es = timeToSeconds(e.start), ee = timeToSeconds(e.end);
+              if (es >= seg.start - 0.5 && ee <= seg.end + 0.5) {
+                seen.add(e);
+                picked.push(e);
+              }
+            }
+          }
+          return picked;
+        })()
+      : allEntries.filter(e =>
+          timeToSeconds(e.start) >= startSec - 0.5 &&
+          timeToSeconds(e.end) <= endSec + 0.5
+        );
+
+    const hookClip = parseHookClip(firstDefined(item.hook_clip, item.auto_hook, item.cold_open, item.teaser));
+    if (hookClip && !hookClip.text) {
+      const hookText = allEntries
+        .filter((e) => timeToSeconds(e.end) > hookClip.start + 0.1 && timeToSeconds(e.start) < hookClip.end - 0.1)
+        .map((e) => e.text)
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (hookText) hookClip.text = hookText.slice(0, 140);
+    }
 
     const scoreRaw = firstDefined(item.viral_chance_score, item.score, item.viral_score, 0);
     const score = parseInt(String(scoreRaw), 10) || 0;
@@ -205,6 +272,8 @@ export function loadClipsFromJson(
       hook: String(firstDefined(item.hook, item.hook_text, item.text_hook, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
       questions: parseQuestions(firstDefined(item.questions, item.comment_questions, item.comment_bait, item.cta_questions)),
       music: String(firstDefined(item.music, item.track, item.bgm, '') ?? '').trim().slice(0, 160),
+      ...(multi ? { segments: multi } : {}),
+      ...(hookClip ? { hookClip } : {}),
     });
   }
 

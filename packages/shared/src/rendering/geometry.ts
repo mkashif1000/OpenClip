@@ -173,8 +173,8 @@ export function roundRect(
 
 /** Height of the screen pane in the screen-share layout: a 16:9 screen fills the width of a 9:16 frame. */
 export const SCREEN_PANE_H = 0.32;
-/** Screen pane height limits: the camera always keeps at least 38% of the frame, at most 72%. */
-export const SCREEN_SPLIT_MIN = 0.28, SCREEN_SPLIT_MAX = 0.62;
+/** Screen pane height limits: the host camera can take 25%–75% of the frame (e.g. ⅓ = 33%, ½ = 50%, ⅔ = 67%). */
+export const SCREEN_SPLIT_MIN = 0.25, SCREEN_SPLIT_MAX = 0.75;
 export function clampSplit(split: number | undefined): number {
   return split == null || !Number.isFinite(split) ? SCREEN_PANE_H : Math.min(SCREEN_SPLIT_MAX, Math.max(SCREEN_SPLIT_MIN, split));
 }
@@ -316,12 +316,21 @@ export const DEFAULT_CAM_BOX = { x: 76, y: 15, w: 40 };
 /** One pane, in output pixels, with its source crop. `float` = drawn over the others with a border. */
 export interface Pane { out: Rect01; src: Rect01; float?: boolean }
 
+export type PaneLayout = AutoLayout | 'pip' | 'split-2v';
+
 /**
- * Everything one automatic-layout stretch draws, in drawing order, in pixels:
- * the panes, the divider lines, and the seam (for captions), so the preview
- * and the export draw exactly the same picture.
+ * Everything one layout stretch (automatic OR manual split) draws, in drawing
+ * order, in pixels: the panes, the divider lines, and the seam (for captions),
+ * so the preview and the export draw exactly the same picture.
  */
-export function segmentPanes(seg: LayoutSegment, sourceAspect: number, W: number, H: number, look: LayoutLook = {}): {
+export function segmentPanes(
+  seg: { layout: PaneLayout; crops?: Rect01[]; edited?: boolean; split?: number },
+  sourceAspect: number,
+  W: number,
+  H: number,
+  look: LayoutLook = {},
+  faceCenter?: { x: number; y: number } | null,
+): {
   panes: Pane[]; lines: Rect01[]; seam: number | null;
 } {
   const box = look.camBox ?? DEFAULT_CAM_BOX;
@@ -334,9 +343,9 @@ export function segmentPanes(seg: LayoutSegment, sourceAspect: number, W: number
   let panes: Pane[] = [];
   let seam: number | null = null;
 
-  if (seg.layout === 'screen') {
+  if (seg.layout === 'screen' || seg.layout === 'pip') {
     const area = seg.crops?.[0] ?? FULL01;
-    const cam = seg.crops?.[1] ?? DEFAULT_CAM;
+    const cam = seg.crops?.[1] ?? (seg.layout === 'pip' ? { x: 0.3, y: 0.2, w: 0.4, h: 0.6 } : DEFAULT_CAM);
     if (look.screenCam === 'float') {
       // The whole screen, as wide as the frame and centred; the host floats over it.
       const areaAspect = (area.w * sourceAspect) / area.h;
@@ -344,32 +353,44 @@ export function segmentPanes(seg: LayoutSegment, sourceAspect: number, W: number
       if (h > H) { h = H; w = H * areaAspect; }
       const out = floatBox(cam);
       panes = [{ out: { x: (W - w) / 2, y: (H - h) / 2, w, h }, src: area }, { out, src: coverCrop(cam, sourceAspect, out.w / out.h), float: true }];
+    } else if (seg.layout === 'pip') {
+      const hostShare = Math.min(0.75, Math.max(0.25, look.screenCamShare ?? 0.4));
+      const screenH = Math.round((1 - hostShare) * H);
+      const topOut = { x: 0, y: 0, w: W, h: screenH };
+      const botOut = { x: 0, y: screenH, w: W, h: H - screenH };
+      panes = [
+        { out: topOut, src: coverCrop(area, sourceAspect, topOut.w / Math.max(1, topOut.h)) },
+        { out: botOut, src: coverCrop(cam, sourceAspect, botOut.w / Math.max(1, botOut.h)) },
+      ];
+      seam = screenH / H;
     } else {
       // A brand-kit host share applies unless the boxes were set by hand.
+      const baseSeg: LayoutSegment = { start: 0, end: 1, layout: 'screen', crops: seg.crops, edited: seg.edited, split: seg.split };
       const sized = look.screenCamShare && !seg.edited
-        ? { ...seg, crops: [screenAreaForCameraShare(area, look.screenCamShare, sourceAspect, W / H), cam] } : seg;
+        ? { ...baseSeg, crops: [screenAreaForCameraShare(area, look.screenCamShare, sourceAspect, W / H), cam] } : baseSeg;
       const sc = screenLayoutPanes(sized, sourceAspect, W, H);
       panes = [sc.screen, sc.camera];
       seam = sc.seam;
     }
   } else if (seg.layout === 'gameplay' && look.gameplayCam === 'float') {
-    const regions = getSplitRegions('gameplay');
+    const regions = getSplitRegions('gameplay', faceCenter);
     const cam = seg.crops?.[0] ?? regions[0].src, game = seg.crops?.[1] ?? regions[1].src;
     const out = floatBox(cam);
     panes = [{ out: { x: 0, y: 0, w: W, h: H }, src: coverCrop(game, sourceAspect, W / H) }, { out, src: coverCrop(cam, sourceAspect, out.w / out.h), float: true }];
   } else if (seg.layout !== 'fill') {
-    panes = getSplitRegions(seg.layout).map((r, i) => {
+    panes = getSplitRegions(seg.layout, faceCenter, seg.split).map((r, i) => {
       const out = getRegionRect(r.out, W, H);
       return { out, src: coverCrop(seg.crops?.[i] ?? r.src, sourceAspect, out.w / out.h) };
     });
-    seam = layoutSeam(seg.layout, seg.split);
+    seam = seg.layout === 'split-2v' ? null : layoutSeam(seg.layout, seg.split);
   }
 
-  // Divider lines: on every inside edge of a pane, and all round a floating box.
+  // Divider lines: on every inside edge where tiled panes meet, and all round a floating box.
   const lines: Rect01[] = [];
   const d = look.divider;
   if (d && d.px > 0 && panes.length > 1) {
     const t = Math.max(1, (d.px * W) / 1080);
+    const tiledCount = panes.filter((p) => !p.float).length;
     for (const p of panes) {
       const o = p.out;
       if (p.float) {
@@ -377,6 +398,7 @@ export function segmentPanes(seg: LayoutSegment, sourceAspect: number, W: number
           { x: o.x - t, y: o.y, w: t, h: o.h }, { x: o.x + o.w, y: o.y, w: t, h: o.h });
         continue;
       }
+      if (tiledCount < 2) continue;
       if (o.y > 1 && o.y < H - 1) lines.push({ x: o.x, y: o.y - t / 2, w: o.w, h: t });
       if (o.x > 1 && o.x < W - 1) lines.push({ x: o.x - t / 2, y: o.y, w: t, h: o.h });
     }

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Play, Pause, Volume2, X, Upload, ChevronUp, ChevronDown } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
+import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
 import { dbDeleteFileEntry } from '@/services/db';
 import type { MusicTrack } from '@/types';
@@ -15,8 +16,11 @@ interface MusicPanelProps {
 export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
   const project = useProjectStore((s) => s.currentProject);
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
+  const draftMusic = useStyleStore((s) => s.draftMusic);
+  const setDraftMusic = useStyleStore((s) => s.setDraftMusic);
+  const musicPick = useStyleStore((s) => s.styles.export.music_pick);
 
-  const [tracks, setTracks] = useState<MusicTrack[]>([]);
+  const tracks = project ? (project.music_tracks ?? []) : draftMusic;
   const [playingPath, setPlayingPath] = useState<string | null>(null);
   const [blobUrls, setBlobUrls] = useState<Record<string, string>>({});
   const [importing, setImporting] = useState(false);
@@ -48,16 +52,17 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
     };
   }, []);
 
-  // Load tracks from project state
+  // Stop audio when switching projects and notify parent of active track.
   useEffect(() => {
     audioRef.current?.pause();
     audioRef.current = null;
     setPlayingPath(null);
-    const nextTracks = project?.music_tracks ?? [];
-    setTracks(nextTracks);
-    const firstSelected = nextTracks.find((t: MusicTrack) => t.selected);
-    onTrackSelect?.(firstSelected ?? null);
   }, [project?.project_id]);
+
+  useEffect(() => {
+    const firstSelected = tracks.find((t: MusicTrack) => t.selected);
+    onTrackSelect?.(firstSelected ?? null);
+  }, [tracks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Resolve blob URLs for tracks stored in OPFS and revoke removed track URLs.
   useEffect(() => {
@@ -113,14 +118,14 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
   }, [tracks]);
 
   const saveAndNotify = async (updated: MusicTrack[]) => {
-    setTracks(updated);
-    await updateCurrentProject({ music_tracks: updated });
+    if (project) await updateCurrentProject({ music_tracks: updated });
+    else setDraftMusic(updated);
     const firstSelected = updated.find((t) => t.selected);
     onTrackSelect?.(firstSelected || null);
   };
 
   const handleFilePicker = async () => {
-    if ('showOpenFilePicker' in window) {
+    if ('showOpenFilePicker' in window && !navigator.webdriver) {
       // Modern File System Access API (Chrome/Edge)
       try {
         const handles = await (window as any).showOpenFilePicker({
@@ -144,19 +149,18 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
   };
 
   const importFiles = async (files: File[]) => {
-    if (!project?.project_id) return;
     setImporting(true);
     const newTracks: MusicTrack[] = [...tracks];
 
     // Music goes into your library (one copy for every project) and the
-    // project just points at it.
+    // project/brand kit points at it.
     const { addToLibrary, loadLibrary } = await import('@/services/brollLibrary');
     for (const file of files) {
       if (newTracks.some((t) => t.filename === file.name)) continue;
       let item = (await loadLibrary()).find((x) => x.kind === 'audio' && x.name === file.name && x.size === file.size);
       if (!item) [item] = await addToLibrary([file], { role: 'music' });
       if (!item) continue;
-      newTracks.push({ path: item.fileId, filename: file.name, volume: 0.1, selected: false });
+      newTracks.push({ path: item.fileId, filename: file.name, volume: 0.1, selected: true });
     }
 
     await saveAndNotify(newTracks);
@@ -226,8 +230,9 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
       />
 
       <button
+        type="button"
         onClick={handleFilePicker}
-        disabled={importing || !project}
+        disabled={importing}
         className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-white/20 glass-subtle text-text hover:bg-white/5 hover:border-white/40 text-sm font-medium transition-all w-full justify-center disabled:opacity-50"
       >
         <Upload className="w-4 h-4" />
@@ -255,7 +260,7 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
         }}
       />
 
-      {tracks.length > 0 && <p className="text-xs text-text-muted">In this project</p>}
+      {tracks.length > 0 && <p className="text-xs text-text-muted">{project ? 'In this project' : 'In this brand kit'}</p>}
       {tracks.length > 0 && (
         <div className="space-y-1 max-h-64 overflow-y-auto">
           {tracks.map((track, idx) => (
@@ -328,7 +333,7 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
 
       {selectedCount > 1 && (
         <p className="text-xs text-text-dim">
-          {selectedCount} tracks selected — one randomly assigned per clip.
+          {selectedCount} tracks active — {musicPick === 'one' ? 'first track used for every clip.' : 'the AI picks the best track for each clip.'}
         </p>
       )}
     </div>

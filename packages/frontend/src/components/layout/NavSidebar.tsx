@@ -65,8 +65,8 @@ function SidebarBody({ compact, onClose }: { compact: boolean; onClose?: () => v
   const inProject = PROJECT_STEPS.includes(activeTab);
 
   return (
-    <div className="flex h-full flex-col gap-1 px-3 py-3">
-      <div className={cn('mb-2 flex items-center gap-2', compact ? 'justify-center' : 'justify-between pl-1')}>
+    <div className="flex h-full min-h-0 flex-col gap-1 overflow-y-auto px-3 py-3">
+      <div className={cn('mb-2 flex shrink-0 items-center gap-2', compact ? 'justify-center' : 'justify-between pl-1')}>
         {!compact && (
           <button type="button" onClick={() => setActiveTab('home')} className="rounded-lg" aria-label="OpenClip home">
             <BrandLogo />
@@ -95,7 +95,7 @@ function SidebarBody({ compact, onClose }: { compact: boolean; onClose?: () => v
         title={compact ? 'New project' : undefined}
         aria-label={compact ? 'New project' : undefined}
         className={cn(
-          'mb-3 flex min-h-10 items-center justify-center gap-2 rounded-lg bg-accent text-sm font-semibold text-[#1a1408] hover:bg-accent-hover',
+          'mb-3 flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-accent text-sm font-semibold text-[#1a1408] hover:bg-accent-hover',
           compact ? 'w-10 self-center' : 'w-full',
         )}
       >
@@ -103,7 +103,7 @@ function SidebarBody({ compact, onClose }: { compact: boolean; onClose?: () => v
         {!compact && 'New project'}
       </button>
 
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
+      <nav aria-label="Main" className="flex min-h-[120px] flex-1 flex-col gap-0.5 overflow-y-auto">
         {PAGES.map((p) => (
           <div key={p.id}>
             <NavItem label={p.label} icon={p.icon} compact={compact} active={activeTab === p.id} onClick={() => setActiveTab(p.id)} />
@@ -122,7 +122,7 @@ function SidebarBody({ compact, onClose }: { compact: boolean; onClose?: () => v
         ))}
       </nav>
 
-      <div className="mt-auto flex flex-col gap-0.5 border-t border-border pt-2">
+      <div className="mt-auto flex shrink-0 flex-col gap-0.5 border-t border-border pt-2">
         <NavItem label="Search settings" icon={Search} compact={compact} hint="Search every setting (Ctrl K)"
           onClick={() => { onClose?.(); window.dispatchEvent(new Event('openclip:search')); }} />
         <NavItem label="Settings" icon={Settings} compact={compact} onClick={() => { onClose?.(); openSettings(); }} />

@@ -1,7 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function headerFits(page: Page) {
-  return page.locator('header').first().evaluate((header) => {
+  const h = page.locator('header').first();
+  if ((await h.count()) === 0 || !(await h.isVisible())) {
+    return {
+      inside: true,
+      overlap: false,
+      pageFits: await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    };
+  }
+  return h.evaluate((header) => {
     const els = [...header.querySelectorAll('button, a')].filter((el) => el.getClientRects().length);
     const rects = els.map((el) => el.getBoundingClientRect());
     return {
@@ -13,7 +21,7 @@ async function headerFits(page: Page) {
   });
 }
 
-test('landing opens the workspace and the logo returns home', async ({ page }) => {
+test('landing opens the sidebar workspace with Home, Projects, Library, Brand kit, Models, API keys', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 950 });
@@ -21,29 +29,47 @@ test('landing opens the workspace and the logo returns home', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Turn one long video into a week of clips.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choose a video' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-  const nav = page.getByRole('navigation', { name: 'Workspace' });
+
+  const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(nav).toBeVisible();
-  for (const step of ['Import', 'Edit', 'Templates', 'Export']) {
-    await expect(nav.getByRole('button', { name: new RegExp(step) })).toBeVisible();
+  for (const label of ['Home', 'Projects', 'Library', 'Brand kit', 'Models', 'API keys']) {
+    await expect(nav.getByRole('button', { name: label, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('button', { name: /Quick mode|Advanced mode/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'OpenClip home' }).click();
-  await expect(page.getByRole('heading', { name: 'Turn one long video into a week of clips.' })).toBeVisible();
+  // No old top workspace tab bar.
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+  // Clean Home shows link input and Upload video button.
+  await expect(page.getByRole('button', { name: 'Upload video' })).toBeVisible();
+
+  // Navigate to Models Manager and verify hardware profiles + English-only models.
+  await nav.getByRole('button', { name: 'Models', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Model profiles' })).toBeVisible();
+  await expect(page.getByText('Recommended for this computer')).toBeVisible();
+
+  // Navigate to API keys and Brand kit.
+  await nav.getByRole('button', { name: 'API keys', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'API keys', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'Brand kit', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Brand kit', exact: true })).toBeVisible();
+
   expect(errors).toEqual([]);
 });
 
 for (const width of [1440, 1024, 768, 390, 320]) {
-  test(`landing and workspace headers fit at ${width}px`, async ({ page }) => {
+  test(`landing and workspace fit at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     expect(await headerFits(page)).toEqual({ inside: true, overlap: false, pageFits: true });
     await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
-    expect(await headerFits(page)).toEqual({ inside: true, overlap: false, pageFits: true });
-    // The projects drawer opens and closes from the header.
-    await page.getByRole('button', { name: /^Projects/ }).click();
-    await expect(page.getByRole('complementary', { name: 'Projects' })).toBeVisible();
-    await page.getByRole('button', { name: 'Close projects' }).click();
-    await expect(page.getByRole('complementary', { name: 'Projects' })).toHaveCount(0);
+    if (width >= 1024) {
+      await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: 'Open menu', exact: true })).toBeVisible();
+      expect(await headerFits(page)).toEqual({ inside: true, overlap: false, pageFits: true });
+      await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible();
+      await page.getByRole('button', { name: 'Close menu', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Sidebar' })).toHaveCount(0);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }

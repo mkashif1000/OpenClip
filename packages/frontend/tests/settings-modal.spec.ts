@@ -14,7 +14,9 @@ async function enterWorkspace(page: Page, advanced = false) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  const menu = page.getByRole('button', { name: 'Open menu', exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
 }
 
@@ -75,7 +77,7 @@ test('drafts survive tab switches but discard on close; key reveal is temporary'
 test('dialog supports keyboard tabs, focus containment, Escape and backdrop dismissal', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await enterWorkspace(page);
-  const opener = page.getByRole('button', { name: 'Open settings', exact: true });
+  const opener = page.getByRole('button', { name: 'Settings', exact: true });
   const before = await page.evaluate(() => ({ body: document.body.style.overflow, root: document.documentElement.style.overflow }));
   await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });

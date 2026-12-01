@@ -3,6 +3,7 @@ import { createRef } from 'react';
 import { RemotionPreview, type PlayerRef } from '../src/components/player/RemotionPreview';
 import { useStyleStore } from '../src/stores/styleStore';
 import { renderFrame, type LayoutType } from '../src/services/canvasRenderer';
+import { ensureFontsLoaded } from '../src/services/fontLoader';
 import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TITLE_STYLE, DEFAULT_EXPORT, type ClipData } from '../src/types';
 import { getBoxRect, getRegionRect, getSplitRegions } from '@viral-clipper/shared/rendering/geometry';
 import { resolveTitleStyle, resolveSubtitleStyle } from '@viral-clipper/shared/rendering/overlays';
@@ -73,6 +74,7 @@ createRoot(document.getElementById('root')!).render(
 Object.assign(window, {
   fixture: { frame, sourceTime: clip.start_time + frame / 30, width, height },
   seek: () => ref.current?.seekTo(frame),
+  ensureFonts: () => ensureFontsLoaded([title.font_name, subtitle.font_name]),
   geometry: { getBoxRect, getRegionRect, getSplitRegions, resolveTitleStyle, resolveSubtitleStyle },
   renderWorkerOverlay: async () => {
     await logo.decode();

@@ -46,7 +46,7 @@ import type { ClipData, Template } from '@/types';
 
 type View = 'list' | 'kits' | 'video' | 'sizes' | 'captions' | 'headline' | 'fonts' | 'logo' | 'intro' | 'sound';
 /** Links from search and "Edit style" name older panels: map them to the views. */
-const VIEW_OF: Record<string, View> = { templates: 'kits', captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'logo', sound: 'sound', sizes: 'sizes', intro: 'intro' };
+const VIEW_OF: Record<string, View> = { templates: 'kits', captions: 'captions', title: 'headline', layout: 'video', color: 'video', brand: 'logo', fonts: 'fonts', sound: 'sound', sizes: 'sizes', intro: 'intro' };
 const SHAPE: Record<string, string> = { match_source: '9:16', vertical_9_16: '9:16', tiktok: '9:16', instagram_reels: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
 const LAYOUT_NAME: Record<string, string> = { standard: 'full frame', boxed: 'framed', 'split-2h': 'stacked', gameplay: 'gameplay', pip: 'screen + face' };
 
@@ -132,6 +132,14 @@ export function StyleTab() {
 }
 
 function ViewBody({ view, history, clip, onPicked, onNew }: { view: View; history: StudioHistory; clip: ClipData | null; onPicked: () => void; onNew: () => void }) {
+  const [saved, setSaved] = useState<Template[]>([]);
+  useEffect(() => {
+    if (view !== 'fonts') return;
+    const load = () => { void savedTemplates().then(setSaved); };
+    load();
+    window.addEventListener('openclip:templates-changed', load);
+    return () => window.removeEventListener('openclip:templates-changed', load);
+  }, [view]);
   switch (view) {
     case 'kits': return <TemplatesPanel history={history} onCustomize={onPicked} onNew={onNew} />;
     case 'video': return (
@@ -143,7 +151,14 @@ function ViewBody({ view, history, clip, onPicked, onNew }: { view: View; histor
     case 'sizes': return <SizesPanel />;
     case 'captions': return <CaptionsPanel history={history} />;
     case 'headline': return <TitlePanel history={history} clip={clip} />;
-    case 'fonts': return <div className="space-y-6"><FontsPanel /><div className="border-t border-white/[0.07] pt-5"><BrandKitPanel existing={[]} onImported={() => {}} /></div></div>;
+    case 'fonts': return (
+      <div className="space-y-6">
+        <FontsPanel />
+        <div className="border-t border-white/[0.07] pt-5">
+          <BrandKitPanel existing={saved} onImported={() => window.dispatchEvent(new Event('openclip:templates-changed'))} />
+        </div>
+      </div>
+    );
     case 'logo': return <div className="space-y-6"><section aria-label="Logo"><LogoPanel /></section><div className="border-t border-white/[0.07] pt-5"><BrandTextPanel /></div></div>;
     case 'intro': return <IntroOutroPanel />;
     case 'sound': return (
@@ -287,14 +302,21 @@ function SizesSummary() {
 }
 function SoundSummary() {
   const e = useStyleStore((st) => st.styles.export);
+  const p = useProjectStore((st) => st.currentProject);
+  const draftMusic = useStyleStore((st) => st.draftMusic);
+  const tracks = p ? (p.music_tracks ?? []) : draftMusic;
   const bed = MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name;
-  return <>{bed ? `Music: ${bed}` : 'No music bed'}{e.sfx_broll ? ' · B-roll cut sounds' : ''}{e.sfx_auto ? ' · pops and whooshes' : ''}</>;
+  const musicLabel = tracks.length > 0
+    ? `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}${tracks.length > 1 && e.music_pick !== 'one' ? ' (AI picks)' : ''}`
+    : bed ? `Music: ${bed}` : 'No music';
+  return <>{musicLabel}{e.sfx_broll ? ' · B-roll cut sounds' : ''}{e.sfx_auto ? ' · pops and whooshes' : ''}</>;
 }
 function BrandSummary() {
   const p = useProjectStore((st) => st.currentProject);
+  const draftLogo = useStyleStore((st) => st.draftLogo);
   const e = useStyleStore((st) => st.styles.export);
-  const bits = [p?.logo_config?.file_id && 'logo', (e.text_labels?.length ?? 0) > 0 && `${e.text_labels!.length} text${e.text_labels!.length > 1 ? 's' : ''}`,
-    e.caption_watermark?.text && 'watermark'].filter(Boolean);
+  const logo = p ? p.logo_config : draftLogo;
+  const bits = [logo?.file_id && 'logo', (e.text_labels?.length ?? 0) > 0 && `${e.text_labels!.length} text${e.text_labels!.length > 1 ? 's' : ''}`].filter(Boolean);
   return <>{bits.length ? bits.join(' · ') : 'Your logo, text on every clip'}</>;
 }
 

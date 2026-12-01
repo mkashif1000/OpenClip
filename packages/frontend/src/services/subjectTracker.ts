@@ -10,6 +10,7 @@ import type { FaceDetection } from './faceTracker';
 type ObjectDetector = { detect(src: CanvasImageSource): { detections: FaceDetection[] }; close?: () => void };
 
 let detectorPromise: Promise<ObjectDetector> | null = null;
+let loadedModelId: string | null = null;
 let detectorBlobUrls: string[] = [];
 
 function revokeDetectorBlobUrls(): void {
@@ -18,15 +19,18 @@ function revokeDetectorBlobUrls(): void {
 }
 
 export async function getObjectDetector(): Promise<ObjectDetector> {
+  const mm = await import('./modelManager');
+  const selected = mm.getSelectedObjectModel();
+  if (detectorPromise && loadedModelId !== selected.id) releaseObjectDetector();
   if (!detectorPromise) {
+    loadedModelId = selected.id;
     detectorPromise = (async () => {
-      const mm = await import('./modelManager');
-      await mm.requireModel(mm.OBJECT_MODEL);
+      await mm.requireModel(selected);
       const cache = await caches.open(mm.MODELS_CACHE);
       const urls = await Promise.all(mm.FACE_FILES.map(async (u) => URL.createObjectURL(await (await cache.match(u))!.blob())));
       const [js, wasm] = urls;
       try {
-        const model = new Uint8Array(await (await cache.match(mm.OBJECT_MODEL_URL))!.arrayBuffer());
+        const model = new Uint8Array(await (await cache.match(selected.url ?? mm.OBJECT_MODEL_URL))!.arrayBuffer());
         const { ObjectDetector } = await import('@mediapipe/tasks-vision');
         const detector = await ObjectDetector.createFromOptions({ wasmLoaderPath: js, wasmBinaryPath: wasm }, {
           baseOptions: { modelAssetBuffer: model },
@@ -42,7 +46,7 @@ export async function getObjectDetector(): Promise<ObjectDetector> {
         throw err;
       }
     })();
-    detectorPromise.catch(() => { detectorPromise = null; });
+    detectorPromise.catch(() => { detectorPromise = null; loadedModelId = null; });
   }
   return detectorPromise;
 }
@@ -50,6 +54,7 @@ export async function getObjectDetector(): Promise<ObjectDetector> {
 export function releaseObjectDetector(): void {
   const p = detectorPromise;
   detectorPromise = null;
+  loadedModelId = null;
   revokeDetectorBlobUrls();
   void p?.then((d) => d.close?.()).catch(() => {});
 }

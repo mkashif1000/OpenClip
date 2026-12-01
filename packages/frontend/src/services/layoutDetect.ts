@@ -5,12 +5,12 @@
  * real cut frame. Runs on this computer with the face-detection model.
  */
 import { fillCrop, type LayoutSegment, type Rect01 } from '@viral-clipper/shared/rendering/geometry';
-import { getFaceDetector } from './faceTracker';
+import { createActiveSpeakerPicker, getFaceDetector } from './faceTracker';
 import { decodeClipFrames } from './mp4Decoder';
 import { detectScreenShareFaces } from './screenShareDetector';
 import { buildAutoSplitCrops, selectAutoSplitFaces } from './autoSplitPolicy';
 import {
-  boxEdgeScore, buildLayoutSegments, cornerFace, smoothFacePath, estimateCameraBox, findCameraBox, screenContentArea, thumbDifference,
+  boxEdgeScore, buildLayoutSegments, cornerFace, rapidFacePath, smoothFacePath, estimateCameraBox, findCameraBox, screenContentArea, thumbDifference,
   type AutoLayoutChoice, type FaceBox, type LayoutSample,
 } from './layoutPlanner';
 
@@ -23,6 +23,8 @@ export interface DetectLayoutsOptions {
   sourceHeight: number;
   /** The layouts this video has (picked once). One person full screen is always possible. */
   choices: readonly AutoLayoutChoice[];
+  /** Face-tracking style for single-person stretches ('rapid' = tight face-lock). */
+  trackingMode?: 'smart' | 'rapid' | 'active' | 'largest';
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 }
@@ -44,10 +46,11 @@ function flatShare(gray: Uint8Array, W: number, H: number, face: FaceBox): numbe
 }
 
 export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutSegment[]> {
-  const { file, clipStart, clipEnd, sourceWidth, sourceHeight, choices, signal = new AbortController().signal, onProgress } = opts;
+  const { file, clipStart, clipEnd, sourceWidth, sourceHeight, choices, trackingMode, signal = new AbortController().signal, onProgress } = opts;
   if (!choices.length || !(clipEnd > clipStart) || !(sourceWidth > 0) || !(sourceHeight > 0)) return [];
   const span = clipEnd - clipStart;
-  const step = Math.max(0.5, span / 240);
+  const rapid = trackingMode === 'rapid';
+  const step = rapid ? Math.max(0.25, span / 360) : Math.max(0.5, span / 240);
   const times: number[] = [];
   for (let t = clipStart + step / 2; t < clipEnd; t += step) times.push(t);
   if (!times.length) return [];
@@ -63,6 +66,7 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
   const tctx = thumb.getContext('2d', { willReadFrequently: true })!;
   const wantsInset = choices.includes('screen') || choices.includes('gameplay');
   const insetLayout = choices.includes('screen') ? 'screen' : 'gameplay';
+  const speakerPicker = choices.includes('split-3') ? createActiveSpeakerPicker() : null;
 
   const samples: LayoutSample[] = [];
   const thumbs: Uint8ClampedArray[] = [];
@@ -109,8 +113,24 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
         const n = people?.length ?? 0;
         const want = n === 2 ? 'split-2h' : n === 3 ? 'split-3' : n === 4 ? 'split-4' : null;
         if (people && want && choices.includes(want)) {
-          const crops = buildAutoSplitCrops(people, sourceWidth, sourceHeight, 1080, 1920);
-          if (crops) sample = { t: times[i], layout: want, crops };
+          // For 3-person shots, detect who is speaking so they get the top pane.
+          let speakerIdx: number | undefined;
+          if (want === 'split-3' && speakerPicker) {
+            const active = speakerPicker.push(times[i], full.length >= 3 ? full : all, canvas);
+            if (active) {
+              let bestIdx = 1, bestDist = Infinity;
+              for (let k = 0; k < people.length; k++) {
+                const cx = people[k].x + people[k].w / 2, cy = people[k].y + people[k].h / 2;
+                const d = Math.hypot(cx - active.x, cy - active.y);
+                if (d < bestDist) { bestDist = d; bestIdx = k; }
+              }
+              speakerIdx = bestDist < 0.2 ? bestIdx : 1;
+            } else {
+              speakerIdx = 1;
+            }
+          }
+          const crops = buildAutoSplitCrops(people, sourceWidth, sourceHeight, 1080, 1920, speakerIdx);
+          if (crops) sample = { t: times[i], layout: want, crops, ...(speakerIdx != null ? { speakerIdx } : {}) };
         }
       }
       if (sample.layout === 'fill') {
@@ -227,11 +247,11 @@ export async function detectLayouts(opts: DetectLayoutsOptions): Promise<LayoutS
       if (cut > segments[k - 1].start && cut < segments[k].end) { segments[k - 1].end = cut; segments[k].start = cut; }
     }
   }
-  // One person: a smooth path along the face for each stretch.
+  // One person: a smooth or rapid face-lock path along the face for each stretch.
   for (const sg of segments) {
     if (sg.layout !== 'fill') continue;
     const pts = samples.filter((p) => p?.layout === 'fill' && p.focus && p.t >= sg.start && p.t < sg.end).map((p) => ({ t: p.t, ...p.focus! }));
-    if (pts.length >= 2) sg.path = smoothFacePath(pts);
+    if (pts.length >= 2) sg.path = rapid ? rapidFacePath(pts) : smoothFacePath(pts);
   }
   onProgress?.(1);
   return segments;

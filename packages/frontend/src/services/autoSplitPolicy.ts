@@ -141,14 +141,15 @@ function expandFace(face: AutoSplitCrop, amount: number): AutoSplitCrop {
     w: face.w * (1 + amount * 2), h: face.h * (1 + amount * 2) };
 }
 
-/** Each crop has the pixel aspect of one full-width, half-height output pane. */
+/** Each crop has the pixel aspect of one output pane. For 3 people, `speakerIdx` (0–2) gets the top pane. */
 export function buildAutoSplitCrops(
   faces: AutoSplitFacePair, sourceWidth: number, sourceHeight: number,
   outputWidth: number, outputHeight: number,
+  speakerIdx?: number,
 ): AutoSplitCrop[] | null {
   if (![sourceWidth, sourceHeight, outputWidth, outputHeight].every(finitePositive)
     || outputWidth >= outputHeight) return null;
-  if (faces.length >= 3 && faces.length <= 4) return buildGroupCrops(faces, sourceWidth, sourceHeight, outputWidth, outputHeight);
+  if (faces.length >= 3 && faces.length <= 4) return buildGroupCrops(faces, sourceWidth, sourceHeight, outputWidth, outputHeight, speakerIdx);
   if (faces.length !== 2) return null;
   const normalizedAspect = (outputWidth / (outputHeight / 2)) / (sourceWidth / sourceHeight);
   if (!finitePositive(normalizedAspect) || faces.some((face) =>
@@ -189,10 +190,14 @@ export function buildAutoSplitCrops(
  */
 function buildGroupCrops(
   faces: AutoSplitFacePair, sourceWidth: number, sourceHeight: number, outputWidth: number, outputHeight: number,
+  speakerIdx?: number,
 ): AutoSplitCrop[] | null {
   const n = faces.length;
-  // Three people: the middle one goes in the big pane on top, the others below (pane order).
-  const paneOf = (faceIdx: number) => (n === 3 ? (faceIdx === 1 ? 0 : faceIdx === 0 ? 1 : 2) : faceIdx);
+  // Three people: the speaking person (default middle person = 1) gets the wide
+  // top pane, and the other two sit side-by-side underneath (left to right).
+  const topIdx = n === 3 && speakerIdx != null && speakerIdx >= 0 && speakerIdx < 3 ? speakerIdx : 1;
+  const bottomIdxs = n === 3 ? [0, 1, 2].filter((k) => k !== topIdx) : [];
+  const paneOf = (faceIdx: number) => (n === 3 ? (faceIdx === topIdx ? 0 : faceIdx === bottomIdxs[0] ? 1 : 2) : faceIdx);
   const aspectOf = (faceIdx: number) => {
     const pane = autoSplitPane(n, paneOf(faceIdx));
     return ((outputWidth * pane.w) / (outputHeight * pane.h)) / (sourceWidth / sourceHeight);
@@ -224,7 +229,7 @@ function buildGroupCrops(
     for (let j = 0; j < n; j++) if (j !== i && autoSplitRectsOverlap(crop, expandFace(faces[j], -0.2))) return null;
     crops.push(crop);
   }
-  return n === 3 ? [crops[1], crops[0], crops[2]] : crops;
+  return n === 3 ? [crops[topIdx], crops[bottomIdxs[0]], crops[bottomIdxs[1]]] : crops;
 }
 
 /** No identity reassignment across crossings or large camera/subject jumps. */

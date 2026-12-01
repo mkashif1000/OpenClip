@@ -41,6 +41,7 @@ export interface RenderWorkerRequest {
   autoSplitFrames?: (AutoSplitFrame | null)[] | null;
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }> | null;
   layoutRange?: { start: number; end: number } | null;
+  stitched?: boolean;
   demuxStartSec: number;
   demuxDurationSec: number;
 }
@@ -112,6 +113,7 @@ ctx.onmessage = async (e: MessageEvent) => {
       autoSplitFrames: req.autoSplitFrames ?? null,
       regionCrops: req.regionCrops ?? null,
       layoutRange: req.layoutRange ?? null,
+      stitched: req.stitched,
       demuxStartSec: req.demuxStartSec,
       demuxDurationSec: req.demuxDurationSec,
       signal: controller.signal,

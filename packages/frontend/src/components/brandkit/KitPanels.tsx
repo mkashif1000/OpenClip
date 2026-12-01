@@ -7,7 +7,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import {
-  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages,
+  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages, Zap, Layers, Crosshair,
 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -56,6 +56,8 @@ export function AutoEditsPanel() {
   const filter = exp.video_filter && exp.video_filter !== 'none' ? exp.video_filter : null;
   return (
     <div>
+      <SwitchRow icon={Zap} label="Auto hook" desc="Checks if a clip opens strong; if not, puts the best hook moment at the start." checked={!!exp.auto_hook} onChange={(v) => set({ auto_hook: v || undefined })} />
+      <SwitchRow icon={Layers} label="Multi-section clips" desc="Removes fluff sentences and stitches parts from anywhere in the video into one story." checked={!!exp.narrative_clip} onChange={(v) => set({ narrative_clip: v || undefined })} />
       <SwitchRow icon={Scissors} label="Remove pauses" desc="Cuts silences between sentences." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
       <SwitchRow icon={MessageSquareX} label="Remove filler words" desc="Cuts “um”, “uh”, “you know”, “I mean”." checked={!!exp.remove_filler_phrases}
         onChange={(v) => set({ remove_filler_phrases: v || undefined, ...(v ? { remove_silences: true } : {}) })} />
@@ -70,6 +72,17 @@ export function AutoEditsPanel() {
         <div role="radiogroup" aria-label="Zoom style" className="flex flex-wrap gap-1.5">
           {([['subtle', 'Gentle'], ['punch', 'Punch-ins']] as const).map(([v, l]) => (
             <button key={v} type="button" role="radio" aria-checked={(exp.camera_style ?? 'subtle') === v} onClick={() => set({ camera_style: v === 'subtle' ? undefined : v })} className={chip((exp.camera_style ?? 'subtle') === v)}>{l}</button>
+          ))}
+        </div>
+      </SwitchRow>
+      <SwitchRow icon={Crosshair} label="Camera tracking" desc="Follows the speaker’s face smoothly, or stays rapidly locked to their face." checked={exp.face_tracking !== false} onChange={(v) => set({ face_tracking: v })}>
+        <div role="radiogroup" aria-label="Camera tracking style" className="flex flex-wrap gap-1.5">
+          {([
+            ['smart', 'Smooth'],
+            ['rapid', 'Rapid face-lock'],
+            ['active', 'Active speaker'],
+          ] as const).map(([v, l]) => (
+            <button key={v} type="button" role="radio" aria-checked={(exp.face_tracking_mode ?? 'smart') === v} onClick={() => set({ face_tracking_mode: v })} className={chip((exp.face_tracking_mode ?? 'smart') === v)}>{l}</button>
           ))}
         </div>
       </SwitchRow>
@@ -107,8 +120,8 @@ export function LayoutLookPanel() {
   return (
     <div className="space-y-4 border-t border-white/[0.07] pt-4">
       <p className="text-xs leading-5 text-text-dim">
-        Two people: stacked top and bottom. Three: one large on top, two below. Four: a 2×2 grid.
-        Move any box per clip with Move boxes in Edit.
+        Two people: stacked top and bottom. Three: the speaker on top, two below. Four: a 2×2 grid.
+        Drag a floating camera box directly on the preview, or adjust boxes per clip in Edit.
       </p>
       <div>
         <p className="mb-1.5 text-xs text-text-muted">Gameplay: the player’s camera</p>
@@ -124,11 +137,18 @@ export function LayoutLookPanel() {
           <button type="button" role="radio" aria-checked={exp.screen_cam === 'float'} onClick={() => set({ screen_cam: 'float' })} className={chip(exp.screen_cam === 'float')}>Small box over the screen</button>
         </div>
         {exp.screen_cam !== 'float' && (
-          <label className={cn(row, 'mt-2.5')}>
-            Host gets
-            <input type="range" min={30} max={72} value={Math.round(share * 100)} onChange={(e) => set({ screen_cam_share: Number(e.target.value) / 100 })} aria-label="How much of the frame the host gets" className="accent-[var(--color-accent)]" />
-            <span className="w-16 text-right tabular-nums">{Math.round(share * 100)}%{Math.abs(share - 1 / 3) < 0.03 ? ' (⅓)' : ''}</span>
-          </label>
+          <div className="mt-2.5 space-y-2">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick host size">
+              {([[1 / 3, '⅓ (33%)'], [0.5, '½ (50%)'], [2 / 3, '⅔ (67%)']] as const).map(([v, l]) => (
+                <button key={l} type="button" onClick={() => set({ screen_cam_share: Number(v.toFixed(2)) })} className={chip(Math.abs(share - v) < 0.025)}>{l}</button>
+              ))}
+            </div>
+            <label className={row}>
+              Host gets
+              <input type="range" min={25} max={75} value={Math.round(share * 100)} onChange={(e) => set({ screen_cam_share: Number(e.target.value) / 100 })} aria-label="How much of the frame the host gets" className="accent-[var(--color-accent)]" />
+              <span className="w-16 text-right tabular-nums">{Math.round(share * 100)}%{Math.abs(share - 1 / 3) < 0.03 ? ' (⅓)' : ''}</span>
+            </label>
+          </div>
         )}
       </div>
       {anyFloat && (
@@ -249,7 +269,9 @@ export function IntroOutroPanel() {
 /** With more than one music track: one for all, or the AI picks per clip. */
 export function MusicChoice() {
   const [exp, set] = useExport();
-  const tracks = useProjectStore((s) => s.currentProject?.music_tracks ?? []);
+  const project = useProjectStore((s) => s.currentProject);
+  const draftMusic = useStyleStore((s) => s.draftMusic);
+  const tracks = project ? (project.music_tracks ?? []) : draftMusic;
   if (tracks.length < 2) return null;
   return (
     <div role="radiogroup" aria-label="Which music each clip gets" className="flex flex-wrap gap-1.5">
@@ -265,6 +287,9 @@ export function MusicChoice() {
  */
 export function KitStatus({ className }: { className?: string }) {
   const styles = useStyleStore((s) => s.styles);
+  const draftLogo = useStyleStore((s) => s.draftLogo);
+  const draftMusic = useStyleStore((s) => s.draftMusic);
+  const project = useProjectStore((s) => s.currentProject);
   const applied = styles.export.applied_template;
   const [saved, setSaved] = useState<Template[]>([]);
   const [info, setInfo] = useState<{ name: string; kind: 'saved' | 'premade' } | null>(null);
@@ -284,7 +309,13 @@ export function KitStatus({ className }: { className?: string }) {
   }
   const kit = kitStyles(applied, saved);
   const t = applied.startsWith('saved:') ? saved.find((x) => `saved:${x.template_id}` === applied) : undefined;
-  const changes = kit ? kitChanges(styles, kit, comparesEverything(applied, saved)) : [];
+  const media = t?.kit ? {
+    currentLogo: project ? (project.logo_config ?? null) : draftLogo,
+    kitLogo: t.kit.logo ?? null,
+    currentMusic: project ? (project.music_tracks ?? []) : draftMusic,
+    kitMusic: t.kit.music ?? [],
+  } : undefined;
+  const changes = kit ? kitChanges(styles, kit, comparesEverything(applied, saved), media) : [];
   const reset = async () => { setBusy(true); try { await applyBrandKit(applied, saved); } finally { setBusy(false); } };
   const save = async () => { setBusy(true); try { if (t) await saveBrandKit(t.name, t.template_id); } finally { setBusy(false); } };
 

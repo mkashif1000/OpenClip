@@ -6,7 +6,14 @@ const fixture = resolve('packages/frontend/tests/fixtures/grid.mp4');
 
 async function openFixture(page: Page) {
   await page.goto('/tests/import-template.html');
-  await expect(page.getByRole('heading', { name: /clips? ready$/ })).toBeVisible();
+  // Loaded projects land on the Clips panel (with "Video and setup" to view/edit setup steps).
+  await expect(page.getByRole('heading', { name: /\d+ clips?$/ })).toBeVisible();
+}
+
+async function openSetupView(page: Page) {
+  const btn = page.getByRole('button', { name: 'Video and setup', exact: true });
+  if (await btn.isVisible()) await btn.click();
+  await expect(page.locator('.advanced-import')).toBeVisible();
 }
 
 async function dropFiles(page: Page, files: Array<{ name: string; type: string; bytes: number[] }>) {
@@ -37,17 +44,18 @@ for (const width of [320, 390, 768, 1440]) {
   test(`empty and loaded Import layouts fit ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 1050 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-    // Small screens start with the project drawer closed.
-    await expect(page.getByRole('heading', { name: 'Import', exact: true })).toBeVisible();
+    await openFixture(page);
+    await page.evaluate(() => (window as any).importTest.emptyProject());
     await expect(page.getByRole('button', { name: 'Choose video', exact: true })).toBeVisible();
     await expect(page.locator('.advanced-step-card[data-state="pending"]')).toHaveCount(2);
     await expectContentFits(page);
     await page.screenshot({ path: info.outputPath(`import-empty-${width}.png`) });
 
     await openFixture(page);
-    // Finished steps collapse to one line; the clip list carries the page.
+    // Loaded project lands on the Clips panel with Export all, virality scores, and Edit buttons.
+    await expect(page.getByRole('button', { name: /^Export all / })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await openSetupView(page);
     await expect(page.locator('.import-step-compact')).toHaveCount(3);
     await expectContentFits(page);
     await expect(page.getByRole('button', { name: 'Replace Video', exact: true })).toBeVisible();
@@ -75,6 +83,9 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   await expect(page.getByText('Audio is sent to AssemblyAI for transcription.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Get clips', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: /AI On-device Whisper/ }).click();
+  // Local speech model picker works and reveals language selector for multilingual models.
+  await page.getByRole('combobox', { name: 'Local speech model', exact: true }).click();
+  await page.getByRole('option', { name: /Whisper Base \(99 languages\)/ }).click();
   await page.getByRole('combobox', { name: 'Transcript language', exact: true }).click();
   await page.getByRole('option', { name: 'English', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Transcript language', exact: true })).toContainText('English');
@@ -86,12 +97,13 @@ test('validates drops, imports once, and keeps SRT/JSON and provider controls wo
   const jsonChooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Choose JSON File', exact: true }).click();
   await (await jsonChooser).setFiles({ name: 'clips.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([{ title: 'First moment', start: '00:00:00', end: '00:00:04' }])) });
-  await expect(page.getByRole('heading', { name: /clips? ready$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /1 clip$/ })).toBeVisible();
   expect(await page.evaluate(() => (window as any).importTest.importCalls())).toBe(3);
 });
 
 test('replacement shows progress, locks repeated drops, and saves only once', async ({ page }) => {
   await openFixture(page);
+  await openSetupView(page);
   await page.evaluate(() => (window as any).importTest.watchImports('paused'));
   const video = { name: 'replacement.mp4', type: 'video/mp4', bytes: Array.from(readFileSync(fixture)) };
   await dropFiles(page, [video]);
@@ -107,6 +119,7 @@ test('replacement shows progress, locks repeated drops, and saves only once', as
 
 test('quota feedback retains the original source and allows retry', async ({ page }) => {
   await openFixture(page);
+  await openSetupView(page);
   await page.evaluate(() => (window as any).importTest.watchImports('quota'));
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Replace Video', exact: true }).click();

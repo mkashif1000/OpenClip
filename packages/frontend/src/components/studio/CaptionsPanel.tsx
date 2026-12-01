@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, Trash2, Bookmark, Bold, Italic, Star, Pencil, ChevronLeft } from 'lucide-react';
+import { Search, Trash2, Bookmark, Bold, Italic, Pencil, ChevronLeft } from 'lucide-react';
 import { useFavorites } from '@/lib/favorites';
 import { useStyleStore } from '@/stores/styleStore';
 import { CAPTION_LOOKS, LOOK_BASE, LOOK_CATEGORIES, type CaptionLook, type LookCategory } from '@/data/captionLooks';
@@ -285,7 +285,7 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
             <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
               className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
                 cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>
-              {c === 'Saved' ? `Yours${saved.length ? ` ${saved.length}` : ''}` : c === 'Favourites' ? `★ Favourites ${favs.size}` : c}
+              {c === 'Saved' ? `Yours${saved.length ? ` ${saved.length}` : ''}` : c === 'Favourites' ? `Favourites ${favs.size}` : c}
             </button>
           ))}
         </div>
@@ -313,7 +313,7 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
           })}
         </div>
         {!looks.length && (
-          <p className="py-6 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Adjust the captions, then choose Save style.' : cat === 'Favourites' ? 'Star a style to keep it here.' : 'No style by that name.'}</p>
+          <p className="py-6 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Adjust the captions, then choose Save style.' : cat === 'Favourites' ? 'Bookmark a style to keep it here.' : 'No style by that name.'}</p>
         )}
       </div>
       </Section>
@@ -324,14 +324,14 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
   );
 }
 
-/** Star in the corner of a style card: always shown when starred, on hover otherwise. */
+/** Bookmark in the corner of a style card: always shown when saved, on hover otherwise. */
 export function FavStar({ on, name, onToggle }: { on: boolean; name: string; onToggle: () => void }) {
   return (
     <button type="button" onClick={onToggle} aria-pressed={on} aria-label={on ? `Remove ${name} from favourites` : `Add ${name} to favourites`}
       title={on ? 'Remove from favourites' : 'Add to favourites'}
       className={cn('absolute left-1.5 top-1.5 rounded-md bg-black/60 p-1 transition-opacity focus:opacity-100',
         on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-70')}>
-      <Star className={cn('h-3 w-3', on ? 'fill-accent text-accent' : 'text-white/80')} />
+      <Bookmark className={cn('h-3 w-3', on ? 'fill-accent text-accent' : 'text-white/80')} />
     </button>
   );
 }

@@ -17,6 +17,8 @@ export interface LayoutSample {
   crops?: Rect01[];
   /** One person: the point to keep in frame. */
   focus?: { x: number; y: number };
+  /** 3-person split: which person (0–2, left to right) is currently speaking and goes on top. */
+  speakerIdx?: number;
 }
 
 export interface FaceBox { x: number; y: number; w: number; h: number; confidence: number }
@@ -132,15 +134,19 @@ function medianCrops(list: Rect01[][]): Rect01[] | undefined {
  */
 export function buildLayoutSegments(samples: readonly LayoutSample[], clipStart: number, clipEnd: number, minSec = 1.5): LayoutSegment[] {
   if (!samples.length || clipEnd <= clipStart) return [];
-  const labels = samples.map((s) => s.layout);
+  // For 3-person splits, track which speaker sits on top as part of the run key
+  // so speaker changes swap who gets the big top pane (subject to minSec hold).
+  const keyOf = (s: LayoutSample) => (s.layout === 'split-3' && s.speakerIdx != null ? `split-3:${s.speakerIdx}` : s.layout);
+  const layoutOf = (k: string): AutoLayout => (k.startsWith('split-3:') ? 'split-3' : k as AutoLayout);
+  const labels = samples.map(keyOf);
   for (let i = 1; i < labels.length - 1; i++) {
     if (labels[i - 1] === labels[i + 1] && labels[i] !== labels[i - 1]) labels[i] = labels[i - 1];
   }
-  type Run = { layout: AutoLayout; a: number; b: number };
+  type Run = { key: string; layout: AutoLayout; a: number; b: number };
   let runs: Run[] = [];
   for (let i = 0; i < labels.length; i++) {
     const last = runs[runs.length - 1];
-    if (last && last.layout === labels[i]) last.b = i; else runs.push({ layout: labels[i], a: i, b: i });
+    if (last && last.key === labels[i]) last.b = i; else runs.push({ key: labels[i], layout: layoutOf(labels[i]), a: i, b: i });
   }
   const startOf = (r: Run) => (r.a === 0 ? clipStart : (samples[r.a - 1].t + samples[r.a].t) / 2);
   const endOf = (r: Run) => (r.b === samples.length - 1 ? clipEnd : (samples[r.b].t + samples[r.b + 1].t) / 2);
@@ -155,10 +161,10 @@ export function buildLayoutSegments(samples: readonly LayoutSample[], clipStart:
       const t = runs[into];
       t.a = Math.min(t.a, r.a); t.b = Math.max(t.b, r.b);
       runs.splice(i, 1);
-      // Two neighbours with the same layout become one.
+      // Two neighbours with the same layout+speaker become one.
       runs = runs.reduce<Run[]>((acc, x) => {
         const p = acc[acc.length - 1];
-        if (p && p.layout === x.layout) { p.b = x.b; return acc; }
+        if (p && p.key === x.key) { p.b = x.b; return acc; }
         acc.push({ ...x }); return acc;
       }, []);
       changed = true;
@@ -166,7 +172,8 @@ export function buildLayoutSegments(samples: readonly LayoutSample[], clipStart:
     }
   }
   return runs.map((r) => {
-    const own = samples.slice(r.a, r.b + 1).filter((s) => s.layout === r.layout && s.crops?.length);
+    const exact = samples.slice(r.a, r.b + 1).filter((s) => keyOf(s) === r.key && s.crops?.length);
+    const own = exact.length ? exact : samples.slice(r.a, r.b + 1).filter((s) => s.layout === r.layout && s.crops?.length);
     const crops = medianCrops(own.map((s) => s.crops!));
     return { start: startOf(r), end: endOf(r), layout: r.layout, ...(crops ? { crops } : {}) };
   });
@@ -277,4 +284,45 @@ export function smoothFacePath(points: ReadonlyArray<{ t: number; x: number; y: 
     for (let j = Math.max(0, i - r); j <= Math.min(held.length - 1, i + r); j++) { sx += held[j][1]; sy += held[j][2]; n++; }
     return [t, +(sx / n).toFixed(4), +(sy / n).toFixed(4)] as [number, number, number];
   });
+}
+
+/**
+ * Rapid face-lock camera path using a One-Euro adaptive low-pass filter:
+ * kills micro-jitter while the speaker is still, then raises cutoff frequency
+ * proportionally to face velocity so the camera snaps and stays tightly locked
+ * onto rapid head/body movements with near-zero lag.
+ */
+export function rapidFacePath(
+  points: ReadonlyArray<{ t: number; x: number; y: number }>,
+  minCutoff = 1.8,
+  beta = 5.0,
+  dCutoff = 1.0,
+): Array<[number, number, number]> {
+  if (!points.length) return [];
+  const alpha = (cutoff: number, dt: number) => {
+    const tau = 1 / (2 * Math.PI * Math.max(cutoff, 0.01));
+    return 1 / (1 + tau / Math.max(dt, 1e-3));
+  };
+  let xPrev = points[0].x, yPrev = points[0].y;
+  let dxPrev = 0, dyPrev = 0;
+  let tPrev = points[0].t;
+  const out: Array<[number, number, number]> = [[tPrev, +xPrev.toFixed(4), +yPrev.toFixed(4)]];
+
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i];
+    const dt = Math.max(1 / 60, p.t - tPrev);
+    const ad = alpha(dCutoff, dt);
+    const dx = (p.x - xPrev) / dt;
+    const dy = (p.y - yPrev) / dt;
+    const edx = ad * dx + (1 - ad) * dxPrev;
+    const edy = ad * dy + (1 - ad) * dyPrev;
+    const speed = Math.hypot(edx, edy);
+    const cutoff = minCutoff + beta * speed;
+    const a = alpha(cutoff, dt);
+    const xf = clamp(a * p.x + (1 - a) * xPrev, 0, 1);
+    const yf = clamp(a * p.y + (1 - a) * yPrev, 0, 1);
+    out.push([p.t, +xf.toFixed(4), +yf.toFixed(4)]);
+    xPrev = xf; yPrev = yf; dxPrev = edx; dyPrev = edy; tPrev = p.t;
+  }
+  return out;
 }

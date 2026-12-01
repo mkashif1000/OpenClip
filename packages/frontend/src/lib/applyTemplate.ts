@@ -53,7 +53,8 @@ export function stylesForTemplate(id: string, saved: Template[] = []): { styles:
   if (id.startsWith('saved:')) {
     const t = saved.find((x) => `saved:${x.template_id}` === id);
     if (!t) return null;
-    return { styles: withoutBrandPieces(JSON.parse(JSON.stringify(t.styles)) as StyleConfig), layout: t.layout,
+    const cloned = JSON.parse(JSON.stringify(t.styles)) as StyleConfig;
+    return { styles: t.kit ? withoutEpisodeLabel(cloned) : withoutBrandPieces(cloned), layout: t.layout,
       extra: { regionCrops: t.region_crops, layoutRange: t.layout_range ?? null, ...(t.pip_config ? { pipConfig: t.pip_config } : {}) } };
   }
   const t = getPodcastTemplate(id);
@@ -164,6 +165,11 @@ export async function updateAppliedTemplate(): Promise<string | null> {
     const { dbGetTemplates, dbSaveTemplate } = await import('@/services/db');
     const t = (await dbGetTemplates()).find((x) => `saved:${x.template_id}` === info.id);
     if (!t) return null;
+    if (t.kit) {
+      const { saveBrandKit } = await import('@/lib/brandKit');
+      await saveBrandKit(t.name, t.template_id);
+      return info.name;
+    }
     await dbSaveTemplate({ ...t, styles, layout: (first?.layout as Template['layout']) ?? t.layout, region_crops: first?.regionCrops, layout_range: first?.layoutRange ?? null });
   } else {
     const { saveTemplateOverride } = await import('./templateOverrides');

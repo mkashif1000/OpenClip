@@ -177,6 +177,10 @@ export interface ClipEdits {
   sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out' }>;
   /** Speaker changes, by source time: from `t` on, `speaker` (0 or 1) is talking. */
   speakerTurns?: Array<{ t: number; speaker: number }>;
+  /** Auto Hook: a short teaser moment from inside the clip played first as a cold open. */
+  hookSegment?: { start: number; end: number; text?: string } | null;
+  /** Turn off Auto Hook for this clip even when the kit/project enables it. */
+  hookDisabled?: boolean;
 }
 
 export interface ClipData {
@@ -227,6 +231,8 @@ export interface ClipData {
   ai_duration?: number;
   /** A short on-screen text hook suggested by the AI for the first seconds. */
   hook_text?: string;
+  /** Non-contiguous source spans stitched together into one narrative clip (fluff removed). */
+  segments?: Array<{ start: number; end: number }>;
 }
 
 /** Caption look presets — implemented identically in the Remotion preview and the canvas export renderer. */
@@ -367,7 +373,7 @@ export interface ExportSettings {
   broll_sfx?: boolean;
   /** Keep the speaker centered via on-device face tracking. */
   face_tracking?: boolean;
-  face_tracking_mode?: 'smart' | 'largest' | 'active';
+  face_tracking_mode?: 'smart' | 'rapid' | 'largest' | 'active';
   /** Split sustained, clear two-person shots after frame-by-frame verification. */
   auto_split_faces?: boolean;
   /** Most people the automatic split shows: 2 (stacked), 3 (thirds) or 4 (2×2). Default 4. */
@@ -505,6 +511,10 @@ export interface ExportSettings {
   screen_cam_share?: number;
   /** A line where layout panes meet (and around a floating box). */
   layout_divider?: { color: string; px: number };
+  /** Auto Hook: check whether a clip opens strong; if not, copy the best hook moment to the start. */
+  auto_hook?: boolean;
+  /** Multi-section narrative clips: pick sentences from anywhere in the transcript and remove fluff. */
+  narrative_clip?: boolean;
 }
 
 export interface StyleConfig {
@@ -724,6 +734,7 @@ export const KIT_EXPORT_KEYS = [
   'intro_card', 'intro_text', 'intro_seconds', 'outro_card', 'outro_text', 'outro_handle', 'outro_seconds', 'card_text_color', 'card_accent', 'card_dim',
   'auto_translate', 'music_pick',
   'gameplay_cam', 'screen_cam', 'cam_box', 'screen_cam_share', 'layout_divider',
+  'auto_hook', 'narrative_clip',
 ] as const;
 
 /** Export fields that belong to a template's LOOK (geometry + frame), as

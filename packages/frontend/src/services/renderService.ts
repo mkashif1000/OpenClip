@@ -90,6 +90,8 @@ export interface RenderJob {
   regionCrops?: Array<{ x: number; y: number; w: number; h: number }> | null;
   /** Clip-relative window the split layout applies in (null = whole clip). */
   layoutRange?: { start: number; end: number } | null;
+  /** True when captions/overlays are remapped to output time 0..duration (Auto Hook / narrative). */
+  stitched?: boolean;
 }
 
 export interface RenderProgress {
@@ -217,6 +219,7 @@ export async function renderClip(
     autoSplitFrames,
     regionCrops: job.regionCrops ?? null,
     layoutRange: job.layoutRange ?? null,
+    stitched: job.stitched,
   };
 
   // Logo: a File for the worker (cloned cheaply) + a decoded bitmap for the
@@ -248,8 +251,9 @@ export async function renderClip(
   onProgress({ clipId: clip.clip_id, percent: 4, eta: 0, currentFps: 0, phase: 'encoding' });
 
   const webCodecsOk = await isWebCodecsSupported();
-  const demuxStartSec = keeps ? keeps[0].start : clip.start_time;
-  const demuxDurationSec = keeps ? keeps[keeps.length - 1].end - demuxStartSec : clip.duration;
+  const demuxStartSec = keeps ? Math.min(...keeps.map((k) => k.start)) : clip.start_time;
+  const demuxEndSec = keeps ? Math.max(...keeps.map((k) => k.end)) : clip.start_time + clip.duration;
+  const demuxDurationSec = Math.max(0.1, demuxEndSec - demuxStartSec);
 
   // One time-based estimate for the whole export: video frames, audio, and
   // writing the final file (see renderEta.ts).
@@ -665,6 +669,7 @@ async function renderViaWorker(opts: {
         autoSplitFrames: spec.autoSplitFrames ?? null,
         regionCrops: spec.regionCrops ?? null,
         layoutRange: spec.layoutRange ?? null,
+        stitched: spec.stitched,
         demuxStartSec,
         demuxDurationSec,
       });
@@ -785,6 +790,7 @@ async function encodeWithFFmpegFallback(opts: {
       video, canvas,
       currentTimeSec: videoTimeSec,
       clipStartSec: spec.clip.start_time,
+      ...(spec.stitched ? { overlayTimeSec: i / fps, overlayClipStartSec: 0 } : {}),
       clip: spec.clip,
       styleConfig: spec.styleConfig,
       logoImg,

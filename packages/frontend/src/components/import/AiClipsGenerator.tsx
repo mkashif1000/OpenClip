@@ -132,15 +132,21 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     ranges.length ? `Only pick clips from these topics: ${ranges.map((r) => r.title).join('; ')}.` : '',
     extra,
   ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint]);
-  // Brand kit music: with several tracks and "AI picks per clip", the reply names one for each clip.
+  // Brand kit music, Auto Hook, and Narrative multi-section mode flow right into the prompt.
   const musicPick = useStyleStore((s) => s.styles.export.music_pick);
-  const trackNames = useProjectStore((s) => s.currentProject?.music_tracks ?? []).map((t) => t.filename);
+  const autoHook = useStyleStore((s) => !!s.styles.export.auto_hook);
+  const narrativeClip = useStyleStore((s) => !!s.styles.export.narrative_clip);
+  const projectTracks = useProjectStore((s) => s.currentProject?.music_tracks);
+  const trackNames = useMemo(() => (projectTracks ?? []).map((t) => t.filename), [projectTracks]);
   const musicTracks = musicPick === 'one' || trackNames.length < 2 ? undefined : trackNames;
   const musicKey = musicTracks?.join('|') ?? '';
-  const buildPrompt = (more = '') => buildClipPrompt({ transcript: usedTranscript, numClips, wantTitles, minLen, maxLen, extra: [combinedExtra, more].filter(Boolean).join(NL), goal, musicTracks });
+  const buildPrompt = (more = '') => buildClipPrompt({
+    transcript: usedTranscript, numClips, wantTitles, minLen, maxLen,
+    extra: [combinedExtra, more].filter(Boolean).join(NL), goal, musicTracks, autoHook, narrativeClip,
+  });
   const prompt = useMemo(
     () => buildPrompt(),
-    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal, musicKey], // eslint-disable-line react-hooks/exhaustive-deps
+    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal, musicKey, autoHook, narrativeClip], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const topicsPrompt = useMemo(() => buildTopicsPrompt(transcript), [transcript]);
 
@@ -154,7 +160,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const partPrompt = (i: number) => {
     const part = parts[i];
     const share = Math.max(1, Math.round((numClips * part.words) / Math.max(usedWords, 1)));
-    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal, musicTracks,
+    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal, musicTracks, autoHook, narrativeClip,
       extra: [combinedExtra, `This is part ${i + 1} of ${parts.length} of a long video; pick the best moments from this part only.`].filter(Boolean).join(NL) });
   };
   /** Load the clips from every part answered so far (one combined list). */

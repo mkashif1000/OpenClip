@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Download, Loader2, Pencil, Upload, X } from 'lucide-react';
+import { Archive, Check, Copy, Download, Loader2, Pencil, Square, Upload, X } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useProcessingStore } from '@/stores/processingStore';
@@ -14,6 +14,10 @@ import { useUIStore } from '@/stores/uiStore';
 import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
 import { StudioPreview } from '@/components/studio/StudioPreview';
 import { SizesPanel, KitStatus } from '@/components/brandkit/KitPanels';
+import { needsLayoutCheck } from '@/lib/autoLayouts';
+import { runLayoutCheck } from '@/stores/layoutCheckStore';
+import { FACE_MODEL, isDownloaded } from '@/services/modelManager';
+import { downloadBlob, getClipFilename } from '@/services/renderService';
 import type { ClipData } from '@/types';
 import { cn } from '@/lib/cn';
 
@@ -103,17 +107,29 @@ function ExportButton({ clipIds, label, primary }: { clipIds: string[]; label: s
   );
 }
 
+const EXTRA_LABEL: Record<string, string> = { match_source: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
+
 /** Where a clip's export is: working (with %), ready to download, or nothing yet. */
 function ExportState({ clip }: { clip: ClipData }) {
   const progress = useProcessingStore((s) => s.clipProgress[clip.clip_id]);
   const blob = useProcessingStore((s) => s.outputBlobs[clip.clip_id]);
+  const extras = useProcessingStore((s) => s.extraOutputs[clip.clip_id]);
   const download = useProcessingStore((s) => s.downloadClip);
+  const downloadExtra = useProcessingStore((s) => s.downloadExtra);
   const busy = useProcessingStore((s) => s.isProcessing);
   if (blob) {
     return (
-      <button type="button" onClick={() => download(clip.clip_id)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-success/15 px-3 text-sm font-semibold text-success ring-1 ring-success/30 hover:bg-success/25">
-        <Download className="h-4 w-4" /> Download
-      </button>
+      <>
+        <button type="button" onClick={() => download(clip.clip_id)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-success/15 px-3 text-sm font-semibold text-success ring-1 ring-success/30 hover:bg-success/25">
+          <Download className="h-4 w-4" /> Download
+        </button>
+        {extras?.map((x) => (
+          <button key={x.format} type="button" onClick={() => downloadExtra(clip.clip_id, x.format)}
+            className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-success/10 px-2.5 text-xs font-semibold text-success ring-1 ring-success/25 hover:bg-success/20">
+            <Download className="h-3.5 w-3.5" /> {EXTRA_LABEL[x.format] ?? x.format}
+          </button>
+        ))}
+      </>
     );
   }
   if (busy && progress) {
@@ -126,13 +142,15 @@ function ExportState({ clip }: { clip: ClipData }) {
   return null;
 }
 
-function ClipCard({ clip, selected, onSelect, videoId }: { clip: ClipData; selected: boolean; onSelect: () => void; videoId?: string }) {
+function ClipCard({ clip, selected, onSelect, videoId, autoHookOn }: { clip: ClipData; selected: boolean; onSelect: () => void; videoId?: string; autoHookOn: boolean }) {
   const edit = () => { useClipStore.getState().selectClip(clip.clip_id); useUIStore.getState().setActiveTab('edit'); };
   const hashtags = (clip.hashtags ?? []).join(' ');
+  const hasAutoHook = autoHookOn && !clip.edits?.hookDisabled && !!clip.edits?.hookSegment;
+  const sectionCount = clip.segments?.length ?? 0;
   return (
-    <li className={cn('flex gap-3 rounded-xl bg-panel p-3 ring-1', selected ? 'ring-accent/60' : 'ring-white/[0.07] hover:ring-white/15')}>
+    <li className={cn('flex min-w-0 gap-3 rounded-xl bg-panel p-3 ring-1', selected ? 'ring-accent/60' : 'ring-white/[0.07] hover:ring-white/15')}>
       <button type="button" onClick={onSelect} aria-pressed={selected} aria-label={`Preview ${titleOf(clip)}`}
-        className="relative aspect-[9/16] w-[88px] shrink-0 overflow-hidden rounded-lg bg-input sm:w-[104px]">
+        className="relative aspect-[9/16] w-[72px] shrink-0 overflow-hidden rounded-lg bg-input sm:w-[104px]">
         {videoId && <ClipThumbnail fileId={videoId} timeSec={clip.start_time + Math.min(2, clip.duration / 3)} className="h-full w-full rounded-none border-0" />}
         <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 font-mono text-[10px] text-white">{fmt(clip.duration)}</span>
       </button>
@@ -145,6 +163,12 @@ function ClipCard({ clip, selected, onSelect, videoId }: { clip: ClipData; selec
             <Pencil className="h-4 w-4" />
           </button>
         </div>
+        {(hasAutoHook || sectionCount > 1) && (
+          <div className="flex flex-wrap gap-1.5">
+            {hasAutoHook && <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-medium text-accent ring-1 ring-accent/30">Auto hook</span>}
+            {sectionCount > 1 && <span className="rounded-full bg-white/8 px-2 py-0.5 text-[10px] font-medium text-text-muted ring-1 ring-white/10">{sectionCount} sections stitched</span>}
+          </div>
+        )}
         {clip.description && <p className="line-clamp-2 text-xs leading-4 text-text-muted">{clip.description}</p>}
         {hashtags && <p className="truncate text-xs text-accent/90" title={hashtags}>{hashtags}</p>}
         <div className="mt-auto flex flex-wrap items-center gap-2">
@@ -159,13 +183,57 @@ function ClipCard({ clip, selected, onSelect, videoId }: { clip: ClipData; selec
 
 export function ClipsPanel({ onRefine }: { onRefine?: () => void }) {
   const clips = useClipStore((s) => s.clips);
-  const videoId = useProjectStore((s) => s.currentProject?.video_file?.path);
+  const project = useProjectStore((s) => s.currentProject);
+  const videoId = project?.video_file?.path;
+  const exp = useStyleStore((s) => s.styles.export);
+  const isProcessing = useProcessingStore((s) => s.isProcessing);
+  const cancelRendering = useProcessingStore((s) => s.cancelRendering);
+  const hydrateOutputs = useProcessingStore((s) => s.hydrateOutputs);
+  const outputBlobs = useProcessingStore((s) => s.outputBlobs);
+  const extraOutputs = useProcessingStore((s) => s.extraOutputs);
   const sorted = [...clips].sort((a, b) => (b.score || 0) - (a.score || 0));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [zipping, setZipping] = useState(false);
   const selected = clips.find((c) => c.clip_id === selectedId) ?? sorted[0] ?? null;
 
+  useEffect(() => { void hydrateOutputs(); }, [project?.project_id, clips.length, hydrateOutputs]);
+
+  // Run automatic layout check on the previewed clip when the face model is already on this device,
+  // so ClipsPanel previews the adjusted layout straight away.
+  useEffect(() => {
+    if (!selected || !videoId || !needsLayoutCheck(selected, exp)) return;
+    let alive = true;
+    void isDownloaded(FACE_MODEL).then((ready) => {
+      if (alive && ready) void runLayoutCheck(selected.clip_id);
+    });
+    return () => { alive = false; };
+  }, [selected?.clip_id, videoId, exp.auto_layouts, exp.auto_split_faces, exp.auto_split_people, exp.auto_split_screen_share]);
+
+  const readyCount = sorted.filter((c) => !!outputBlobs[c.clip_id]).length;
+  const downloadAllZip = async () => {
+    if (zipping) return;
+    setZipping(true);
+    try {
+      const { createZip } = await import('@/services/zip');
+      const entries: Array<{ name: string; data: Uint8Array }> = [];
+      for (const c of sorted) {
+        const b = outputBlobs[c.clip_id];
+        if (b) entries.push({ name: getClipFilename(c, c.index), data: new Uint8Array(await b.arrayBuffer()) });
+        for (const x of extraOutputs[c.clip_id] ?? []) {
+          entries.push({ name: x.filename, data: new Uint8Array(await x.blob.arrayBuffer()) });
+        }
+      }
+      if (entries.length) {
+        const slug = (project?.name || 'openclip').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'clips';
+        downloadBlob(createZip(entries), `${slug}_clips.zip`);
+      }
+    } finally {
+      setZipping(false);
+    }
+  };
+
   return (
-    <div className="mx-auto grid w-full max-w-[1280px] gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="mx-auto grid w-full max-w-[1280px] grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
       <section aria-labelledby="clips-title" className="min-w-0">
         <header className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -175,16 +243,27 @@ export function ClipsPanel({ onRefine }: { onRefine?: () => void }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onRefine && <button type="button" onClick={onRefine} className="min-h-9 px-2 text-xs text-text-muted underline underline-offset-2 hover:text-text">Find different clips</button>}
+            {isProcessing && (
+              <button type="button" onClick={cancelRendering} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-error/15 px-3 text-sm font-semibold text-error ring-1 ring-error/30 hover:bg-error/25">
+                <Square className="h-3.5 w-3.5 fill-current" /> Cancel
+              </button>
+            )}
+            {readyCount >= 2 && !isProcessing && (
+              <button type="button" disabled={zipping} onClick={() => void downloadAllZip()}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-success/15 px-3 text-sm font-semibold text-success ring-1 ring-success/30 hover:bg-success/25 disabled:opacity-50">
+                {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />} Download all (.zip)
+              </button>
+            )}
             <ExportButton clipIds={sorted.map((c) => c.clip_id)} label={`Export all ${clips.length}`} primary />
           </div>
         </header>
         <ul className="grid gap-3 xl:grid-cols-2">
-          {sorted.map((c) => <ClipCard key={c.clip_id} clip={c} selected={c.clip_id === selected?.clip_id} onSelect={() => setSelectedId(c.clip_id)} videoId={videoId} />)}
+          {sorted.map((c) => <ClipCard key={c.clip_id} clip={c} selected={c.clip_id === selected?.clip_id} onSelect={() => setSelectedId(c.clip_id)} videoId={videoId} autoHookOn={!!exp.auto_hook} />)}
         </ul>
       </section>
       {selected && videoId && (
-        <section aria-label="Preview" className="lg:sticky lg:top-4 lg:self-start">
-          <div className="h-[min(70vh,640px)] min-h-[360px]">
+        <section aria-label="Preview" className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+          <div className="h-[min(70vh,640px)] min-h-[360px] w-full min-w-0">
             <StudioPreview clips={sorted} clip={selected} onClip={setSelectedId} />
           </div>
         </section>

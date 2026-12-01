@@ -113,6 +113,13 @@ export interface ClipCompositionProps {
    * instead of a stall while one video re-seeks.
    */
   keeps?: Array<{ start: number; end: number }> | null;
+  /**
+   * Stitched source segments played sequentially back-to-back from frame 0
+   * (used for Auto Hook cold opens and multi-section narrative clips).
+   * When present, overlays run in output time (clipStartSec = 0) while video
+   * and layout segments map each output frame back to its source segment.
+   */
+  stitchedSegments?: Array<{ start: number; end: number }> | null;
   /** Point the zoom scales about (fractions of the frame): the framed face. */
   zoomOrigin?: { x: number; y: number };
   /** The speaker's face (source fractions) and the source shape: a split screen re-frames on the face. */
@@ -132,8 +139,20 @@ export interface ClipCompositionProps {
   centerCaptionsOnSplit?: boolean;
 }
 
+function stitchedSrcAt(segs: Array<{ start: number; end: number }> | null | undefined, outSec: number): number | null {
+  if (!segs?.length) return null;
+  let acc = 0;
+  for (const s of segs) {
+    const dur = Math.max(0, s.end - s.start);
+    if (outSec <= acc + dur) return s.start + Math.max(0, outSec - acc);
+    acc += dur;
+  }
+  const last = segs[segs.length - 1];
+  return last.end;
+}
+
 export function ClipComposition(props: ClipCompositionProps) {
-  const { videoSrc, clipStartSec, musicSrc, musicVolume, brolls } = props;
+  const { videoSrc, clipStartSec, musicSrc, musicVolume, brolls, stitchedSegments } = props;
   const { width, height } = useVideoConfig();
   const box = getBoxRect(width, height, { widthPct: props.boxWidthPct, heightPct: props.boxHeightPct,
     yPct: props.boxYPct, radius: props.boxRadiusPx });
@@ -142,12 +161,14 @@ export function ClipComposition(props: ClipCompositionProps) {
   const avatar = useImage(post ? props.logoSrc : undefined);
   const frameNo = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const outSec = frameNo / fps;
+  const srcSec = stitchedSrcAt(stitchedSegments, outSec) ?? (clipStartSec + outSec);
   const zoomSrc = props.zoomEntries ?? props.entries;
   const zoom = props.autoZoom && !props.boxed
-    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + frameNo / fps, 1, props.camera) : 1;
+    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + outSec, 1, props.camera) : 1;
   // Zoom about the framed subject (like the export zooms about the face), not the frame centre.
   const zoomOrigin = props.zoomOrigin ? `${props.zoomOrigin.x * 100}% ${props.zoomOrigin.y * 100}%` : 'center';
-  const hk = props.hook && !props.boxed ? hookRectAt(frameNo / fps, props.hookEndSec ?? 4, width, height, props.hook) : null;
+  const hk = props.hook && !props.boxed ? hookRectAt(outSec, props.hookEndSec ?? 4, width, height, props.hook) : null;
   // Split screen: a full-width B-roll piece on one half; the speaker moves into the other half, face in view.
   const split = !props.boxed && !hk
     ? (brolls ?? []).map((b) => (frameNo >= b.startFrame && frameNo < b.startFrame + b.durationInFrames ? speakerBand(b.placement) : null)).find(Boolean) ?? null
@@ -157,11 +178,11 @@ export function ClipComposition(props: ClipCompositionProps) {
   const r = hk?.rect;
   const p = hk?.p ?? 1;
   const sub = hk ? resolveSubtitleStyle(props.subtitleStyle ?? {}, width, height) : null;
-  const segNow = !props.boxed && !hk ? layoutSegmentAt(props.layoutSegments, clipStartSec + frameNo / fps) : null;
+  const segNow = !props.boxed && !hk ? layoutSegmentAt(props.layoutSegments, srcSec) : null;
   const seam = segNow && props.centerCaptionsOnSplit
     ? segmentPanes(segNow, props.sourceAspect ?? 16 / 9, width, height, props.layoutLook).seam : null;
   // One person: the box found for this stretch (or moved by hand) keeps the face in frame.
-  const segFocus = segNow ? fillFocusAt(segNow, clipStartSec + frameNo / fps) : null;
+  const segFocus = segNow ? fillFocusAt(segNow, srcSec) : null;
   const segPosition = segFocus && props.sourceAspect ? coverFocusPosition(segFocus, props.sourceAspect, width / height) : null;
   const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle
     : seam != null ? { ...props.subtitleStyle, visualCenterY: seam * height } as RenderSubtitleStyle : props.subtitleStyle;
@@ -172,7 +193,7 @@ export function ClipComposition(props: ClipCompositionProps) {
     : { position: 'absolute', left: 0, top: 0, width, height, overflow: 'hidden' };
   // Following a picked subject: where it is right now (else the fixed face/hand focus).
   const followAt = props.followPath?.length && props.sourceAspect && !props.boxed
-    ? pathAt(props.followPath, clipStartSec + frameNo / fps) : null;
+    ? pathAt(props.followPath, srcSec) : null;
   const focusNow = followAt ?? props.faceFocus;
   const splitPosition = split && focusNow && props.sourceAspect
     ? coverFocusPosition(focusNow, props.sourceAspect, width / Math.max(1, split.h * height)) : null;
@@ -184,18 +205,18 @@ export function ClipComposition(props: ClipCompositionProps) {
       <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',
         filter: `blur(${Math.round(width * 0.035)}px) brightness(0.55)` }}>
         {/* The blurred backdrop keeps its own colour (the export grades only the video box). */}
-        <VideoGradeContext.Provider value={null}><VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} muted /></VideoGradeContext.Provider>
+        <VideoGradeContext.Provider value={null}><CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} stitchedSegments={stitchedSegments} muted /></VideoGradeContext.Provider>
       </div>
     </AbsoluteFill>}
     {props.boxed ? <div style={{ position: 'absolute', left: box.x, top: box.y, width: box.w,
       height: box.h, borderRadius: box.radius, overflow: 'hidden', backgroundColor: '#000' }}>
-      <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} />
+      <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} keeps={props.keeps} stitchedSegments={stitchedSegments} />
     </div> : <div style={videoBox}>
       <div style={{ position: 'absolute', inset: 0, transform: zoom !== 1 && !split ? `scale(${zoom})` : undefined, transformOrigin: zoomOrigin }}>
-        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? segPosition ?? props.videoPosition} keeps={props.keeps} />
+        <CutVideo videoSrc={videoSrc} clipStartSec={clipStartSec} position={splitPosition ?? followPosition ?? segPosition ?? props.videoPosition} keeps={props.keeps} stitchedSegments={stitchedSegments} />
       </div>
     </div>}
-    {!props.boxed && !hk && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} keeps={props.keeps} look={props.layoutLook} /> : null}
+    {!props.boxed && !hk && props.layoutSegments?.length ? <LayoutSegmentsLayer segments={props.layoutSegments} videoSrc={videoSrc} clipStartSec={clipStartSec} sourceAspect={props.sourceAspect} keeps={props.keeps} stitchedSegments={stitchedSegments} look={props.layoutLook} /> : null}
     {post && <CanvasOverlay label="Post frame" fonts={['Inter']} draw={(ctx, w, h) => {
       drawPostMediaBorder(ctx, frame!, box, w);
       drawPostFrame(ctx, frame!, props.title, box, w, h, avatar);
@@ -224,12 +245,43 @@ export function ClipComposition(props: ClipCompositionProps) {
  * panes cover the normal video, which keeps playing underneath for the sound.
  * Same regions and crops as the export (getSplitRegions + coverCrop).
  */
-function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect, keeps, look }: {
+function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect, keeps, stitchedSegments, look }: {
   segments: LayoutSegment[]; videoSrc: string; clipStartSec: number; sourceAspect?: number;
-  keeps?: Array<{ start: number; end: number }> | null; look?: LayoutLook;
+  keeps?: Array<{ start: number; end: number }> | null; stitchedSegments?: Array<{ start: number; end: number }> | null; look?: LayoutLook;
 }) {
   const { fps, width, height } = useVideoConfig();
   const aspect = sourceAspect ?? 16 / 9;
+
+  if (stitchedSegments?.length) {
+    const pieces: Array<{ key: string; sg: LayoutSegment; fromFrame: number; lenFrames: number; srcStart: number }> = [];
+    let outCursor = 0;
+    stitchedSegments.forEach((st, stIdx) => {
+      const stDur = Math.max(0, st.end - st.start);
+      for (const sg of segments) {
+        if (sg.layout === 'fill') continue;
+        const s0 = Math.max(sg.start, st.start), s1 = Math.min(sg.end, st.end);
+        if (s1 - s0 <= 0.5 / fps) continue;
+        const fromFrame = Math.round((outCursor + (s0 - st.start)) * fps);
+        const lenFrames = Math.max(1, Math.round((s1 - s0) * fps));
+        pieces.push({ key: `${stIdx}-${sg.layout}-${s0.toFixed(3)}`, sg, fromFrame, lenFrames, srcStart: s0 });
+      }
+      outCursor += stDur;
+    });
+    return <>
+      {pieces.map(({ key, sg, fromFrame, lenFrames, srcStart }) => {
+        const sp = segmentPanes(sg, aspect, width, height, look);
+        return (
+          <Sequence key={key} from={fromFrame} durationInFrames={lenFrames} premountFor={Math.round(fps * 1.5)}>
+            <AbsoluteFill style={{ backgroundColor: '#000' }}>
+              {sp.panes.map((p, i) => <CroppedVideoRegion key={i} src={videoSrc} clipStartSec={srcStart} muted out={p.out} crop={p.src} />)}
+              {sp.lines.map((l, i) => <div key={`l${i}`} style={{ position: 'absolute', left: l.x, top: l.y, width: l.w, height: l.h, background: look?.divider?.color ?? '#fff' }} />)}
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })}
+    </>;
+  }
+
   // Each split stretch, cut into the kept parts it covers. Every piece has its
   // own pre-loaded pane videos, like the main video, so nothing has to seek.
   const parts = keeps && keeps.length >= 2 ? keeps : [{ start: clipStartSec, end: Infinity }];
@@ -262,10 +314,29 @@ function LayoutSegmentsLayer({ segments, videoSrc, clipStartSec, sourceAspect, k
   </>;
 }
 
-/** The source video, or one pre-loaded video per kept part when cuts are previewed. */
-function CutVideo({ videoSrc, clipStartSec, position, keeps }: { videoSrc: string; clipStartSec: number; position?: { x: number; y: number } | null; keeps?: Array<{ start: number; end: number }> | null }) {
+/** The source video, stitched segments, or one pre-loaded video per kept part when cuts are previewed. */
+function CutVideo({ videoSrc, clipStartSec, position, keeps, stitchedSegments, muted }: {
+  videoSrc: string; clipStartSec: number; position?: { x: number; y: number } | null;
+  keeps?: Array<{ start: number; end: number }> | null; stitchedSegments?: Array<{ start: number; end: number }> | null; muted?: boolean;
+}) {
   const { fps } = useVideoConfig();
-  if (!keeps || keeps.length < 2) return <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={position} />;
+  if (stitchedSegments?.length) {
+    let outCursor = 0;
+    return <>
+      {stitchedSegments.map((seg, i) => {
+        const durSec = Math.max(0.05, seg.end - seg.start);
+        const from = Math.round(outCursor * fps);
+        const len = Math.max(1, Math.round(durSec * fps));
+        outCursor += durSec;
+        return (
+          <Sequence key={`st-${i}-${seg.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
+            <VideoLayer videoSrc={videoSrc} clipStartSec={seg.start} position={position} muted={muted} />
+          </Sequence>
+        );
+      })}
+    </>;
+  }
+  if (!keeps || keeps.length < 2) return <VideoLayer videoSrc={videoSrc} clipStartSec={clipStartSec} position={position} muted={muted} />;
   return <>
     {keeps.map((k, i) => {
       // Each part also covers the cut before it (playing from the start of that
@@ -277,7 +348,7 @@ function CutVideo({ videoSrc, clipStartSec, position, keeps }: { videoSrc: strin
       const len = Math.max(1, Math.round((k.end - showFrom) * fps));
       return (
         <Sequence key={`${k.start.toFixed(3)}`} from={from} durationInFrames={len} premountFor={Math.round(fps * 1.5)}>
-          <VideoLayer videoSrc={videoSrc} clipStartSec={showFrom} position={position} />
+          <VideoLayer videoSrc={videoSrc} clipStartSec={showFrom} position={position} muted={muted} />
         </Sequence>
       );
     })}

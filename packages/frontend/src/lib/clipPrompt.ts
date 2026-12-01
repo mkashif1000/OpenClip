@@ -24,6 +24,10 @@ export interface ClipPromptOptions {
   goal?: string;
   /** Background tracks to choose from: the reply picks one per clip ("music"). */
   musicTracks?: string[];
+  /** Auto Hook: check whether the opening is strong; if not, return "hook_clip" for a cold-open teaser. */
+  autoHook?: boolean;
+  /** Narrative multi-section mode: allow non-contiguous "segments" per clip with fluff removed. */
+  narrativeClip?: boolean;
 }
 
 /**
@@ -43,13 +47,21 @@ export const CLIP_GOALS: Array<{ id: string; label: string; focus: string }> = [
   { id: 'gaming', label: 'Gaming highlights', focus: 'Look for highlight plays, clutch moments, fails, big reactions and hype from the streamer. Use the on-screen notes when present.' },
 ];
 
-export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true, goal, musicTracks }: ClipPromptOptions): string {
-  const tracks = (musicTracks ?? []).filter(Boolean);
-  const musicRule = tracks.length > 1 ? `- Pick "music": the background track that best fits the clip's mood, copied exactly from this list: ${tracks.map((t) => JSON.stringify(t)).join(', ')}.\n` : '';
-  const musicField = tracks.length > 1 ? ',\n  "music": "track name from the list"' : '';
+export function buildClipPrompt({ transcript, numClips, wantTitles, minLen, maxLen, extra, wantBroll = true, goal, musicTracks, autoHook, narrativeClip }: ClipPromptOptions): string {
   // Guard against an inverted range so the rule always reads low→high.
   const lo = Math.min(minLen, maxLen);
   const hi = Math.max(minLen, maxLen);
+  const tracks = (musicTracks ?? []).filter(Boolean);
+  const musicRule = tracks.length > 1 ? `- Pick "music": the background track that best fits the clip's mood, copied exactly from this list: ${tracks.map((t) => JSON.stringify(t)).join(', ')}.\n` : '';
+  const musicField = tracks.length > 1 ? ',\n  "music": "track name from the list"' : '';
+  const autoHookRule = autoHook
+    ? '- Auto hook is ON: check whether the first 3–4 seconds of each clip already have a solid hook. If the opening builds up slowly and a punchier 2–4 second line appears later in the clip, add "hook_clip": { "start": "MM:SS", "end": "MM:SS" } pointing to that best hook line so it plays first as a cold open. If the clip already opens strong, set "hook_clip": null.\n'
+    : '';
+  const autoHookField = autoHook ? ',\n  "hook_clip": { "start": "MM:SS", "end": "MM:SS" }' : '';
+  const narrativeRule = narrativeClip
+    ? `- Multi-section narrative mode is ON: a clip does NOT have to be one continuous range. Remove fluff, tangents, and filler sentences by picking 2–6 sentences/sections from anywhere in the transcript that form one tight narrative, returned in "segments": [{ "start": "MM:SS", "end": "MM:SS" }, ...]. Each segment must start and end on complete sentences, and the combined duration of all segments must be between ${lo} and ${hi} seconds. Also include "start" (first segment start) and "end" (last segment end).\n`
+    : '';
+  const narrativeField = narrativeClip ? ',\n  "segments": [{ "start": "MM:SS", "end": "MM:SS" }]' : '';
   const titleField = wantTitles
     ? `  "title": "a punchy, curiosity-driving title (max 8 words)",\n`
     : '';
@@ -102,7 +114,7 @@ Selection rules:
 - Add 3–6 "hashtags" that fit the topic, e.g. ["#money", "#investing"].
 - Write a "hook": 3–7 words of on-screen text for the first seconds that makes people stay (no emoji).
 - Write 2–3 "questions" that make viewers comment: short, specific to this clip, easy to answer (take a side, share their own experience, guess what happens next). Never generic ("What do you think?").
-${titleRule}${visualRule}${brollRule}${musicRule}${focusBlock}${extraBlock}
+${titleRule}${visualRule}${autoHookRule}${narrativeRule}${brollRule}${musicRule}${focusBlock}${extraBlock}
 Output format — THIS IS CRITICAL:
 - Reply with ONLY a raw JSON array. No markdown, no \`\`\` code fences, no text before or after it.
 - Use this exact shape for each item:
@@ -118,7 +130,7 @@ ${titleField}  "score": 0,
   "description": "1–2 sentences for the post",
   "hashtags": ["#topic"],
   "hook": "on-screen hook text",
-  "questions": ["a question viewers will want to answer in the comments"]${brollField}${musicField}
+  "questions": ["a question viewers will want to answer in the comments"]${brollField}${musicField}${autoHookField}${narrativeField}
 }
 ]
 - "start"/"end" must be timestamps copied from the transcript (format MM:SS or HH:MM:SS).

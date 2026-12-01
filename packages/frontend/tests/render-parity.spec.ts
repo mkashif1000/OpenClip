@@ -30,7 +30,11 @@ for (const query of cases) {
       const { sourceTime } = (window as any).fixture;
       return [...document.querySelectorAll('video')].every((v) => v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - sourceTime) < 0.05);
     })).toBe(true);
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(async () => {
+      await (window as any).ensureFonts();
+      await document.fonts.ready;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
     // Wait for the logo's asynchronous image load and paused-frame paint.
     await expect.poll(() => page.evaluate(() => {
       const c = document.querySelector('canvas[aria-label="Logo"]') as HTMLCanvasElement;
@@ -78,8 +82,8 @@ test('layout geometry and zero-valued style settings stay stable', async ({ page
       subtitle: g.resolveSubtitleStyle({ marginV: 0, outlineWidth: 0 }, 1080, 1920) };
   });
   expect(result.regions).toEqual([
-    // Three speakers stacked in thirds (vertical video).
-    { x: 0, y: 0, w: 362, h: 213 }, { x: 0, y: 213, w: 362, h: 214 }, { x: 0, y: 427, w: 362, h: 213 },
+    // Three speakers: active speaker across top half, other two side-by-side below.
+    { x: 0, y: 0, w: 362, h: 320 }, { x: 0, y: 320, w: 181, h: 320 }, { x: 181, y: 320, w: 181, h: 320 },
   ]);
   expect(result.title.fontSize).toBe(32);
   expect(result.subtitle.fontSize).toBe(46);

@@ -21,8 +21,12 @@ export interface LowerThirdItem {
   color?: string;
   /** Left-aligned (default) or centred. */
   align?: 'left' | 'center';
+  /** Horizontal position of the card's centre, % of frame width (optional; overrides align when dragged). */
+  x?: number;
   /** Vertical position of the card's centre, % of frame height (default 72). */
   y?: number;
+  /** Size multiplier (default 1, range 0.4–2.5). */
+  scale?: number;
 }
 
 export const LOWER_THIRD_PRESETS: Array<{ id: LowerThirdPreset; label: string; kind: 'name' | 'place' | 'both' }> = [
@@ -49,10 +53,22 @@ export function drawLowerThird(ctx: Ctx, lt: LowerThirdItem, t: number, width: n
   const u = Math.min(width, height) / 1080;
   const accent = lt.color || '#FFD43B';
   const nameSize = Math.round(54 * u), subSize = Math.round(34 * u);
-  const center = lt.align === 'center';
+  const center = lt.align === 'center' || lt.x != null;
   const cy = height * ((lt.y ?? 72) / 100);
   const margin = width * 0.07;
   ctx.save();
+  const k = Math.min(2.5, Math.max(0.4, lt.scale ?? 1));
+  const anchorX = lt.x != null ? width * (lt.x / 100) : center ? width / 2 : margin;
+  if (lt.x != null && lt.preset !== 'news') {
+    const dx = anchorX - width / 2;
+    ctx.translate(dx, 0);
+  }
+  if (k !== 1) {
+    const sx = lt.x != null ? width / 2 : anchorX;
+    ctx.translate(sx, cy);
+    ctx.scale(k, k);
+    ctx.translate(-sx, -cy);
+  }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = `800 ${nameSize}px ${fontStack('Inter')}`;

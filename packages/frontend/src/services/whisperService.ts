@@ -14,6 +14,7 @@
 import type { SubtitleEntry } from '@/types';
 import { secondsToSrtTime } from '@viral-clipper/shared/utils';
 import { getPerformanceProfile, yieldToBrowser } from './performanceProfile';
+import type { ModelInfo } from './modelManager';
 
 export interface WhisperWord {
   t0: number;
@@ -29,9 +30,6 @@ export interface WhisperProgress {
   detail?: string;
 }
 
-// The "_timestamped" export includes cross-attentions, which word-level
-// timestamps need (the plain export fails with "must contain cross attentions").
-const MODEL_ID = 'onnx-community/whisper-base_timestamped';
 const SEGMENT_SEC = 600; // process the source in 10-minute chunks (bounded memory)
 
 type AsrPipeline = (audio: Float32Array, opts: Record<string, unknown>) => Promise<{
@@ -40,18 +38,21 @@ type AsrPipeline = (audio: Float32Array, opts: Record<string, unknown>) => Promi
 }>;
 
 let asrPromise: Promise<AsrPipeline> | null = null;
+let loadedModelId: string | null = null;
 let asrDevice: 'webgpu' | 'wasm' = 'wasm';
 /** Some integrated GPUs (Intel) hang on this model; once that happens, use the CPU on this device. */
 const WASM_KEY = 'openclip:whisperWasmOnly';
 const wasmOnly = () => { try { return localStorage.getItem(WASM_KEY) === '1'; } catch { return false; } };
 
-async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false): Promise<AsrPipeline> {
+async function getAsr(model: ModelInfo, onModelPct?: (pct: number) => void, allowDownload = false): Promise<AsrPipeline> {
+  if (asrPromise && loadedModelId !== model.id) releaseWhisper();
   if (!asrPromise) {
+    loadedModelId = model.id;
     asrPromise = (async () => {
-      const { SPEECH_MODEL, requireModel, configureTransformers } = await import('./modelManager');
+      const { requireModel, configureTransformers } = await import('./modelManager');
       // Never download behind the user's back: without an explicit Download
       // click the model must already be on this computer.
-      if (!allowDownload) await requireModel(SPEECH_MODEL);
+      if (!allowDownload) await requireModel(model);
       const { pipeline, env } = await import('@huggingface/transformers');
       configureTransformers(env as never, allowDownload);
       const files = new Map<string, { loaded: number; total: number }>();
@@ -63,10 +64,12 @@ async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false)
           onModelPct?.(Math.min(99, Math.round((l / Math.max(t, 1)) * 100)));
         }
       };
+      const repo = model.repo ?? 'onnx-community/whisper-base.en_timestamped';
+      const dtype = model.dtype ?? 'q8';
       const make = (device: 'webgpu' | 'wasm') =>
-        pipeline('automatic-speech-recognition', MODEL_ID, {
+        pipeline('automatic-speech-recognition', repo, {
           device,
-          dtype: 'q8',
+          dtype,
           progress_callback,
         } as Record<string, unknown>) as unknown as Promise<AsrPipeline>;
 
@@ -87,16 +90,17 @@ async function getAsr(onModelPct?: (pct: number) => void, allowDownload = false)
       }
     })();
     // Allow a retry on failure instead of caching a rejected promise.
-    asrPromise.catch(() => { asrPromise = null; });
+    asrPromise.catch(() => { asrPromise = null; loadedModelId = null; });
   }
   return asrPromise;
 }
 
 /** Download the speech model (explicit user action) and keep it loaded. */
-export async function preloadWhisper(onPct?: (pct: number) => void): Promise<void> {
+export async function preloadWhisper(onPct?: (pct: number) => void, model?: ModelInfo): Promise<void> {
+  const { getSelectedSpeechModel, notifyModelsChanged } = await import('./modelManager');
+  const target = model ?? getSelectedSpeechModel();
   releaseWhisper();
-  await getAsr(onPct, true);
-  const { notifyModelsChanged } = await import('./modelManager');
+  await getAsr(target, onPct, true);
   notifyModelsChanged();
 }
 
@@ -104,6 +108,7 @@ export async function preloadWhisper(onPct?: (pct: number) => void): Promise<voi
 export function releaseWhisper(): void {
   const p = asrPromise;
   asrPromise = null;
+  loadedModelId = null;
   void p?.then((asr) => (asr as unknown as { dispose?: () => Promise<void> }).dispose?.()).catch(() => {});
 }
 
@@ -123,9 +128,12 @@ export async function transcribeVideo(opts: {
   const { videoOpfsId, durationSec, signal, onProgress, language = 'auto' } = opts;
   const rangeStart = Math.max(0, opts.startSec ?? 0);
   const segmentSec = getPerformanceProfile().tier === 'low' ? 300 : SEGMENT_SEC;
+  const { getSelectedSpeechModel } = await import('./modelManager');
+  const model = getSelectedSpeechModel();
+  const effectiveLang = model.englishOnly ? 'en-only' : language;
 
-  onProgress?.({ stage: 'model', pct: 0, detail: 'Loading Whisper model' });
-  let asr = await getAsr((pct) => onProgress?.({ stage: 'model', pct: Math.round(pct * 0.1), detail: `Downloading model ${pct}%` }));
+  onProgress?.({ stage: 'model', pct: 0, detail: `Loading ${model.name}` });
+  let asr = await getAsr(model, (pct) => onProgress?.({ stage: 'model', pct: Math.round(pct * 0.1), detail: `Downloading model ${pct}%` }));
 
   const { extractPcmF32Mono } = await import('./ffmpegService');
 
@@ -138,8 +146,8 @@ export async function transcribeVideo(opts: {
   const opfs = await import('./opfs');
   let first = 0;
   try {
-    const ck = JSON.parse(await (await opfs.opfsReadFile(ckId)).text()) as { segmentSec: number; language: string; done: number; words: WhisperWord[] };
-    if (ck.segmentSec === segmentSec && ck.language === language && (ck as { start?: number }).start === rangeStart && ck.done > 0 && ck.done < segments) {
+    const ck = JSON.parse(await (await opfs.opfsReadFile(ckId)).text()) as { segmentSec: number; language: string; modelId?: string; start?: number; done: number; words: WhisperWord[] };
+    if (ck.segmentSec === segmentSec && ck.language === effectiveLang && ck.modelId === model.id && ck.start === rangeStart && ck.done > 0 && ck.done < segments) {
       first = ck.done;
       words.push(...ck.words);
       onProgress?.({ stage: 'transcribe', pct: Math.round(10 + (first / segments) * 90), detail: `Resuming from ${Math.round((first * segmentSec) / 60)} min` });
@@ -172,18 +180,19 @@ export async function transcribeVideo(opts: {
       signal?.throwIfAborted();
       const [a0, a1] = windows[wi];
       const slice = audio.subarray(a0, a1);
-      const opts = { return_timestamps: 'word', ...(language !== 'auto' ? { language } : {}) };
+      // English-only (.en) Whisper models throw if a `language` option is passed.
+      const runOpts = { return_timestamps: 'word', ...(!model.englishOnly && language !== 'auto' ? { language } : {}) };
       let result: Awaited<ReturnType<AsrPipeline>>;
       try {
-        result = await withStallGuard(asr(slice, opts), asrDevice === 'webgpu' ? Math.max(90_000, (slice.length / SR) * 6_000) : 0);
+        result = await withStallGuard(asr(slice, runOpts), asrDevice === 'webgpu' ? Math.max(90_000, (slice.length / SR) * 6_000) : 0);
       } catch (err) {
         if (!(err instanceof StallError)) throw err;
         console.warn('Speech model stalled on the GPU; switching to the CPU for this device.', err);
         try { localStorage.setItem(WASM_KEY, '1'); } catch { /* storage full */ }
         releaseWhisper();
-        asr = await getAsr(undefined, false);
+        asr = await getAsr(model, undefined, false);
         onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan * (0.05 + 0.95 * (wi / windows.length))), detail: `Transcribing ${s + 1}/${segments} on the CPU (the graphics chip got stuck)` });
-        result = await asr(slice, opts);
+        result = await asr(slice, runOpts);
       }
       const off = base + a0 / SR;
       for (const chunk of result.chunks ?? []) {
@@ -206,7 +215,7 @@ export async function transcribeVideo(opts: {
     const leftMin = Math.ceil(((segments - s - 1) * perSeg) / 60);
     onProgress?.({ stage: 'transcribe', pct: Math.round(segPctBase + segPctSpan), detail: `Transcribed ${s + 1}/${segments}${s + 1 < segments ? ` · about ${leftMin} min left` : ''}` });
     try {
-      await opfs.opfsWriteBytes(ckId, new TextEncoder().encode(JSON.stringify({ segmentSec, language, start: rangeStart, done: s + 1, words })));
+      await opfs.opfsWriteBytes(ckId, new TextEncoder().encode(JSON.stringify({ segmentSec, language: effectiveLang, modelId: model.id, start: rangeStart, done: s + 1, words })));
     } catch { /* storage full: carry on without a checkpoint */ }
     await yieldToBrowser();
   }

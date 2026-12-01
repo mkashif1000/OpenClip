@@ -1,6 +1,5 @@
 import { createRoot } from 'react-dom/client';
 import { StyleTab } from '../src/components/tabs/StyleTab';
-import { Header } from '../src/components/layout/Header';
 import { useProjectStore } from '../src/stores/projectStore';
 import { useClipStore } from '../src/stores/clipStore';
 import { useStyleStore } from '../src/stores/styleStore';
@@ -29,7 +28,7 @@ async function main() {
     saved: async () => ({ templates: await dbGetTemplates(), styles: await dbGetStyles(project.project_id), clips: await dbGetClips(project.project_id) }),
   } });
   function App() {
-    return <><Header /><StyleTab /></>;
+    return <div className="h-[100dvh]"><StyleTab /></div>;
   }
   createRoot(document.getElementById('root')!).render(<App />);
 }

@@ -1,4 +1,5 @@
 import { getPerformanceProfile, yieldToBrowser } from './performanceProfile';
+import { rapidFacePath } from './layoutPlanner';
 
 /**
  * On-device face tracking (MediaPipe BlazeFace) for auto-centering the
@@ -20,7 +21,7 @@ export interface FaceTrack {
   listenerAt?(t: number): { x: number; y: number } | null;
 }
 
-export type FaceTrackingMode = 'smart' | 'largest' | 'active' | 'subject';
+export type FaceTrackingMode = 'smart' | 'rapid' | 'largest' | 'active' | 'subject';
 
 // The detection engine (wasm) is downloaded on request into Cache Storage
 // (COEP-safe). The model is vendored same-origin (public/models) so it works
@@ -89,8 +90,13 @@ export async function buildFaceTrack(opts: {
 }): Promise<FaceTrack | null> {
   const { videoOpfsId, startSec, endSec, signal, mode = 'smart' } = opts;
   const profile = getPerformanceProfile();
-  // Mouth movement needs a few samples per second to be readable.
-  const sampleFps = mode === 'active' ? Math.min(8, Math.max(profile.faceSampleFps, 6)) : profile.faceSampleFps;
+  // Rapid face-lock samples tightly (6–15 FPS by hardware tier) so fast turns stay centered;
+  // active speaker needs ~6–8 FPS to read mouth movement.
+  const sampleFps = mode === 'rapid'
+    ? (profile.tier === 'low' ? 6 : profile.tier === 'balanced' ? 10 : 15)
+    : mode === 'active'
+      ? Math.min(8, Math.max(profile.faceSampleFps, 6))
+      : profile.faceSampleFps;
   // Subject mode uses the object detector instead of faces.
   const detector = mode === 'subject' ? await (await import('./subjectTracker')).getObjectDetector() : await getFaceDetector();
   const subjectPicker = mode === 'subject' ? (await import('./subjectTracker')).pickSubject : null;
@@ -122,11 +128,19 @@ export async function buildFaceTrack(opts: {
       return;
     }
      const faces = (res.detections ?? [])
-       .map((d) => d.boundingBox)
-       .filter((b): b is NonNullable<typeof b> => !!b)
-       .map((b) => ({ x: (b.originX + b.width / 2) / canvas.width, y: (b.originY + b.height / 2) / canvas.height, area: (b.width * b.height) / (canvas.width * canvas.height) }));
+       .filter((d) => !!d.boundingBox)
+       .map((d) => {
+         const b = d.boundingBox!;
+         const cx = (b.originX + b.width / 2) / canvas.width;
+         const cy = (b.originY + b.height / 2) / canvas.height;
+         // Rapid face-lock anchors tightly on the nose tip blended with face centre.
+         const nose = mode === 'rapid' ? d.keypoints?.[2] : undefined;
+         const x = nose && nose.x > 0 && nose.x < 1 ? nose.x * 0.65 + cx * 0.35 : cx;
+         const y = nose && nose.y > 0 && nose.y < 1 ? nose.y * 0.45 + cy * 0.55 : cy;
+         return { x, y, area: (b.width * b.height) / (canvas.width * canvas.height) };
+       });
      let best = faces.sort((a, b) => b.area - a.area)[0];
-     if (mode === 'smart' && previous && faces.length > 1) {
+     if ((mode === 'smart' || mode === 'rapid') && previous && faces.length > 1) {
        // Prefer the continuing face; switch only when another face is clearly
        // more prominent, avoiding guest-to-host crop oscillation.
        const scored = faces.map((face) => {
@@ -225,17 +239,21 @@ export async function buildFaceTrack(opts: {
   const segOf: number[] = [];
   let seg = 0;
   samples.forEach((s, i) => { if (i > 0 && s.cut) seg++; segOf.push(seg); });
-  const W = mode === 'active' ? 3 : 2; // ±samples — kills jitter, keeps slow pans
-  const smooth = samples.map((s, i) => {
-    let sx = 0, sy = 0, n = 0;
-    for (let j = Math.max(0, i - W); j <= Math.min(samples.length - 1, i + W); j++) {
-      if (segOf[j] !== segOf[i]) continue;
-      sx += samples[j].x as number;
-      sy += samples[j].y as number;
-      n++;
-    }
-    return { t: s.t, x: sx / n, y: sy / n, seg: segOf[i] };
-  });
+  const smooth = mode === 'rapid'
+    ? rapidFacePath(samples.map((s) => ({ t: s.t, x: s.x as number, y: s.y as number }))).map(([t, x, y], i) => ({ t, x, y, seg: segOf[i] }))
+    : (() => {
+        const W = mode === 'active' ? 3 : 2; // ±samples — kills jitter, keeps slow pans
+        return samples.map((s, i) => {
+          let sx = 0, sy = 0, n = 0;
+          for (let j = Math.max(0, i - W); j <= Math.min(samples.length - 1, i + W); j++) {
+            if (segOf[j] !== segOf[i]) continue;
+            sx += samples[j].x as number;
+            sy += samples[j].y as number;
+            n++;
+          }
+          return { t: s.t, x: sx / n, y: sy / n, seg: segOf[i] };
+        });
+      })();
 
   return {
     listenerAt(t: number) {
