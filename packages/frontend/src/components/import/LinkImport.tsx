@@ -21,11 +21,17 @@ export function ytDlpCommand(url: string): string {
  * can't be fetched by a web page without a paid server in between, so we hand
  * over a ready-made command for the free yt-dlp tool instead.
  */
-export function LinkImport({ onFile, disabled, alwaysOpen = false, extra }: { onFile: (file: File) => Promise<void> | void; disabled?: boolean;
+export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leading, placeholder, idleAction, submitLabel = 'Import' }: { onFile: (file: File) => Promise<void> | void; disabled?: boolean;
   /** Home: the link field is always shown (no "Import from a link" button first). */
   alwaysOpen?: boolean;
   /** Shown after the Import button in the same row (Home's Upload button). */
-  extra?: ReactNode }) {
+  extra?: ReactNode;
+  /** Shown before the field (an icon). */
+  leading?: ReactNode;
+  placeholder?: string;
+  /** Replaces the Import button while the field is empty (Home: Upload video). */
+  idleAction?: ReactNode;
+  submitLabel?: string }) {
   const [openState, setOpen] = useState(false);
   const open = alwaysOpen || openState;
   const [url, setUrl] = useState('');
@@ -188,21 +194,24 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra }: { on
   return (
     <div className="import-link">
       <form onSubmit={(e) => void submit(e)} className="import-link-form">
+        {leading}
         <label htmlFor="import-link-url" className="import-file-sr-only">Video link</label>
         <input
           id="import-link-url"
           type="url"
           inputMode="url"
-          placeholder="https://… (YouTube, TikTok or a direct .mp4 link)"
+          placeholder={placeholder ?? 'https://… (YouTube, TikTok or a direct .mp4 link)'}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           disabled={!!status}
           autoFocus={!alwaysOpen}
         />
-        <button type="submit" disabled={!url.trim() || !!status}>
-          {status ? <Loader2 className="import-file-spinner" aria-hidden="true" /> : null}
-          {status ? 'Importing' : 'Import'}
-        </button>
+        {idleAction && !url.trim() && !status ? idleAction : (
+          <button type="submit" disabled={!url.trim() || !!status}>
+            {status ? <Loader2 className="import-file-spinner" aria-hidden="true" /> : null}
+            {status ? 'Importing' : submitLabel}
+          </button>
+        )}
         {(!alwaysOpen || status) && <button type="button" className="import-link-cancel" onClick={() => {
           if (abortRef.current) { abortRef.current.abort(); return; }
           setOpen(false); setCommand(null); setError(null); setHelper(null); setChoice(null);

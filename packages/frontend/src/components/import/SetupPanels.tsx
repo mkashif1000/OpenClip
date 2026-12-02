@@ -145,9 +145,8 @@ export function StylePresets() {
   const setTitle = useStyleStore((s) => s.setTitleStyle);
   return (
     <>
-      <SetupGroup title="Captions">
-        <CaptionsPanel history={history} presetsFirst />
-      </SetupGroup>
+      {/* The captions panel has its own heading and on/off switch. */}
+      <CaptionsPanel history={history} presetsFirst />
       <SetupGroup title="Text on screen" right={(
         <label className="flex items-center gap-2 text-xs text-text-muted">
           Show

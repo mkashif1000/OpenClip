@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Play, Pause, Volume2, X, Upload, ChevronUp, ChevronDown } from 'lucide-react';
+import { Play, Pause, Volume2, X, Upload } from 'lucide-react';
+import { Switch } from '@/components/ui/choice';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsGetBlobUrl, opfsDeleteFile } from '@/services/opfs';
@@ -11,9 +12,11 @@ interface MusicPanelProps {
   onTrackSelect?: (track: MusicTrack | null) => void;
   /** Replace mode: picking a track swaps this clip's music (keeping its volume). */
   replaceFor?: { clipTrack?: string; onPick: (path: string) => void };
+  /** The page gives the heading (Brand kit). */
+  bare?: boolean;
 }
 
-export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
+export function MusicPanel({ onTrackSelect, replaceFor, bare }: MusicPanelProps) {
   const project = useProjectStore((s) => s.currentProject);
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
   const draftMusic = useStyleStore((s) => s.draftMusic);
@@ -214,10 +217,11 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
 
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-        <Volume2 className="w-4 h-4" />
-        Background Music
-      </h3>
+      {!bare && (
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
+          <Volume2 className="h-4 w-4" /> Background music
+        </h3>
+      )}
 
       {/* Hidden file input fallback for Firefox */}
       <input
@@ -233,14 +237,14 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
         type="button"
         onClick={handleFilePicker}
         disabled={importing}
-        className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-white/20 glass-subtle text-text hover:bg-white/5 hover:border-white/40 text-sm font-medium transition-all w-full justify-center disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.14] px-3 py-3.5 text-[13px] font-medium text-text hover:border-white/25 hover:bg-white/[0.02] disabled:opacity-50"
       >
-        <Upload className="w-4 h-4" />
-        {importing ? 'Importing…' : tracks.length > 0 ? 'Add More Tracks' : 'Import Music Files'}
+        <Upload className="h-4 w-4 text-text-dim" />
+        {importing ? 'Adding…' : tracks.length > 0 ? 'Add more music' : 'Add music'}
       </button>
 
-      <p className="text-xs text-text-dim">
-        Added music is kept in your library for every project. Supports .mp3, .aac, .wav, .ogg
+      <p className="text-xs leading-5 text-text-dim">
+        MP3, AAC, WAV or OGG. Music you add is kept in your library for every project.
       </p>
       <LibraryMusicList
         items={libMusic}
@@ -260,80 +264,43 @@ export function MusicPanel({ onTrackSelect, replaceFor }: MusicPanelProps) {
         }}
       />
 
-      {tracks.length > 0 && <p className="text-xs text-text-muted">{project ? 'In this project' : 'In this brand kit'}</p>}
+      {tracks.length > 0 && <p className="pt-1 text-xs text-text-muted">{project ? 'In this project' : 'In this brand kit'}</p>}
       {tracks.length > 0 && (
-        <div className="space-y-1 max-h-64 overflow-y-auto">
-          {tracks.map((track, idx) => (
-            <div
-              key={track.path}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-all ${
-                track.selected ? 'bg-white/10 border-white/20 shadow-soft' : 'glass-subtle border-white/5'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={track.selected}
-                onChange={() => toggleSelect(idx)}
-                className="switch shrink-0 scale-90"
-              />
-              <span className="text-xs font-medium text-text truncate flex-1" title={track.filename}>
-                {track.filename}
-              </span>
-
-              {track.selected && (() => {
-                const vol = Math.round(track.volume * 100);
-                return (
-                  <div className="flex items-center gap-2 shrink-0 bg-[#111]/50 px-2 py-1.5 rounded-lg border border-white/5">
-                    <Volume2 className="w-3.5 h-3.5 text-text-dim" />
-                    <div className="flex items-center justify-between bg-black/30 border border-white/10 rounded-lg p-1 w-16 shadow-inner">
-                      <input
-                        type="number" min={0} max={100}
-                        value={vol}
-                        onChange={(e) => setVolume(idx, Number(e.target.value))}
-                        className="w-full bg-transparent text-text text-xs font-mono text-center focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                      />
-                      <div className="flex flex-col border-l border-white/10 pl-1">
-                        <button 
-                          onClick={() => setVolume(idx, Math.min(100, vol + 1))} 
-                          className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
-                        >
-                          <ChevronUp className="w-2.5 h-2.5" />
-                        </button>
-                        <button 
-                          onClick={() => setVolume(idx, Math.max(0, vol - 1))} 
-                          className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
-                        >
-                          <ChevronDown className="w-2.5 h-2.5" />
-                        </button>
-                      </div>
-                    </div>
-                    <span className="text-xs text-text-dim font-mono">%</span>
-                  </div>
-                );
-              })()}
-
-              <div className="flex items-center gap-1 shrink-0 ml-1">
-                <button
-                  onClick={() => playingPath === track.path ? stopAudio() : playAudio(track)}
-                  className="p-1.5 rounded-lg hover:bg-white/10 text-text-muted hover:text-text transition-colors"
-                >
-                  {playingPath === track.path ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  onClick={() => removeTrack(idx)}
-                  className="p-1.5 rounded-lg hover:bg-error/20 text-text-dim hover:text-error transition-colors"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ul className="max-h-72 divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.08]">
+          {tracks.map((track, idx) => {
+            const vol = Math.round(track.volume * 100);
+            return (
+              <li key={track.path} className="space-y-2 px-3 py-2.5">
+                <div className="flex items-center gap-3">
+                  <Switch label={`Use ${track.filename}`} on={track.selected} onChange={() => toggleSelect(idx)} />
+                  <span className={`min-w-0 flex-1 truncate text-[13px] font-medium ${track.selected ? 'text-text' : 'text-text-muted'}`} title={track.filename}>{track.filename}</span>
+                  <button type="button" onClick={() => (playingPath === track.path ? stopAudio() : playAudio(track))}
+                    aria-label={playingPath === track.path ? `Stop ${track.filename}` : `Play ${track.filename}`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-white/[0.06] hover:text-text">
+                    {playingPath === track.path ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  </button>
+                  <button type="button" onClick={() => void removeTrack(idx)} aria-label={`Remove ${track.filename}`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-dim hover:bg-error/10 hover:text-error">
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {track.selected && (
+                  <label className="flex items-center gap-3 pl-14 text-xs text-text-muted">
+                    <Volume2 className="h-3.5 w-3.5 shrink-0 text-text-dim" aria-hidden />
+                    <input type="range" min={0} max={100} value={vol} onChange={(e) => setVolume(idx, Number(e.target.value))}
+                      aria-label={`Volume of ${track.filename}`} className="min-w-0 flex-1 accent-[var(--color-accent)]" />
+                    <span className="w-9 text-right tabular-nums">{vol}%</span>
+                  </label>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {selectedCount > 1 && (
         <p className="text-xs text-text-dim">
-          {selectedCount} tracks active — {musicPick === 'one' ? 'first track used for every clip.' : 'the AI picks the best track for each clip.'}
+          {selectedCount} tracks on: {musicPick === 'one' ? 'the first one plays on every clip.' : 'the AI picks the best one for each clip.'}
         </p>
       )}
     </div>

@@ -5,7 +5,7 @@ import {
   Captions, FolderOpen, Palette, Film, Shuffle, Type,
   SunMedium, Volume2, ChevronLeft, ChevronRight, X, Check, Loader2,
   CheckCircle2, FileCode2, LayoutGrid, PanelBottomClose, PanelBottomOpen,
-  Pencil, RotateCcw, Copy, CopyPlus, SlidersHorizontal, AudioLines,
+  Pencil, RotateCcw, Copy, CopyPlus, SlidersHorizontal,
   Crosshair, Scissors,
 } from 'lucide-react';
 import { useUIStore } from '@/stores/uiStore';
@@ -78,6 +78,7 @@ import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { FORMAT_PRESETS, formatAspect, type ClipBroll, type ClipData, type ClipEdits, type ExportSettings, type Template } from '@/types';
 import { cn } from '@/lib/cn';
+import { Switch } from '@/components/ui/choice';
 
 /** A side column's width (wide screens), kept between visits. */
 function usePanelWidth(key: string, initial: number, min: number, max: number) {
@@ -306,6 +307,7 @@ export function OpusEditorPage() {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
+  const [trackMenuOpen, setTrackMenuOpen] = useState(false);
   const [speechPopOpen, setSpeechPopOpen] = useState(false);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [thumbOpen, setThumbOpen] = useState(false);
@@ -581,6 +583,7 @@ export function OpusEditorPage() {
         setLayoutMenuOpen(false);
         setAspectMenuOpen(false);
         setSpeechPopOpen(false);
+        setTrackMenuOpen(false);
       }
     };
     const esc = (e: KeyboardEvent) => {
@@ -590,6 +593,7 @@ export function OpusEditorPage() {
         setLayoutMenuOpen(false);
         setAspectMenuOpen(false);
         setSpeechPopOpen(false);
+        setTrackMenuOpen(false);
       }
     };
     window.addEventListener('pointerdown', down);
@@ -873,7 +877,7 @@ export function OpusEditorPage() {
       }}
       className="flex h-[100dvh] w-full flex-col overflow-hidden bg-input text-text outline-none"
     >
-      {/* ─── 1. Exact OpusClip Top Editor Bar ──────────────────────────── */}
+      {/* ─── 1. Top bar: back, clip, brand kit, undo/redo, thumbnail, save, export ─── */}
       <header className="flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border bg-surface px-3 py-1.5 sm:px-4 xl:flex-nowrap">
         <div className="flex min-w-0 items-center gap-2">
           <button
@@ -947,11 +951,12 @@ export function OpusEditorPage() {
           <button
             type="button"
             onClick={() => setTemplateModalOpen(true)}
-            className="hidden h-8 items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:text-text lg:inline-flex"
+            className="hidden h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.08] hover:bg-white/[0.08] lg:inline-flex"
             title="Use a different brand kit for this clip"
           >
             <Palette className="h-3.5 w-3.5 text-text-muted" />
-            <span className="max-w-[110px] truncate">{ownTemplateName ?? 'Clip look'}</span>
+            <span className="text-text-muted">Brand kit</span>
+            <span className="max-w-[120px] truncate">{ownTemplateName ?? 'Same as project'}</span>
           </button>
         </div>
 
@@ -979,25 +984,25 @@ export function OpusEditorPage() {
             type="button"
             onClick={() => { setThumbAt(playhead.get()); setThumbOpen(true); }}
             disabled={!videoOpfsId || isProcessing}
-            className="hidden h-8 items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:text-text md:inline-flex"
+            className="hidden h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted hover:bg-white/[0.06] hover:text-text disabled:opacity-40 md:inline-flex"
           >
             <ImageDown className="h-3.5 w-3.5" /> Thumbnail
           </button>
           <button
             type="button"
             onClick={() => void handleSave()}
-            className="hidden h-8 items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:text-text sm:inline-flex"
+            className="hidden h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted hover:bg-white/[0.06] hover:text-text sm:inline-flex"
           >
             {savedNotice ? <><Check className="h-3.5 w-3.5 text-accent" /> Saved</> : <><Save className="h-3.5 w-3.5" /> Save</>}
           </button>
 
-          {/* Exact OpusClip White Export Split Button */}
+          {/* Export, with its settings on the arrow */}
           <div className="relative flex items-center" data-ed-pop>
             <button
               type="button"
               disabled={isProcessing}
               onClick={() => void handleRenderAndDownload()}
-              className="flex h-8 items-center gap-1.5 rounded-l-full bg-accent pl-3.5 pr-2.5 text-xs font-semibold text-black hover:bg-accent-hover disabled:opacity-50"
+              className="flex h-8 items-center gap-1.5 rounded-l-lg bg-accent pl-3.5 pr-2.5 text-xs font-semibold text-[#1a1408] hover:bg-accent-hover disabled:opacity-50"
             >
               {isProcessing && clipProgress && clipProgress.percent < 100 ? (
                 <><Loader2 className="h-3.5 w-3.5 animate-spin" /> {Math.round(clipProgress.percent)}%</>
@@ -1011,13 +1016,13 @@ export function OpusEditorPage() {
               type="button"
               onClick={() => setExportMenuOpen((v) => !v)}
               aria-label="Export options"
-              className="flex h-8 w-7 items-center justify-center rounded-r-full border-l border-black/15 bg-accent text-black hover:bg-accent-hover"
+              className="flex h-8 w-7 items-center justify-center rounded-r-lg border-l border-black/15 bg-accent text-[#1a1408] hover:bg-accent-hover"
             >
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
 
             {exportMenuOpen && (
-              <div className="absolute right-0 top-10 z-50 w-64 rounded-2xl border border-border bg-panel p-3.5 shadow-2xl">
+              <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-white/[0.1] bg-panel p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
                 <p className="text-xs font-semibold text-text">Export settings</p>
                 <div className="mt-2.5 space-y-2.5">
                   <div>
@@ -1031,8 +1036,8 @@ export function OpusEditorPage() {
                           className={cn(
                             'rounded-md py-1 text-[11px] font-medium',
                             (exportStyles.export_res ?? (exportStyles.export_4k ? '2160' : '1080')) === res
-                              ? 'bg-accent text-black'
-                              : 'text-text-muted',
+                              ? 'bg-white/[0.12] text-text'
+                              : 'text-text-muted hover:text-text',
                           )}
                         >
                           {res === '2160' ? '4K' : `${res}p`}
@@ -1051,8 +1056,8 @@ export function OpusEditorPage() {
                           className={cn(
                             'rounded-md py-1 text-[11px] font-medium capitalize',
                             (exportStyles.video_quality ?? 'standard') === q
-                              ? 'bg-accent text-black'
-                              : 'text-text-muted',
+                              ? 'bg-white/[0.12] text-text'
+                              : 'text-text-muted hover:text-text',
                           )}
                         >
                           {q}
@@ -1064,16 +1069,16 @@ export function OpusEditorPage() {
                     <button
                       type="button"
                       onClick={() => void handleRenderAndDownload()}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-full bg-accent py-2 text-xs font-semibold text-black hover:bg-accent-hover"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent py-2 text-xs font-semibold text-[#1a1408] hover:bg-accent-hover"
                     >
-                      <Download className="h-3.5 w-3.5" /> Render &amp; download MP4
+                      <Download className="h-3.5 w-3.5" /> Export and download MP4
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleExportXml()}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-full border border-border bg-panel-light py-1.5 text-xs font-medium text-text hover:bg-panel-light"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-medium text-text ring-1 ring-white/[0.12] hover:bg-white/[0.05]"
                     >
-                      <FileCode2 className="h-3.5 w-3.5" /> Premiere / DaVinci XML
+                      <FileCode2 className="h-3.5 w-3.5" /> XML for Premiere or DaVinci
                     </button>
                   </div>
                 </div>
@@ -1092,7 +1097,7 @@ export function OpusEditorPage() {
         </div>
       </header>
 
-      {/* ─── 2. Exact 3-Column Stage (Transcript | Preview | Tool Drawer + 10-Icon Rail) ── */}
+      {/* ─── 2. Transcript | preview | tool panel and rail ─── */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
         {/* Left Column: Transcript & Speech Cleanup (~300px) */}
         <aside
@@ -1101,22 +1106,18 @@ export function OpusEditorPage() {
         >
           <ResizeHandle label="Resize transcript" side="right" panel={transcriptPanel} />
           <div className="flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5">
-            <span className="text-xs font-semibold text-text">Transcript</span>
+            <span className="text-[13px] font-semibold text-text">Transcript</span>
             <div className="relative flex items-center gap-1.5" data-ed-pop>
               <button
                 type="button"
                 onClick={() => setSpeechPopOpen((v) => !v)}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium',
-                  exportStyles.remove_silences
-                    ? 'border-accent/40 bg-accent-soft text-accent'
-                    : 'border-border bg-panel text-text hover:text-text',
-                )}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-[11px] font-medium text-text ring-1 ring-white/[0.08] hover:bg-white/[0.08]"
               >
-                <AudioLines className="h-3 w-3" /> Speech cleanup
+                <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', exportStyles.remove_silences ? 'bg-success' : 'bg-white/25')} />
+                Speech cleanup
               </button>
               {speechPopOpen && (
-                <div className="absolute right-0 top-8 z-40 w-64 rounded-xl border border-border bg-panel p-3.5 shadow-2xl">
+                <div className="absolute right-0 top-9 z-40 w-64 rounded-xl border border-white/[0.1] bg-panel p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
                   <label className="flex cursor-pointer items-center justify-between text-xs font-medium text-text">
                     <span>Remove pauses &amp; fillers</span>
                     <input
@@ -1136,7 +1137,7 @@ export function OpusEditorPage() {
                             onClick={() => setExportSettings({ silence_level: lvl })}
                             className={cn(
                               'rounded-md py-1 text-[11px] font-medium capitalize',
-                              (exportStyles.silence_level ?? 'natural') === lvl ? 'bg-accent text-black' : 'text-text-muted',
+                              (exportStyles.silence_level ?? 'natural') === lvl ? 'bg-white/[0.12] text-text' : 'text-text-muted hover:text-text',
                             )}
                           >
                             {lvl}
@@ -1152,7 +1153,7 @@ export function OpusEditorPage() {
                           onChange={(e) => setExportSettings({ remove_filler_phrases: e.target.checked })}
                         />
                       </label>
-                      <p className="text-[11px] text-accent">Cuts {cutInfo.autoSec.toFixed(1)}s of dead air</p>
+                      <p className="text-[11px] text-text-muted">Cuts {cutInfo.autoSec.toFixed(1)} s of silence from this clip.</p>
                     </div>
                   )}
                 </div>
@@ -1234,9 +1235,9 @@ export function OpusEditorPage() {
             <button
               type="button"
               onClick={() => setShowCheckup((v) => !v)}
-              className="flex w-full items-center justify-between px-3.5 py-2 text-[11px] font-medium text-text-muted hover:text-text"
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-medium text-text-muted hover:text-text"
             >
-              <span>Hook &amp; pacing checkup</span>
+              <span>Check the hook and pacing</span>
               <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', showCheckup && 'rotate-180')} />
             </button>
             {showCheckup && (
@@ -1262,18 +1263,19 @@ export function OpusEditorPage() {
         {/* Center Preview Stage */}
         <section className="order-1 flex min-h-[380px] min-w-0 flex-1 flex-col bg-input lg:order-2 lg:min-h-0">
           {/* Floating Stage Toolbar: Aspect | Layout Popover | Track ON/OFF | Safe Area | Quality */}
-          <div className="flex flex-wrap items-center justify-center gap-2 border-b border-border bg-surface px-3 py-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 border-b border-white/[0.06] bg-surface px-3 py-2">
             {/* Aspect Picker */}
             <div className="relative" data-ed-pop>
               <button
                 type="button"
                 onClick={() => setAspectMenuOpen((v) => !v)}
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:bg-panel-light"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.08] hover:bg-white/[0.08]"
+                aria-label="Clip size"
               >
-                {activeAspectLabel} <ChevronDown className="h-3 w-3 text-text-muted" />
+                <span className="text-text-muted">Size</span> {activeAspectLabel} <ChevronDown className="h-3 w-3 text-text-muted" />
               </button>
               {aspectMenuOpen && (
-                <div className="absolute left-0 top-8 z-40 w-32 rounded-xl border border-border bg-panel p-1 shadow-2xl">
+                <div className="absolute left-0 top-9 z-40 w-36 rounded-xl border border-white/[0.1] bg-panel p-1 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
                   {ASPECT_ITEMS.map((item) => (
                     <button
                       key={item.id}
@@ -1298,14 +1300,14 @@ export function OpusEditorPage() {
               <button
                 type="button"
                 onClick={() => setLayoutMenuOpen((v) => !v)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 text-xs font-medium text-text hover:bg-panel-light"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.08] hover:bg-white/[0.08]"
               >
                 <LayoutGrid className="h-3.5 w-3.5 text-text-muted" />
-                Layout: {activeLayoutLabel}
+                <span className="text-text-muted">Layout</span> {activeLayoutLabel}
                 <ChevronDown className="h-3 w-3 text-text-muted" />
               </button>
               {layoutMenuOpen && (
-                <div className="absolute left-1/2 top-8 z-40 w-[330px] -translate-x-1/2 rounded-2xl border border-border bg-panel p-3.5 shadow-2xl">
+                <div className="absolute left-1/2 top-9 z-40 w-[340px] -translate-x-1/2 rounded-xl border border-white/[0.1] bg-panel p-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
                   <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
@@ -1437,28 +1439,35 @@ export function OpusEditorPage() {
               )}
             </div>
 
-            {/* Track mode cycler: Off → Smooth → Rapid lock → Active */}
-            <button
-              type="button"
-              onClick={() => {
-                if (exportStyles.face_tracking === false) setExportSettings({ face_tracking: true, face_tracking_mode: 'smart' });
-                else if ((exportStyles.face_tracking_mode ?? 'smart') === 'smart') setExportSettings({ face_tracking: true, face_tracking_mode: 'rapid' });
-                else if (exportStyles.face_tracking_mode === 'rapid') setExportSettings({ face_tracking: true, face_tracking_mode: 'active' });
-                else setExportSettings({ face_tracking: false });
-              }}
-              title="Click to cycle camera tracking: Smooth, Rapid face-lock, Active speaker, Off"
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium',
-                exportStyles.face_tracking !== false
-                  ? 'border-accent/40 bg-accent-soft text-accent'
-                  : 'border-border bg-panel text-text-muted',
+            {/* Camera tracking: a small menu with the four modes. */}
+            <div className="relative" data-ed-pop>
+              <button type="button" onClick={() => setTrackMenuOpen((v) => !v)} aria-expanded={trackMenuOpen} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.08] hover:bg-white/[0.08]">
+                <Crosshair className="h-3.5 w-3.5 text-text-muted" />
+                <span className="text-text-muted">Camera</span>
+                {exportStyles.face_tracking === false ? 'Still' : exportStyles.face_tracking_mode === 'rapid' ? 'Locked on' : exportStyles.face_tracking_mode === 'active' ? 'Switch speakers' : 'Follow'}
+                <ChevronDown className="h-3 w-3 text-text-muted" />
+              </button>
+              {trackMenuOpen && (
+                <div role="menu" className="absolute left-0 top-9 z-40 w-60 rounded-xl border border-white/[0.1] bg-panel p-1 shadow-[0_20px_50px_rgba(0,0,0,0.5)]">
+                  {([
+                    ['still', 'Still', 'The camera doesn’t move.'],
+                    ['smart', 'Follow', 'Smoothly keeps the speaker in frame.'],
+                    ['rapid', 'Locked on', 'Stays tight on the face, even when they move fast.'],
+                    ['active', 'Switch speakers', 'Cuts to whoever is talking.'],
+                  ] as const).map(([id, label, hint]) => {
+                    const cur = exportStyles.face_tracking === false ? 'still' : (exportStyles.face_tracking_mode ?? 'smart');
+                    return (
+                      <button key={id} type="button" role="menuitemradio" aria-checked={cur === id}
+                        onClick={() => { setExportSettings(id === 'still' ? { face_tracking: false } : { face_tracking: true, face_tracking_mode: id }); setTrackMenuOpen(false); }}
+                        className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]">
+                        <span className="mt-0.5 w-3.5 shrink-0">{cur === id && <Check className="h-3.5 w-3.5 text-accent" />}</span>
+                        <span><span className="block text-xs font-medium text-text">{label}</span><span className="block text-[11px] leading-4 text-text-dim">{hint}</span></span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-              Track: {exportStyles.face_tracking === false ? 'OFF'
-                : exportStyles.face_tracking_mode === 'rapid' ? 'Rapid'
-                : exportStyles.face_tracking_mode === 'active' ? 'Active' : 'Smooth'}
-            </button>
+            </div>
 
             <PreviewQualityToggle making={previewSrc.making} smooth={previewSrc.smooth} failed={previewSrc.failed} />
             {formatAspect(exportStyles.format) < 0.7 && <SafeAreaPicker />}
@@ -1553,15 +1562,16 @@ export function OpusEditorPage() {
               className="relative flex h-[380px] w-full flex-col border-b border-border bg-surface lg:h-auto lg:w-[var(--tp-w)] lg:border-b-0 lg:border-r"
             >
               <ResizeHandle label="Resize tool panel" side="left" panel={toolPanel} />
-              <div className="flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5">
-                <h2 className="text-xs font-semibold text-text">
+              <div className={cn('flex items-center justify-between border-b border-white/[0.07] px-3.5 py-2.5', railTool === 'captions' && 'justify-end border-b-0 pb-0')}>
+                {/* The captions tool has its own heading with an on/off switch. */}
+                <h2 className={cn('text-[13px] font-semibold text-text', railTool === 'captions' && 'sr-only')}>
                   {RIGHT_RAIL.find((r) => r.id === railTool)?.label}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setRailTool(null)}
-                  aria-label="Collapse tool drawer"
-                  className="flex h-6 w-6 items-center justify-center rounded text-text-muted hover:bg-white/[0.08] hover:text-text"
+                  aria-label="Close this panel"
+                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-white/[0.08] hover:text-text"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -1571,7 +1581,7 @@ export function OpusEditorPage() {
                   <div className="space-y-4">
                     <QuickSwitch
                       label="Auto hook"
-                      desc="Copies the strongest hook line to the start when the opening is slow"
+                      desc="If the opening is slow, the best line is moved to the start."
                       checked={!!exportStyles.auto_hook}
                       onChange={(v) => {
                         setExportSettings({ auto_hook: v || undefined });
@@ -1636,13 +1646,13 @@ export function OpusEditorPage() {
                         </ul>
                       </div>
                     )}
-                    <QuickSwitch label="Remove silences & fillers" desc="Cuts dead air, um/uh, and stutters" checked={!!exportStyles.remove_silences} onChange={(v) => setExportSettings({ remove_silences: v })} />
-                    <QuickSwitch label="Enhance speech" desc="Reduces noise and evens out voice" checked={!!exportStyles.clean_audio} onChange={(v) => setExportSettings({ clean_audio: v })} />
-                    <QuickSwitch label="Auto zoom" desc="Dynamic punch-ins on key moments" checked={!!exportStyles.auto_zoom} onChange={(v) => setExportSettings({ auto_zoom: v })} />
-                    <QuickSwitch label="AI keywords highlighter" desc="Accents key spoken words" checked={!!exportStyles.keyword_highlight} onChange={(v) => setExportSettings({ keyword_highlight: v })} />
-                    <QuickSwitch label="AI emojis" desc="Pops matching emojis above captions" checked={!!exportStyles.auto_emoji} onChange={(v) => setExportSettings({ auto_emoji: v })} />
-                    <div className="border-t border-border pt-3">
-                      <p className="mb-2 text-xs font-semibold text-text-muted">Translate &amp; dub captions</p>
+                    <QuickSwitch label="Cut pauses and filler words" desc="Removes silences, “um”, “uh” and stutters." checked={!!exportStyles.remove_silences} onChange={(v) => setExportSettings({ remove_silences: v })} />
+                    <QuickSwitch label="Clean up the voice" desc="Less background noise, a steadier voice." checked={!!exportStyles.clean_audio} onChange={(v) => setExportSettings({ clean_audio: v })} />
+                    <QuickSwitch label="Zoom in on moments" desc="Gentle zooms on key moments." checked={!!exportStyles.auto_zoom} onChange={(v) => setExportSettings({ auto_zoom: v })} />
+                    <QuickSwitch label="Highlight key words" desc="Colours the important words in the captions." checked={!!exportStyles.keyword_highlight} onChange={(v) => setExportSettings({ keyword_highlight: v })} />
+                    <QuickSwitch label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exportStyles.auto_emoji} onChange={(v) => setExportSettings({ auto_emoji: v })} />
+                    <div className="border-t border-white/[0.06] pt-4">
+                      <p className="mb-2 text-[13px] font-semibold text-text">Translate or dub the captions</p>
                       <TranslatePanel disabled={isProcessing} />
                     </div>
                   </div>
@@ -1705,7 +1715,7 @@ export function OpusEditorPage() {
 
                 {railTool === 'transitions' && (
                   <div className="space-y-4">
-                    <QuickSwitch label="Fade transitions" desc="Smooth fade in/out and dips around B-roll" checked={!!exportStyles.fade_transitions} onChange={(v) => setExportSettings({ fade_transitions: v })} />
+                    <QuickSwitch label="Fade to black" desc="At the start and end, and a short dip around B-roll." checked={!!exportStyles.fade_transitions} onChange={(v) => setExportSettings({ fade_transitions: v })} />
                     <div>
                       <p className="mb-2 text-xs font-medium text-text-muted">Default B-roll transition</p>
                       <div className="grid grid-cols-3 gap-1.5">
@@ -1775,7 +1785,7 @@ export function OpusEditorPage() {
             </section>
           )}
 
-          {/* Exact OpusClip 68px 10-Icon Right Vertical Tool Rail */}
+          {/* Tool rail */}
           <nav
             aria-label="Editor tools"
             className="flex shrink-0 flex-row gap-1 overflow-x-auto bg-background p-1.5 lg:w-[70px] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto"
@@ -1789,12 +1799,12 @@ export function OpusEditorPage() {
                   onClick={() => setRailTool((cur) => (cur === id ? null : id))}
                   aria-pressed={active}
                   className={cn(
-                    'flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center transition-colors lg:w-full',
-                    active ? 'bg-panel-light text-text' : 'text-text-muted hover:bg-white/[0.05] hover:text-text',
+                    'flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 py-2 text-center transition-colors focus-visible:outline-2 focus-visible:outline-accent lg:w-full',
+                    active ? 'bg-white/[0.08] text-text' : 'text-text-muted hover:bg-white/[0.04] hover:text-text',
                   )}
                 >
-                  <Icon className="h-4 w-4" strokeWidth={1.75} />
-                  <span className="whitespace-nowrap text-[10px] font-medium leading-tight">{label}</span>
+                  <Icon className={cn('h-[18px] w-[18px]', active ? 'text-accent' : '')} strokeWidth={1.8} />
+                  <span className="whitespace-nowrap text-[11px] font-medium leading-tight">{label}</span>
                 </button>
               );
             })}
@@ -1802,14 +1812,14 @@ export function OpusEditorPage() {
         </div>
       </div>
 
-      {/* ─── 3. Exact OpusClip Bottom Transport Bar + Collapsible Resizable Timeline ── */}
+      {/* ─── 3. Playback bar and timeline ─── */}
       <div className="shrink-0 border-t border-border bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 sm:px-4">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTimelineOpen((v) => !v)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-panel px-2.5 text-xs font-medium text-text hover:text-text"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted hover:bg-white/[0.06] hover:text-text"
             >
               {timelineOpen ? <PanelBottomClose className="h-3.5 w-3.5" /> : <PanelBottomOpen className="h-3.5 w-3.5" />}
               <span className="hidden sm:inline">{timelineOpen ? 'Hide timeline' : 'Show timeline'}</span>
@@ -1818,7 +1828,8 @@ export function OpusEditorPage() {
               <button
                 type="button"
                 onClick={() => setPreviewCutsOn((v) => !v)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs text-text hover:text-text"
+                title={previewCutsOn ? 'Playing with cuts. Click to hear the uncut clip.' : 'Playing uncut. Click to hear it with the cuts.'}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-text-muted ring-1 ring-white/[0.1] hover:text-text"
               >
                 {previewCutsOn ? <Eye className="h-3.5 w-3.5 text-accent" /> : <EyeOff className="h-3.5 w-3.5" />}
                 Final {fmt(exportedLen)}
@@ -1841,7 +1852,7 @@ export function OpusEditorPage() {
               onClick={togglePlay}
               disabled={!player}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-accent text-black hover:bg-accent-hover disabled:opacity-40"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-[#1a1408] hover:bg-accent-hover disabled:opacity-40"
             >
               {isPlaying ? <Pause className="h-3.5 w-3.5" fill="currentColor" /> : <Play className="ml-0.5 h-3.5 w-3.5" fill="currentColor" />}
             </button>
@@ -1853,14 +1864,16 @@ export function OpusEditorPage() {
             >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
-            <span className="ml-1 font-mono text-xs text-text tabular-nums">
+            <span className="ml-1 text-xs text-text tabular-nums">
               <LivePlayhead playhead={playhead}>{(t) => fmt(t - clip.start_time)}</LivePlayhead>
               <span className="text-text-dim"> / {fmt(clip.duration)}</span>
             </span>
           </div>
 
-          <span className="hidden text-[11px] text-text-dim md:inline">
-            Space: Play · J/K/L: Scrub · S: Split B-roll
+          <span className="hidden items-center gap-3 text-[11px] text-text-dim md:flex">
+            <span><kbd className="rounded px-1 ring-1 ring-white/10">Space</kbd> play</span>
+            <span><kbd className="rounded px-1 ring-1 ring-white/10">J</kbd> <kbd className="rounded px-1 ring-1 ring-white/10">K</kbd> <kbd className="rounded px-1 ring-1 ring-white/10">L</kbd> scrub</span>
+            <span><kbd className="rounded px-1 ring-1 ring-white/10">S</kbd> split B-roll</span>
           </span>
         </div>
 
@@ -2079,13 +2092,13 @@ const EditPreview = memo(function EditPreview({
 
 function QuickSwitch({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-panel p-3">
+    <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <span className="block text-xs font-medium text-text">{label}</span>
-        <span className="block text-[11px] text-text-muted">{desc}</span>
+        <span className="block text-[13px] font-medium text-text">{label}</span>
+        <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>
       </div>
-      <input type="checkbox" className="switch shrink-0" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+      <Switch label={label} on={checked} onChange={onChange} />
+    </div>
   );
 }
 

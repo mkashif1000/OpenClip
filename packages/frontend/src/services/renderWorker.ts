@@ -88,6 +88,7 @@ ctx.onmessage = async (e: MessageEvent) => {
     // OffscreenCanvas can actually draw them (the document's <link> doesn't
     // reach here). Best-effort — falls back to a system font on failure.
     await registerFontPayload(req.customFonts);
+    await (await import('@/lib/cardImages')).preloadCardImages(req.styleConfig?.export).catch(() => {});
     await ensureFontsLoaded([
       req.styleConfig?.subtitle?.font_name || 'Arial',
       req.styleConfig?.subtitle?.accent_font_name,

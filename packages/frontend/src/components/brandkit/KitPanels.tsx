@@ -5,13 +5,20 @@
  * the chosen kit.
  */
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { FieldLabel, Pills, SettingGroup, Switch } from '@/components/ui/choice';
+import { NumberControl } from '@/components/styles/EditorControls';
+import { ColorField } from '@/components/studio/controls';
 import {
-  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages, Zap, Layers, Crosshair,
+  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages, Zap, Layers, Crosshair, ImagePlus, Loader2, Move, Check,
 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useProjectStore } from '@/stores/projectStore';
-import { AutoLayoutChoices } from '@/components/edit/AutoLayoutPanel';
+import { LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
+import { AUTO_LAYOUT_OPTIONS, autoLayoutChoices, autoLayoutPatch } from '@/lib/autoLayouts';
+import { ModelNeeded } from '@/components/models/ModelControls';
+import { FACE_MODEL } from '@/services/modelManager';
+import { Select } from '@/components/ui/Select';
 import { FORMAT_PRESETS, type ExportSettings, type Template } from '@/types';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 import { TRANSLATE_TARGETS } from '@/services/translationService';
@@ -25,19 +32,19 @@ export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon
   icon?: React.ElementType;
 }) {
   return (
-    <div className="border-b border-white/[0.06] py-2.5 last:border-0">
-      <label className="flex cursor-pointer items-center gap-3">
+    <div className="border-b border-white/[0.06] py-3 last:border-0">
+      <label className="relative flex cursor-pointer items-center gap-3">
         {Icon && <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" strokeWidth={1.8} />}
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-text">{label}</span>
-          {desc && <span className="block text-xs leading-4 text-text-dim">{desc}</span>}
+          {desc && <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>}
         </span>
         <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-        <span aria-hidden className={cn('relative h-6 w-10 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', checked ? 'bg-accent' : 'bg-white/15')}>
-          <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', checked ? 'translate-x-[18px]' : 'translate-x-0.5')} />
+        <span aria-hidden className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', checked ? 'bg-accent' : 'bg-white/15')}>
+          <span className={cn('absolute left-0 top-0.5 h-5 w-5 rounded-full shadow transition-transform', checked ? 'translate-x-[22px] bg-[#16181d]' : 'translate-x-0.5 bg-white')} />
         </span>
       </label>
-      {checked && children && <div className={cn('mt-2.5', Icon && 'pl-[30px]')}>{children}</div>}
+      {checked && children && <div className={cn('mt-3', Icon && 'pl-[30px]')}>{children}</div>}
     </div>
   );
 }
@@ -48,57 +55,61 @@ function useExport(): [ExportSettings, (p: Partial<ExportSettings>) => void] {
   return [exp, set];
 }
 
-const chip = (on: boolean) => cn('min-h-8 rounded-full px-3 text-xs font-medium ring-1', on ? 'bg-accent text-[#1a1408] ring-accent' : 'text-text-muted ring-white/15 hover:text-text');
 
-/** Automatic edits made to every clip. */
+/** Automatic edits made to every clip, organized in logical dropdown groups. */
 export function AutoEditsPanel() {
   const [exp, set] = useExport();
   const filter = exp.video_filter && exp.video_filter !== 'none' ? exp.video_filter : null;
+  const trackMode = (exp.face_tracking_mode ?? 'smart') as 'smart' | 'rapid' | 'active';
   return (
-    <div>
-      <SwitchRow icon={Zap} label="Auto hook" desc="Checks if a clip opens strong; if not, puts the best hook moment at the start." checked={!!exp.auto_hook} onChange={(v) => set({ auto_hook: v || undefined })} />
-      <SwitchRow icon={Layers} label="Multi-section clips" desc="Removes fluff sentences and stitches parts from anywhere in the video into one story." checked={!!exp.narrative_clip} onChange={(v) => set({ narrative_clip: v || undefined })} />
-      <SwitchRow icon={Scissors} label="Remove pauses" desc="Cuts silences between sentences." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
-      <SwitchRow icon={MessageSquareX} label="Remove filler words" desc="Cuts “um”, “uh”, “you know”, “I mean”." checked={!!exp.remove_filler_phrases}
-        onChange={(v) => set({ remove_filler_phrases: v || undefined, ...(v ? { remove_silences: true } : {}) })} />
-      <SwitchRow icon={AudioWaveform} label="Enhance audio" desc="Less background noise, clearer voice." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })} />
-      <SwitchRow icon={Highlighter} label="Highlight keywords" desc="Colours the important words in the captions." checked={!!exp.keyword_highlight} onChange={(v) => set({ keyword_highlight: v || undefined })} />
-      <SwitchRow icon={Smile} label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exp.auto_emoji} onChange={(v) => set({ auto_emoji: v || undefined })} />
-      <SwitchRow icon={Film} label="Stock B-roll" desc="Adds matching stock clips while you talk (needs a free Pexels or Pixabay key)." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })} />
-      <SwitchRow icon={AudioLines} label="Sound effects" desc="Pops on emoji and whooshes on zooms and B-roll cuts." checked={!!exp.sfx_auto}
-        onChange={(v) => set({ sfx_auto: v || undefined, ...(v && !exp.sfx_broll ? { sfx_broll: 'whoosh-fast-soft' } : {}), ...(!v ? { sfx_broll: undefined } : {}) })} />
-      <SwitchRow icon={Blend} label="Transitions" desc="Smooth fades in and out, and around B-roll." checked={!!exp.fade_transitions} onChange={(v) => set({ fade_transitions: v || undefined })} />
-      <SwitchRow icon={ZoomIn} label="Auto zoom" desc="Zooms on the speaker to keep it moving." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}>
-        <div role="radiogroup" aria-label="Zoom style" className="flex flex-wrap gap-1.5">
-          {([['subtle', 'Gentle'], ['punch', 'Punch-ins']] as const).map(([v, l]) => (
-            <button key={v} type="button" role="radio" aria-checked={(exp.camera_style ?? 'subtle') === v} onClick={() => set({ camera_style: v === 'subtle' ? undefined : v })} className={chip((exp.camera_style ?? 'subtle') === v)}>{l}</button>
-          ))}
+    <div className="max-w-[640px] space-y-8">
+      <SettingGroup title="Story" hint="Make each clip start strong and stay on point.">
+        <div>
+          <SwitchRow icon={Zap} label="Auto hook" desc="If a clip opens slowly, its best moment is moved to the start." checked={!!exp.auto_hook} onChange={(v) => set({ auto_hook: v || undefined })} />
+          <SwitchRow icon={Layers} label="Join the best parts" desc="Drops filler sentences and joins parts from anywhere in the video into one story." checked={!!exp.narrative_clip} onChange={(v) => set({ narrative_clip: v || undefined })} />
         </div>
-      </SwitchRow>
-      <SwitchRow icon={Crosshair} label="Camera tracking" desc="Follows the speaker’s face smoothly, or stays rapidly locked to their face." checked={exp.face_tracking !== false} onChange={(v) => set({ face_tracking: v })}>
-        <div role="radiogroup" aria-label="Camera tracking style" className="flex flex-wrap gap-1.5">
-          {([
-            ['smart', 'Smooth'],
-            ['rapid', 'Rapid face-lock'],
-            ['active', 'Active speaker'],
-          ] as const).map(([v, l]) => (
-            <button key={v} type="button" role="radio" aria-checked={(exp.face_tracking_mode ?? 'smart') === v} onClick={() => set({ face_tracking_mode: v })} className={chip((exp.face_tracking_mode ?? 'smart') === v)}>{l}</button>
-          ))}
+      </SettingGroup>
+
+      <SettingGroup title="Camera and look">
+        <div>
+          <SwitchRow icon={Crosshair} label="Follow the speaker" desc="Keeps the person talking in frame." checked={exp.face_tracking !== false} onChange={(v) => set({ face_tracking: v })}>
+            <Pills label="How the camera follows" value={trackMode} onChange={(v) => set({ face_tracking_mode: v })}
+              options={[{ value: 'smart', label: 'Smooth' }, { value: 'rapid', label: 'Locked on' }, { value: 'active', label: 'Switch speakers' }]} />
+          </SwitchRow>
+          <SwitchRow icon={ZoomIn} label="Zoom in on moments" desc="Keeps a talking shot from sitting still." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}>
+            <Pills label="Zoom style" value={exp.camera_style === 'punch' ? 'punch' : 'subtle'} onChange={(v) => set({ camera_style: v === 'subtle' ? undefined : 'punch' })}
+              options={[{ value: 'subtle', label: 'Gentle zooms' }, { value: 'punch', label: 'Punch-ins' }]} />
+          </SwitchRow>
+          <SwitchRow icon={Palette} label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}>
+            <Select ariaLabel="Colour filter" size="sm" className="w-full max-w-[260px]" value={filter ?? 'vivid'} onChange={(v) => set({ video_filter: v })}
+              options={VIDEO_FILTERS.filter((f) => f.id !== 'none').map((f) => ({ value: f.id, label: f.label }))} />
+          </SwitchRow>
+          <SwitchRow icon={Film} label="Stock B-roll" desc="Adds matching stock video while you talk. Needs a free Pexels or Pixabay key." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })} />
+          <SwitchRow icon={Blend} label="Fade to black" desc="At the start and end, and a short dip around B-roll." checked={!!exp.fade_transitions} onChange={(v) => set({ fade_transitions: v || undefined })} />
         </div>
-      </SwitchRow>
-      <SwitchRow icon={Palette} label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}>
-        <div role="radiogroup" aria-label="Colour filter" className="flex flex-wrap gap-1.5">
-          {VIDEO_FILTERS.filter((f) => f.id !== 'none').map((f) => (
-            <button key={f.id} type="button" role="radio" aria-checked={filter === f.id} onClick={() => set({ video_filter: f.id })} className={chip(filter === f.id)}>{f.label}</button>
-          ))}
+      </SettingGroup>
+
+      <SettingGroup title="Sound and pacing">
+        <div>
+          <SwitchRow icon={AudioWaveform} label="Clean up the voice" desc="Less background noise, clearer speech." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })} />
+          <SwitchRow icon={Scissors} label="Cut pauses" desc="Removes silences between sentences." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
+          <SwitchRow icon={MessageSquareX} label="Cut filler words" desc="Removes “um”, “uh”, “you know” and “I mean”." checked={!!exp.remove_filler_phrases}
+            onChange={(v) => set({ remove_filler_phrases: v || undefined, ...(v ? { remove_silences: true } : {}) })} />
+          <SwitchRow icon={AudioLines} label="Sound effects" desc="Pops on emojis and whooshes on zooms and B-roll cuts." checked={!!exp.sfx_auto}
+            onChange={(v) => set({ sfx_auto: v || undefined, ...(v && !exp.sfx_broll ? { sfx_broll: 'whoosh-fast-soft' } : {}), ...(!v ? { sfx_broll: undefined } : {}) })} />
         </div>
-      </SwitchRow>
-      <SwitchRow icon={Languages} label="Translate captions" desc="Captions in another language (runs on this computer)." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}>
-        <select aria-label="Translate captions into" value={exp.auto_translate ?? 'es'} onChange={(e) => set({ auto_translate: e.target.value })}
-          className="min-h-9 w-full rounded-lg border border-border-light bg-input px-2.5 text-sm text-text focus:border-accent focus:outline-none">
-          {TRANSLATE_TARGETS.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
-        </select>
-      </SwitchRow>
+      </SettingGroup>
+
+      <SettingGroup title="Captions">
+        <div>
+          <SwitchRow icon={Highlighter} label="Highlight key words" desc="Colours the important words." checked={!!exp.keyword_highlight} onChange={(v) => set({ keyword_highlight: v || undefined })} />
+          <SwitchRow icon={Smile} label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exp.auto_emoji} onChange={(v) => set({ auto_emoji: v || undefined })} />
+          <SwitchRow icon={Languages} label="Translate" desc="Captions in another language, translated on this computer." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}>
+            <Select ariaLabel="Translate captions into" size="sm" className="w-full max-w-[260px]" value={exp.auto_translate ?? 'es'} onChange={(v) => set({ auto_translate: v })}
+              options={TRANSLATE_TARGETS.map((l) => ({ value: l.code, label: l.name }))} />
+          </SwitchRow>
+        </div>
+      </SettingGroup>
     </div>
   );
 }
@@ -108,74 +119,73 @@ const CORNERS: Array<{ id: string; label: string; x: number; y: number }> = [
   { id: 'bl', label: 'Bottom left', x: 24, y: 70 }, { id: 'br', label: 'Bottom right', x: 76, y: 70 },
 ];
 
-/** How the layouts look: where the camera goes in gameplay and screen share, the floating box, divider lines. */
+/**
+ * The settings for the automatic layouts you turned on, and only those:
+ * where the host goes in a screen share, where the camera goes in gameplay,
+ * the floating box, and the divider line between boxes.
+ */
 export function LayoutLookPanel() {
   const [exp, set] = useExport();
+  const list = autoLayoutChoices(exp);
+  const screen = list.includes('screen'), game = list.includes('gameplay');
+  const people = list.some((x) => x === 'split-2h' || x === 'split-3' || x === 'split-4');
   const box = exp.cam_box ?? { x: 76, y: 15, w: 40 };
-  const anyFloat = exp.gameplay_cam === 'float' || exp.screen_cam === 'float';
-  const corner = CORNERS.find((c) => Math.abs(c.x - box.x) < 3 && Math.abs(c.y - box.y) < 3)?.id;
+  const anyFloat = (game && exp.gameplay_cam === 'float') || (screen && exp.screen_cam === 'float');
+  const corner = CORNERS.find((c) => Math.abs(c.x - box.x) < 3 && Math.abs(c.y - box.y) < 3)?.id ?? 'custom';
   const share = exp.screen_cam_share ?? 0.68;
+  const shareId = ([[1 / 3, 'third'], [0.5, 'half'], [2 / 3, 'twothirds']] as const).find(([v]) => Math.abs(share - v) < 0.025)?.[1] ?? 'custom';
   const div = exp.layout_divider;
-  const row = 'grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs text-text-muted';
+  if (!list.length) return null;
   return (
-    <div className="space-y-4 border-t border-white/[0.07] pt-4">
-      <p className="text-xs leading-5 text-text-dim">
-        Two people: stacked top and bottom. Three: the speaker on top, two below. Four: a 2×2 grid.
-        Drag a floating camera box directly on the preview, or adjust boxes per clip in Edit.
-      </p>
-      <div>
-        <p className="mb-1.5 text-xs text-text-muted">Gameplay: the player’s camera</p>
-        <div role="radiogroup" aria-label="Gameplay camera" className="flex flex-wrap gap-1.5">
-          <button type="button" role="radio" aria-checked={exp.gameplay_cam !== 'float'} onClick={() => set({ gameplay_cam: undefined })} className={chip(exp.gameplay_cam !== 'float')}>Across the top</button>
-          <button type="button" role="radio" aria-checked={exp.gameplay_cam === 'float'} onClick={() => set({ gameplay_cam: 'float' })} className={chip(exp.gameplay_cam === 'float')}>Small box over the game</button>
-        </div>
-      </div>
-      <div>
-        <p className="mb-1.5 text-xs text-text-muted">Screen share: the host</p>
-        <div role="radiogroup" aria-label="Screen share host" className="flex flex-wrap gap-1.5">
-          <button type="button" role="radio" aria-checked={exp.screen_cam !== 'float'} onClick={() => set({ screen_cam: undefined })} className={chip(exp.screen_cam !== 'float')}>Below the screen</button>
-          <button type="button" role="radio" aria-checked={exp.screen_cam === 'float'} onClick={() => set({ screen_cam: 'float' })} className={chip(exp.screen_cam === 'float')}>Small box over the screen</button>
-        </div>
-        {exp.screen_cam !== 'float' && (
-          <div className="mt-2.5 space-y-2">
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick host size">
-              {([[1 / 3, '⅓ (33%)'], [0.5, '½ (50%)'], [2 / 3, '⅔ (67%)']] as const).map(([v, l]) => (
-                <button key={l} type="button" onClick={() => set({ screen_cam_share: Number(v.toFixed(2)) })} className={chip(Math.abs(share - v) < 0.025)}>{l}</button>
-              ))}
-            </div>
-            <label className={row}>
-              Host gets
-              <input type="range" min={25} max={75} value={Math.round(share * 100)} onChange={(e) => set({ screen_cam_share: Number(e.target.value) / 100 })} aria-label="How much of the frame the host gets" className="accent-[var(--color-accent)]" />
-              <span className="w-16 text-right tabular-nums">{Math.round(share * 100)}%{Math.abs(share - 1 / 3) < 0.03 ? ' (⅓)' : ''}</span>
-            </label>
-          </div>
-        )}
-      </div>
-      {anyFloat && (
-        <div>
-          <p className="mb-1.5 text-xs text-text-muted">Floating box</p>
-          <div role="radiogroup" aria-label="Where the box goes" className="grid grid-cols-2 gap-1.5">
-            {CORNERS.map((c) => (
-              <button key={c.id} type="button" role="radio" aria-checked={corner === c.id} onClick={() => set({ cam_box: { ...box, x: c.x, y: c.y } })} className={chip(corner === c.id)}>{c.label}</button>
-            ))}
-          </div>
-          <div className="mt-2.5 space-y-2">
-            <label className={row}>Left–right<input type="range" min={10} max={90} value={box.x} onChange={(e) => set({ cam_box: { ...box, x: Number(e.target.value) } })} aria-label="Box left to right" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.x}%</span></label>
-            <label className={row}>Top–bottom<input type="range" min={8} max={92} value={box.y} onChange={(e) => set({ cam_box: { ...box, y: Number(e.target.value) } })} aria-label="Box top to bottom" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.y}%</span></label>
-            <label className={row}>Size<input type="range" min={20} max={70} value={box.w} onChange={(e) => set({ cam_box: { ...box, w: Number(e.target.value) } })} aria-label="Box size" className="accent-[var(--color-accent)]" /><span className="w-10 text-right tabular-nums">{box.w}%</span></label>
-          </div>
+    <div className="space-y-5">
+      {screen && (
+        <div className="space-y-3">
+          <FieldLabel>Screen share: the host’s camera</FieldLabel>
+          <Pills label="Where the host goes in a screen share" value={exp.screen_cam === 'float' ? 'float' : 'below'}
+            onChange={(v) => set({ screen_cam: v === 'float' ? 'float' : undefined })}
+            options={[{ value: 'below', label: 'Below the screen' }, { value: 'float', label: 'Floating box' }]} />
+          {exp.screen_cam !== 'float' && <>
+            <Pills label="Host size" value={shareId}
+              onChange={(v) => set({ screen_cam_share: v === 'third' ? 0.33 : v === 'half' ? 0.5 : v === 'twothirds' ? 0.67 : share })}
+              options={[{ value: 'third', label: 'A third' }, { value: 'half', label: 'Half' }, { value: 'twothirds', label: 'Two thirds' }, ...(shareId === 'custom' ? [{ value: 'custom' as const, label: `${Math.round(share * 100)}%` }] : [])]} />
+            <NumberControl label="Host’s share of the frame" value={Math.round(share * 100)} min={25} max={75} unit="%" onChange={(v) => set({ screen_cam_share: v / 100 })} />
+          </>}
         </div>
       )}
-      <SwitchRow label="Divider line" desc="A line where the boxes meet, and around a floating box." checked={!!div && div.px > 0}
-        onChange={(v) => set({ layout_divider: v ? { color: div?.color ?? '#FFFFFF', px: div?.px || 6 } : undefined })}>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
-          <label className="flex items-center gap-1.5">Colour <input type="color" value={div?.color ?? '#FFFFFF'} onChange={(e) => set({ layout_divider: { px: div?.px || 6, color: e.target.value } })} aria-label="Divider colour" className="h-7 w-8 bg-transparent" /></label>
-          <label className="flex flex-1 items-center gap-1.5">Thickness
-            <input type="range" min={2} max={24} value={div?.px ?? 6} onChange={(e) => set({ layout_divider: { color: div?.color ?? '#FFFFFF', px: Number(e.target.value) } })} aria-label="Divider thickness" className="flex-1 accent-[var(--color-accent)]" />
-            <span className="w-8 text-right tabular-nums">{div?.px ?? 6}px</span>
-          </label>
+      {game && (
+        <div className="space-y-3">
+          <FieldLabel>Gameplay: the facecam</FieldLabel>
+          <Pills label="Where the facecam goes in gameplay" value={exp.gameplay_cam === 'float' ? 'float' : 'top'}
+            onChange={(v) => set({ gameplay_cam: v === 'float' ? 'float' : undefined })}
+            options={[{ value: 'top', label: 'Across the top' }, { value: 'float', label: 'Floating box' }]} />
         </div>
-      </SwitchRow>
+      )}
+      {anyFloat && (
+        <div className="space-y-3">
+          <FieldLabel>Floating box</FieldLabel>
+          <Pills label="Where the floating box goes" value={corner}
+            onChange={(id) => { const c = CORNERS.find((x) => x.id === id); if (c) set({ cam_box: { ...box, x: c.x, y: c.y } }); }}
+            options={[...CORNERS.map((c) => ({ value: c.id, label: c.label })), ...(corner === 'custom' ? [{ value: 'custom', label: 'Your spot' }] : [])]} />
+          <NumberControl label="Box size" value={box.w} min={20} max={70} unit="%" onChange={(v) => set({ cam_box: { ...box, w: v } })} />
+          <p className="text-xs leading-5 text-text-dim">You can also drag the box on the preview.</p>
+        </div>
+      )}
+      {(people || screen || game) && (
+        <div className="space-y-3">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <span className="block text-[13px] text-text">Divider line</span>
+              <span className="block text-xs leading-5 text-text-dim">A line where the boxes meet, and around a floating box.</span>
+            </div>
+            <Switch label="Divider line" on={!!div && div.px > 0}
+              onChange={(v) => set({ layout_divider: v ? { color: div?.color ?? '#FFFFFF', px: div?.px || 6 } : undefined })} />
+          </div>
+          {div && div.px > 0 && <>
+            <ColorField label="Line colour" value={div.color ?? '#FFFFFF'} onChange={(v) => set({ layout_divider: { px: div.px || 6, color: v } })} />
+            <NumberControl label="Thickness" value={div.px ?? 6} min={2} max={24} unit="px" onChange={(v) => set({ layout_divider: { color: div.color ?? '#FFFFFF', px: v } })} />
+          </>}
+        </div>
+      )}
     </div>
   );
 }
@@ -187,8 +197,8 @@ const SHAPES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'horizontal', label: '16:9', hint: 'YouTube' },
 ];
 
-/** The sizes each clip is made in (one or more), and the layouts the videos have. */
-export function SizesPanel({ layouts = true }: { layouts?: boolean }) {
+/** The sizes each clip is made in: one or more. */
+export function SizeTiles() {
   const [exp, set] = useExport();
   const main = exp.format === 'vertical_9_16' || exp.format === 'tiktok' || exp.format === 'instagram_reels' ? 'match_source' : exp.format;
   const chosen = [main, ...(exp.extra_formats ?? []).filter((f) => f !== main)];
@@ -200,69 +210,192 @@ export function SizesPanel({ layouts = true }: { layouts?: boolean }) {
     set({ format: first, ...(p ? { width: p.width, height: p.height } : {}), extra_formats: rest.length ? rest : undefined });
   };
   return (
-    <div className="space-y-4">
-      <div>
-        <p className="mb-1.5 text-xs text-text-muted">Sizes (pick one or more; every clip is made in each)</p>
-        <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="Clip sizes">
-          {SHAPES.map((s) => {
-            const on = chosen.includes(s.id);
-            const [w, h] = s.label.split(':').map(Number);
-            return (
-              <button key={s.id} type="button" aria-pressed={on} onClick={() => toggle(s.id)} title={s.hint}
-                className={cn('flex min-h-[68px] flex-col items-center justify-center gap-1 rounded-lg ring-1', on ? 'bg-accent/10 text-text ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
-                <span aria-hidden className={cn('rounded-[3px] border-2', on ? 'border-accent' : 'border-current')} style={{ width: 22 * Math.min(1, w / h), height: 22 * Math.min(1, h / w) }} />
-                <span className="text-xs font-semibold">{s.label}</span>
-              </button>
-            );
-          })}
-        </div>
-        {chosen.length > 1 && <p className="mt-1.5 text-[11px] text-text-dim">{chosen.length} sizes: each clip exports {chosen.length} times.</p>}
+    <div className="space-y-2">
+      <div className="grid grid-cols-4 gap-2" role="group" aria-label="Clip sizes">
+        {SHAPES.map((s) => {
+          const on = chosen.includes(s.id);
+          const [w, h] = s.label.split(':').map(Number);
+          return (
+            <button key={s.id} type="button" aria-pressed={on} onClick={() => toggle(s.id)} title={s.hint}
+              className={cn('flex flex-col items-center gap-1.5 rounded-lg px-1 py-2.5 ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+                on ? 'bg-accent/[0.06] text-text ring-accent/70' : 'text-text-muted ring-white/[0.08] hover:text-text hover:ring-white/20')}>
+              <span aria-hidden className={cn('rounded-[3px] border-[1.5px]', on ? 'border-accent' : 'border-current')} style={{ width: 20 * Math.min(1, w / h), height: 20 * Math.min(1, h / w) }} />
+              <span className="text-xs font-semibold tabular-nums">{s.label}</span>
+            </button>
+          );
+        })}
       </div>
-      {layouts && (
-        <div>
-          <p className="mb-1.5 text-xs text-text-muted">Layouts your videos have</p>
-          <AutoLayoutChoices compact />
-        </div>
-      )}
-      {layouts && <LayoutLookPanel />}
+      {chosen.length > 1 && <p className="text-xs text-text-dim">{chosen.length} sizes: each clip is exported {chosen.length} times.</p>}
     </div>
   );
 }
 
-/** Intro card (opening) and outro card (end), on every clip. */
+/** Which layouts your videos have; every clip switches between them by itself. */
+export function AutoLayoutTiles() {
+  const exp = useStyleStore((s) => s.styles.export);
+  const setExportSettings = useStyleStore((s) => s.setExportSettings);
+  const list = autoLayoutChoices(exp);
+  const toggle = (id: (typeof list)[number]) => {
+    const now = autoLayoutChoices(useStyleStore.getState().styles.export);
+    setExportSettings(autoLayoutPatch(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
+  };
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label="Layouts your videos have" className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+        {AUTO_LAYOUT_OPTIONS.map((o) => {
+          const on = list.includes(o.id);
+          return (
+            <button key={o.id} type="button" aria-pressed={on} title={o.hint} onClick={() => toggle(o.id)}
+              className={cn('relative flex flex-col items-center gap-1.5 rounded-lg px-1 py-2.5 text-xs font-medium ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+                on ? 'bg-accent/[0.06] text-text ring-accent/70' : 'text-text-muted ring-white/[0.08] hover:text-text hover:ring-white/20')}>
+              {on && <Check className="absolute right-1.5 top-1.5 h-3.5 w-3.5 text-accent" aria-hidden />}
+              <LayoutGlyph id={o.id} className={cn('w-4', on ? 'text-accent' : 'text-text-muted')} />
+              {o.label}
+            </button>
+          );
+        })}
+      </div>
+      {list.length > 0 && <ModelNeeded model={FACE_MODEL} />}
+    </div>
+  );
+}
+
+/** Setup page and export: sizes, then (optionally) the automatic layouts and their settings. */
+export function SizesPanel({ layouts = true }: { layouts?: boolean }) {
+  return (
+    <div className="space-y-5">
+      <div><FieldLabel>Sizes (every clip is made in each)</FieldLabel><SizeTiles /></div>
+      {layouts && <>
+        <div><FieldLabel>Layouts your videos have (one person is always on)</FieldLabel><AutoLayoutTiles /></div>
+        <LayoutLookPanel />
+      </>}
+    </div>
+  );
+}
+
+/**
+ * Intro and outro cards. Each is off, a text card or your own image card. An
+ * image card's picture is moved and resized right on the preview ("Show on
+ * the preview" pauses there).
+ */
 export function IntroOutroPanel() {
   const [exp, set] = useExport();
-  const input = 'min-h-9 w-full min-w-0 rounded-lg border border-border-light bg-input px-2.5 text-sm text-text focus:border-accent focus:outline-none';
-  const secs = (v: number | undefined, d: number) => (v ?? d).toFixed(1);
+  const anyText = (exp.intro_card && exp.intro_kind !== 'image') || (exp.outro_card && exp.outro_kind !== 'image');
   return (
-    <div>
-      <SwitchRow label="Intro" desc="A title card over the first moment of every clip." checked={!!exp.intro_card} onChange={(v) => set({ intro_card: v || undefined })}>
-        <div className="grid grid-cols-[1fr_auto] items-center gap-2">
-          <input aria-label="Intro text" value={exp.intro_text ?? ''} placeholder="Text (empty = the clip’s title)" onChange={(e) => set({ intro_text: e.target.value || undefined })} className={input} />
-          <label className="flex items-center gap-1.5 text-xs text-text-dim">
-            <input type="range" min={0.8} max={5} step={0.1} value={exp.intro_seconds ?? 1.6} onChange={(e) => set({ intro_seconds: Number(e.target.value) })} aria-label="Intro length" className="w-20 accent-[var(--color-accent)]" />
-            <span className="w-8 tabular-nums">{secs(exp.intro_seconds, 1.6)}s</span>
-          </label>
-        </div>
-      </SwitchRow>
-      <SwitchRow label="Outro" desc="An end card with a call to action." checked={!!exp.outro_card} onChange={(v) => set({ outro_card: v || undefined })}>
-        <div className="grid grid-cols-2 gap-2">
-          <input aria-label="Outro text" value={exp.outro_text ?? ''} placeholder="Follow for more" onChange={(e) => set({ outro_text: e.target.value })} className={input} />
-          <input aria-label="Outro handle" value={exp.outro_handle ?? ''} placeholder="@yourhandle" onChange={(e) => set({ outro_handle: e.target.value })} className={input} />
-          <label className="col-span-2 flex items-center gap-1.5 text-xs text-text-dim">Length
-            <input type="range" min={1} max={6} step={0.1} value={exp.outro_seconds ?? 2} onChange={(e) => set({ outro_seconds: Number(e.target.value) })} aria-label="Outro length" className="flex-1 accent-[var(--color-accent)]" />
-            <span className="w-8 tabular-nums">{secs(exp.outro_seconds, 2)}s</span>
-          </label>
-        </div>
-      </SwitchRow>
+    <div className="max-w-[640px] space-y-8">
+      <CardBlock which="intro" title="Intro" desc="Over the first moments of every clip, before the video plays on." exp={exp} set={set} />
+      <CardBlock which="outro" title="Outro" desc="Over the last moments of every clip, usually a call to action." exp={exp} set={set} />
       {(exp.intro_card || exp.outro_card) && (
-        <div className="flex flex-wrap items-center gap-4 pt-2.5 text-xs text-text-dim">
-          <label className="flex items-center gap-1.5">Text <input type="color" value={exp.card_text_color ?? '#FFFFFF'} onChange={(e) => set({ card_text_color: e.target.value })} aria-label="Card text colour" className="h-7 w-8 bg-transparent" /></label>
-          {exp.outro_card && <label className="flex items-center gap-1.5">Handle <input type="color" value={exp.card_accent ?? '#FFD43B'} onChange={(e) => set({ card_accent: e.target.value })} aria-label="Handle colour" className="h-7 w-8 bg-transparent" /></label>}
-          <label className="flex items-center gap-1.5">Darken video <input type="range" min={0} max={0.95} step={0.05} value={exp.card_dim ?? 0.64} onChange={(e) => set({ card_dim: Number(e.target.value) })} aria-label="Background darkness" className="w-24 accent-[var(--color-accent)]" /></label>
-        </div>
+        <section aria-label="Card look" className="space-y-4 border-t border-white/[0.06] pt-6">
+          <div>
+            <h4 className="text-[13px] font-semibold text-text">Card look</h4>
+            <p className="mt-0.5 text-xs leading-5 text-text-dim">Shared by both cards.</p>
+          </div>
+          <NumberControl label="Darken the video behind" value={Math.round((exp.card_dim ?? (anyText ? 0.64 : 0)) * 100)} min={0} max={95} unit="%"
+            onChange={(v) => set({ card_dim: v / 100 })} />
+          {anyText && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+              <ColorField label="Text colour" value={exp.card_text_color ?? '#FFFFFF'} onChange={(v) => set({ card_text_color: v })} />
+              {exp.outro_card && exp.outro_kind !== 'image' && <ColorField label="Handle colour" value={exp.card_accent ?? '#FFD43B'} onChange={(v) => set({ card_accent: v })} />}
+            </div>
+          )}
+        </section>
       )}
     </div>
+  );
+}
+
+function CardBlock({ which, title, desc, exp, set }: {
+  which: 'intro' | 'outro'; title: string; desc: string; exp: ExportSettings; set: (p: Partial<ExportSettings>) => void;
+}) {
+  const on = which === 'intro' ? !!exp.intro_card : !!exp.outro_card;
+  const kind = (which === 'intro' ? exp.intro_kind : exp.outro_kind) ?? 'text';
+  const img = which === 'intro' ? exp.intro_image : exp.outro_image;
+  const secs = (which === 'intro' ? exp.intro_seconds : exp.outro_seconds) ?? (which === 'intro' ? 1.6 : 2);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const input = 'h-10 w-full min-w-0 rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.1] placeholder:text-text-dim focus:ring-white/30';
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true); setErr(null);
+    try {
+      const { fileToCardImage } = await import('@/lib/cardImages');
+      const src = await fileToCardImage(file);
+      const next = { src, x: img?.x ?? 50, y: img?.y ?? 50, w: img?.w ?? 70 };
+      set(which === 'intro' ? { intro_image: next, intro_kind: 'image' } : { outro_image: next, outro_kind: 'image' });
+    } catch { setErr('That file could not be read as an image. Try a PNG or JPG.'); } finally { setBusy(false); }
+  };
+  const show = () => window.dispatchEvent(new CustomEvent('openclip:preview-seek', { detail: { at: which } }));
+  return (
+    <section aria-label={`${title} card`} className="space-y-4 border-t border-white/[0.06] pt-6 first:border-t-0 first:pt-0">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h4 className="text-[13px] font-semibold text-text">{title}</h4>
+          <p className="mt-0.5 text-xs leading-5 text-text-dim">{desc}</p>
+        </div>
+        <Switch label={`${title} card`} on={on} onChange={(v) => set(which === 'intro' ? { intro_card: v || undefined } : { outro_card: v || undefined })} />
+      </div>
+      {on && <>
+        <Pills label={`${title} card type`} value={kind} onChange={(v) => set(which === 'intro' ? { intro_kind: v === 'text' ? undefined : v } : { outro_kind: v === 'text' ? undefined : v })}
+          options={[{ value: 'text', label: 'Text' }, { value: 'image', label: 'Image' }]} />
+
+        {kind === 'text' ? (
+          which === 'intro' ? (
+            <label className="block">
+              <span className="mb-1.5 block text-xs text-text-muted">Words on the card</span>
+              <input value={exp.intro_text ?? ''} placeholder="Leave empty to use each clip’s title" onChange={(e) => set({ intro_text: e.target.value || undefined })} className={input} />
+            </label>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1.5 block text-xs text-text-muted">Call to action</span>
+                <input value={exp.outro_text ?? ''} placeholder="Follow for more" onChange={(e) => set({ outro_text: e.target.value })} className={input} />
+              </label>
+              <label className="block">
+                <span className="mb-1.5 block text-xs text-text-muted">Your handle</span>
+                <input value={exp.outro_handle ?? ''} placeholder="@yourhandle" onChange={(e) => set({ outro_handle: e.target.value })} className={input} />
+              </label>
+            </div>
+          )
+        ) : (
+          <div className="space-y-3">
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" hidden
+              onChange={(e) => { void pick(e.target.files?.[0]); e.currentTarget.value = ''; }} />
+            {img?.src ? (
+              <div className="flex items-center gap-4 rounded-xl border border-white/[0.08] p-3">
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#2a2e36_0_25%,#20232a_0_50%)] bg-[length:12px_12px]">
+                  <img src={img.src} alt="" className="max-h-full max-w-full object-contain" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-2">
+                  <button type="button" onClick={show} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 text-xs font-semibold text-text hover:bg-white/[0.12]">
+                    <Move className="h-3.5 w-3.5" /> Show on the preview
+                  </button>
+                  <p className="text-xs leading-5 text-text-dim">Drag the picture on the preview to move it; pull its corner to resize.</p>
+                  <div className="flex gap-3 text-xs">
+                    <button type="button" onClick={() => fileRef.current?.click()} className="font-medium text-text-muted underline decoration-white/25 underline-offset-2 hover:text-text">Replace</button>
+                    <button type="button" onClick={() => set(which === 'intro' ? { intro_image: undefined } : { outro_image: undefined })} className="font-medium text-text-muted underline decoration-white/25 underline-offset-2 hover:text-error">Remove</button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
+                onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files?.[0]); }}
+                className="flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed border-white/[0.14] px-4 py-6 text-center hover:border-white/25 hover:bg-white/[0.02] disabled:opacity-60">
+                {busy ? <Loader2 className="h-5 w-5 animate-spin text-text-dim" /> : <ImagePlus className="h-5 w-5 text-text-dim" />}
+                <span className="text-[13px] font-medium text-text">Choose an image</span>
+                <span className="text-xs text-text-dim">Or drop one here. PNG with a see-through background works best.</span>
+              </button>
+            )}
+            {img?.src && <NumberControl label="Size" value={img.w} min={10} max={100} unit="%" onChange={(v) => set(which === 'intro' ? { intro_image: { ...img, w: v } } : { outro_image: { ...img, w: v } })} />}
+            {err && <p role="alert" className="text-xs text-error">{err}</p>}
+          </div>
+        )}
+
+        <NumberControl label="How long it shows" value={Math.round(secs * 10) / 10} min={which === 'intro' ? 0.8 : 1} max={which === 'intro' ? 5 : 6} step={0.1} unit="s"
+          onChange={(v) => set(which === 'intro' ? { intro_seconds: v } : { outro_seconds: v })} />
+      </>}
+    </section>
   );
 }
 
@@ -274,10 +407,8 @@ export function MusicChoice() {
   const tracks = project ? (project.music_tracks ?? []) : draftMusic;
   if (tracks.length < 2) return null;
   return (
-    <div role="radiogroup" aria-label="Which music each clip gets" className="flex flex-wrap gap-1.5">
-      <button type="button" role="radio" aria-checked={exp.music_pick !== 'one'} onClick={() => set({ music_pick: undefined })} className={chip(exp.music_pick !== 'one')}>AI picks per clip</button>
-      <button type="button" role="radio" aria-checked={exp.music_pick === 'one'} onClick={() => set({ music_pick: 'one' })} className={chip(exp.music_pick === 'one')}>Same for all</button>
-    </div>
+    <Pills label="Which music each clip gets" value={exp.music_pick === 'one' ? 'one' : 'ai'} onChange={(v) => set({ music_pick: v === 'one' ? 'one' : undefined })}
+      options={[{ value: 'ai', label: 'AI picks for each clip' }, { value: 'one', label: 'Same track on every clip' }]} />
   );
 }
 
@@ -328,21 +459,27 @@ export function KitStatus({ className }: { className?: string }) {
     );
   }
   return (
-    <div className={cn('rounded-lg bg-warning/[.08] px-3 py-2 ring-1 ring-warning/25', className)} role="status">
-      <p className="text-xs text-text-muted">
-        <span className="font-semibold text-text">{info.name}</span> with {changes.length} {changes.length === 1 ? 'change' : 'changes'}: not the kit’s default settings
-      </p>
-      <p className="mt-0.5 truncate text-[11px] text-text-dim" title={changes.join(', ')}>{changes.join(' · ')}</p>
-      <div className="mt-1.5 flex flex-wrap gap-3">
-        <button type="button" disabled={busy} onClick={() => void reset()} className="inline-flex items-center gap-1 text-xs font-medium text-text hover:text-accent disabled:opacity-50">
-          <RotateCcw className="h-3 w-3" /> Back to the kit
-        </button>
-        {t && (
-          <button type="button" disabled={busy} onClick={() => void save()} className="inline-flex items-center gap-1 text-xs font-medium text-text hover:text-accent disabled:opacity-50">
-            <Save className="h-3 w-3" /> Save into “{t.name}”
+    <details className={cn('group rounded-lg border border-white/[0.08] text-xs', className)}>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 [&::-webkit-details-marker]:hidden" role="status">
+        <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-warning" />
+        <span className="min-w-0 flex-1 text-text-muted">
+          <span className="font-semibold text-text">{info.name}</span>, changed in {changes.length} {changes.length === 1 ? 'place' : 'places'}
+          <span className="ml-1.5 text-text-dim underline decoration-white/20 underline-offset-2 group-open:hidden">See what</span>
+        </span>
+        <span className="flex shrink-0 flex-wrap items-center gap-3">
+          <button type="button" disabled={busy} onClick={(e) => { e.preventDefault(); void reset(); }} className="inline-flex items-center gap-1 font-medium text-text hover:text-accent disabled:opacity-50">
+            <RotateCcw className="h-3 w-3" /> Back to the kit
           </button>
-        )}
-      </div>
-    </div>
+          {t && (
+            <button type="button" disabled={busy} onClick={(e) => { e.preventDefault(); void save(); }} className="inline-flex items-center gap-1 font-medium text-text hover:text-accent disabled:opacity-50">
+              <Save className="h-3 w-3" /> Save into “{t.name}”
+            </button>
+          )}
+        </span>
+      </summary>
+      <ul className="flex flex-wrap gap-1.5 border-t border-white/[0.06] px-3 py-2.5">
+        {changes.map((c) => <li key={c} className="rounded-md bg-white/[0.06] px-2 py-0.5 text-text-muted">{c}</li>)}
+      </ul>
+    </details>
   );
 }

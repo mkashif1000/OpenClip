@@ -617,41 +617,41 @@ export const ClipTimeline = memo(function ClipTimeline({
   return (
     // touch-action: pan-y keeps vertical page scrolling on phones while letting
     // horizontal finger drags (trim, scrub, move B-roll) reach our handlers.
-    <div ref={containerRef} className="rounded-2xl glass p-3 hairline-top touch-pan-y select-none">
+    <div ref={containerRef} className="touch-pan-y select-none px-3 pb-3 pt-2">
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold text-text-dim">
+          <span className="text-[13px] font-semibold text-text">
             Timeline
           </span>
-          <span className="text-xs text-text-muted font-mono" title={showCuts ? 'Length before cuts' : 'Length after cuts'}>
-            {(showCuts ? clipDur : Math.max(0, W(clipEnd) - W(clipStart))).toFixed(1)}s
+          <span className="text-xs tabular-nums text-text-dim" title={showCuts ? 'Length before cuts' : 'Length after cuts'}>
+            {(showCuts ? clipDur : Math.max(0, W(clipEnd) - W(clipStart))).toFixed(1)} s
           </span>
         </div>
         <div className="flex items-center gap-1">
           {(cutRanges?.length ?? 0) > 0 && (
             <button type="button" onClick={() => setShowCuts((v) => !v)} aria-pressed={showCuts}
               title={showCuts ? 'Hide the removed parts (pieces join up)' : 'Show the removed parts in red'}
-              className={cn('mr-1 rounded-lg border px-2 py-1 text-[11px]', showCuts ? 'border-error/40 bg-error/15 text-text' : 'border-white/8 bg-white/4 text-text-muted hover:text-text')}>
+              className={cn('mr-1 h-8 rounded-lg px-2.5 text-xs font-medium ring-1', showCuts ? 'bg-error/10 text-text ring-error/40' : 'text-text-muted ring-white/[0.1] hover:text-text')}>
               {showCuts ? 'Showing cuts' : 'Show cuts'}
             </button>
           )}
           {/* Zoom: a slider (left edge stays put) and Fit. The mouse wheel zooms around the cursor. */}
-          <div className="mr-1 flex items-center gap-1.5 rounded-lg border border-white/8 bg-white/4 px-2 py-1">
+          <div className="mr-1 flex h-8 items-center gap-2 rounded-lg bg-white/[0.04] px-2.5 ring-1 ring-white/[0.08]">
             <input type="range" min={0} max={1} step={0.01} aria-label="Zoom"
               value={Math.log(zoom / MIN_ZOOM) / Math.log(MAX_ZOOM / MIN_ZOOM)}
               onChange={(e) => zoomAround(MIN_ZOOM * Math.pow(MAX_ZOOM / MIN_ZOOM, Number(e.target.value)), railStart, 0)}
               className="w-20 accent-[var(--color-accent)] sm:w-28" />
-            <span className="w-8 text-right font-mono text-[10px] text-text-dim">{zoom.toFixed(1)}×</span>
-            <button onClick={fitTimeline} title="Fit the whole clip" className="flex items-center gap-1 rounded px-1 text-[11px] text-text-muted hover:text-text">
+            <span className="w-8 text-right text-[11px] tabular-nums text-text-dim">{zoom.toFixed(1)}×</span>
+            <button onClick={fitTimeline} title="Fit the whole clip" className="flex items-center gap-1 rounded px-1 text-xs text-text-muted hover:text-text">
               <Maximize2 className="h-3 w-3" /> Fit
             </button>
           </div>
           <button
             onClick={onBrollAdd}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 text-text text-[13px] font-medium border border-white/10"
+            className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05]"
           >
-            <Plus className="w-3 h-3" />
-            B-roll
+            <Plus className="h-3.5 w-3.5" />
+            Add B-roll
           </button>
         </div>
       </div>
@@ -785,7 +785,7 @@ export const ClipTimeline = memo(function ClipTimeline({
           })}
           {!brolls.length && (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-text-dim">
-              No B-roll yet · tap "+ B-roll"
+              No B-roll yet. Press Add B-roll, or drag a picture or video from your library.
             </div>
           )}
           {!!brolls.length && !brolls.some((b) => (b.track ?? 0) === track) && (
@@ -1028,15 +1028,15 @@ export const ClipTimeline = memo(function ClipTimeline({
               className="absolute -top-1.5 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-soft cursor-grab active:cursor-grabbing pointer-events-auto ring-2 ring-black/30"
               title="Drag to scrub"
             />
-            <span ref={needleTimeRef} className="pointer-events-none absolute -top-2 left-2.5 rounded bg-white px-1 font-mono text-[9px] font-semibold leading-4 text-black" />
+            <span ref={needleTimeRef} className="pointer-events-none absolute -top-2 left-2.5 rounded bg-white px-1 text-[10px] font-semibold tabular-nums leading-4 text-black" />
           </div>
         )}
       </div>
 
       {/* Footer: where the clip sits in the video, the playhead, and the shortcuts */}
       <div className="mt-2 flex items-center justify-between gap-3 text-xs text-text-dim sm:ml-[86px]">
-        <span className="font-mono" title="Where this clip sits in the full video">Source {clipStart.toFixed(1)}–{clipEnd.toFixed(1)} s</span>
-        <span ref={readoutRef} className="font-mono text-text-muted" />
+        <span className="tabular-nums" title="Where this clip sits in the full video">From {clipStart.toFixed(1)} to {clipEnd.toFixed(1)} s of the video</span>
+        <span ref={readoutRef} className="tabular-nums text-text-muted" />
         <details className="relative">
           <summary className="flex cursor-pointer list-none items-center gap-1 rounded px-1 hover:text-text [&::-webkit-details-marker]:hidden" title="Shortcuts"><HelpCircle className="h-3.5 w-3.5" /> Shortcuts</summary>
           <div className="absolute bottom-full right-0 z-40 mb-1 w-64 rounded-lg bg-panel p-3 text-[11px] leading-5 text-text-muted shadow-xl ring-1 ring-white/10">

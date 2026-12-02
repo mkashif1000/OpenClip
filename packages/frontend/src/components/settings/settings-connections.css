@@ -408,3 +408,39 @@
     transform: none;
   }
 }
+
+/* ── Polish (sidebar API keys page and Settings): one border, no icon tiles,
+   key field with its show button inside and Save beside it. ── */
+.settings-connections-heading { margin-bottom: 14px; }
+.settings-connections-heading h2 { font-size: 18px; letter-spacing: -0.02em; margin-bottom: 4px; }
+.settings-connections-heading p { max-width: 65ch; }
+.settings-provider-card { background: transparent; border-color: rgba(236, 238, 242, 0.08); }
+.settings-provider-glyph { flex-shrink: 0; color: var(--color-text-dim); }
+.settings-provider-status { padding: 0; border: 0; border-radius: 0; font-size: 12px; color: var(--color-text-dim); }
+.settings-provider-status-saved { background: transparent; color: var(--color-success); }
+.settings-provider-input-group { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; position: relative; }
+.settings-provider-input { padding-right: 44px; border-color: rgba(236, 238, 242, 0.12); border-radius: 8px; background: var(--color-input); font-family: inherit; caret-color: var(--color-accent); }
+.settings-provider-input:focus { outline: none; border-color: rgba(236, 238, 242, 0.3); }
+.settings-provider-reveal { position: absolute; top: 0; right: calc(var(--save-w, 72px) + 8px); width: 40px; min-height: 44px; border: 0; background: transparent; color: var(--color-text-dim); }
+.settings-provider-reveal:hover { color: var(--color-text); }
+.settings-provider-save { width: 72px; padding: 0; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.settings-provider-save:hover:not(:disabled) { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
+.settings-provider-save:disabled { border-color: transparent; background: rgba(236, 238, 242, 0.06); color: var(--color-text-dim); }
+.settings-provider-remove { min-height: 36px; padding: 0 2px; border: 0; background: transparent; color: var(--color-text-muted); text-decoration: underline; text-decoration-color: var(--color-text-dim); text-underline-offset: 3px; }
+.settings-provider-remove:hover { color: var(--color-error); }
+.settings-provider-actions { margin-top: 4px; }
+.settings-provider-link { min-height: 36px; }
+.settings-provider-offer { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; padding-top: 4px; border-top-color: rgba(236, 238, 242, 0.06); }
+.settings-provider-offer span { font-size: 12px; color: var(--color-text-dim); }
+.settings-connections-footnote { margin-top: 12px; color: var(--color-text-dim); }
+
+/* If a browser still autofills a key field, keep it looking like the app. */
+.settings-provider-input:-webkit-autofill,
+.settings-provider-input:-webkit-autofill:hover,
+.settings-provider-input:-webkit-autofill:focus,
+#or-key:-webkit-autofill,
+#or-key:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-text);
+  box-shadow: 0 0 0 1000px var(--color-input) inset;
+  transition: background-color 9999s ease-out 0s;
+}

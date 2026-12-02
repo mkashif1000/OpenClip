@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CornerDownLeft, Search } from 'lucide-react';
+import { CornerDownLeft, Search, House, FolderOpen, Film, Scissors, Images, Palette, Cpu, KeyRound, Download, Settings, type LucideIcon } from 'lucide-react';
 import { goTo, type Where } from '@/lib/navigate';
 import { useProxyStore } from '@/services/previewProxy';
 import { cn } from '@/lib/cn';
@@ -60,6 +60,7 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [i, setI] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -77,36 +78,71 @@ export function CommandPalette() {
     if (e.go === 'preview') { goTo({ tab: 'edit' }); const st = useProxyStore.getState(); st.setQuality(st.quality === 'smooth' ? 'full' : 'smooth'); return; }
     goTo(e.go);
   };
+  // Results grouped by area, in the order the areas first appear; the
+  // keyboard moves through them as one list.
+  const groups: Array<{ area: string; items: Array<{ e: Entry; k: number }> }> = [];
+  list.forEach((e, k) => {
+    const area = areaOf(e);
+    let g = groups.find((x) => x.area === area);
+    if (!g) { g = { area, items: [] }; groups.push(g); }
+    g.items.push({ e, k });
+  });
+  const order = groups.flatMap((g) => g.items.map((x) => x.e));
+  const sel = order[i];
+  useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }); }, [i]);
+
   return open ? createPortal(
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/60 p-3 pt-[12vh] backdrop-blur-sm" onPointerDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-      <div role="dialog" aria-modal="true" aria-label="Search settings" className="w-full max-w-[560px] overflow-hidden rounded-2xl bg-panel shadow-2xl ring-1 ring-white/10">
-        <label className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-3">
-          <Search className="h-4 w-4 text-text-dim" aria-hidden="true" />
-          <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }} placeholder="Search settings: vignette, captions font, music…" aria-label="Search settings"
+    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/65 p-3 pt-[12vh]" onPointerDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
+      <div role="dialog" aria-modal="true" aria-label="Search settings" className="flex max-h-[72vh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-panel shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
+        <label className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4">
+          <Search className="h-[18px] w-[18px] text-text-dim" aria-hidden="true" />
+          <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setI(0); }} placeholder="Search settings, like caption font or music" aria-label="Search settings"
             onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setI((v) => Math.min(list.length - 1, v + 1)); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); setI((v) => Math.min(order.length - 1, v + 1)); }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setI((v) => Math.max(0, v - 1)); }
-              else if (e.key === 'Enter' && list[i]) run(list[i]);
+              else if (e.key === 'Enter' && sel) run(sel);
               else if (e.key === 'Escape') setOpen(false);
             }}
-            className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-dim" />
-          <kbd className="rounded bg-white/5 px-1.5 py-0.5 text-[10px] text-text-dim">Esc</kbd>
+            className="min-w-0 flex-1 bg-transparent text-[15px] text-text caret-accent outline-none placeholder:text-text-dim focus:outline-none focus-visible:outline-none" />
+          <button type="button" onClick={() => setOpen(false)} className="rounded-md px-1.5 py-0.5 text-[11px] text-text-dim ring-1 ring-white/10 hover:text-text">Esc</button>
         </label>
-        <ul role="listbox" aria-label="Results" className="max-h-[52vh] overflow-y-auto p-1.5">
-          {list.map((e, k) => (
-            <li key={e.label} role="option" aria-selected={k === i}>
-              <button type="button" onMouseEnter={() => setI(k)} onClick={() => run(e)}
-                className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left', k === i ? 'bg-white/[0.07]' : '')}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm text-text">{e.label}</span>
-                  <span className="block truncate text-[11px] text-text-dim">{e.where}</span>
-                </span>
-                {k === i && <CornerDownLeft className="h-3.5 w-3.5 text-text-dim" />}
-              </button>
-            </li>
-          ))}
-          {!list.length && <li className="px-3 py-6 text-center text-sm text-text-dim">Nothing called “{q}”. Try another word.</li>}
-        </ul>
+        <div ref={listRef} role="listbox" aria-label="Results" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          {groups.map((g) => {
+            const Icon = AREA_ICON[g.area] ?? Settings;
+            return (
+              <div key={g.area} role="group" aria-label={g.area}>
+                <p className="px-3 pb-1 pt-3 text-xs text-text-dim">{g.area}</p>
+                {g.items.map(({ e }) => {
+                  const k = order.indexOf(e);
+                  const on = k === i;
+                  const detail = detailOf(e);
+                  return (
+                    <button key={e.label} type="button" role="option" aria-selected={on} onMouseMove={() => setI(k)} onClick={() => run(e)}
+                      className={cn('flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left', on ? 'bg-white/[0.07]' : '')}>
+                      <Icon className={cn('h-4 w-4 shrink-0', on ? 'text-accent' : 'text-text-dim')} strokeWidth={1.9} aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate text-sm text-text">{e.label}</span>
+                      {detail && <span className="hidden shrink-0 text-xs text-text-dim sm:inline">{detail}</span>}
+                      <CornerDownLeft className={cn('h-3.5 w-3.5 shrink-0 text-text-dim', on ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {!order.length && <p className="px-3 py-10 text-center text-sm text-text-muted">Nothing matches “{q}”. Try another word, like captions, music or logo.</p>}
+        </div>
+        <div className="hidden shrink-0 items-center gap-4 border-t border-white/[0.07] px-4 py-2.5 text-xs text-text-dim sm:flex">
+          <span className="flex items-center gap-1.5"><kbd className="rounded px-1 ring-1 ring-white/10">↑</kbd><kbd className="rounded px-1 ring-1 ring-white/10">↓</kbd> to move</span>
+          <span className="flex items-center gap-1.5"><kbd className="rounded px-1 ring-1 ring-white/10">Enter</kbd> to open</span>
+          <span className="ml-auto">Ctrl K opens this anywhere</span>
+        </div>
       </div>
     </div>, document.body) : null;
 }
+
+const AREA_ICON: Record<string, LucideIcon> = {
+  Home: House, Projects: FolderOpen, Project: Film, Edit: Scissors, Library: Images, 'Brand kit': Palette, Models: Cpu, 'API keys': KeyRound, Export: Download, Settings,
+};
+/** "Brand kit → Captions → Text" → area "Brand kit"; detail "Captions, Text". */
+function areaOf(e: Entry): string { return e.where.split(' → ')[0]; }
+function detailOf(e: Entry): string { return e.where.split(' → ').slice(1).join(', '); }

@@ -183,7 +183,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
       </SoundDrop>
 
       <SoundDrop title="Sound effects" open={!placed.length || !!replacingItem} id="sfx-library">
-        <label className="flex items-center gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 ring-1 ring-white/10 focus-within:ring-white/30">
+        <label className="flex h-9 items-center gap-2 rounded-lg bg-input px-2.5 ring-1 ring-white/[0.08] focus-within:ring-white/30">
           <Search className="h-3.5 w-3.5 shrink-0 text-text-dim" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={`Search ${catalog?.sounds.length ?? 320} sounds: whoosh, pop, money, typing…`}
             aria-label="Search sounds" className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-dim" />
@@ -192,7 +192,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
           <div role="tablist" aria-label="Sound categories" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
             {[{ id: 'popular', label: 'Popular' }, ...(catalog?.categories ?? [])].map((c) => (
               <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} onClick={() => setCat(c.id)}
-                className={cn('shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium ring-1', cat === c.id ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text')}>{c.label}</button>
+                className={cn('shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium', cat === c.id ? 'bg-white/[0.12] text-text' : 'text-text-muted hover:text-text')}>{c.label}</button>
             ))}
           </div>
         )}
@@ -246,8 +246,8 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
 /** A titled dropdown in the Sounds panel. */
 export function SoundDrop({ title, open, children, id }: { title: string; open?: boolean; children: React.ReactNode; id?: string }) {
   return (
-    <details open={open} data-drop={id} className="group rounded-xl bg-white/[.02] ring-1 ring-white/[.07]">
-      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-text hover:bg-white/[.03] [&::-webkit-details-marker]:hidden">
+    <details open={open} data-drop={id} className="group rounded-xl border border-white/[0.08]">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-[13px] font-semibold text-text hover:bg-white/[0.03] [&::-webkit-details-marker]:hidden">
         {title}<ChevronDown className="h-3.5 w-3.5 text-text-dim transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-2 px-3 pb-3">{children}</div>

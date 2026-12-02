@@ -12,7 +12,8 @@ import { DEFAULT_CAM_BOX, layoutSegmentAt } from '@viral-clipper/shared/renderin
 import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { clipTexts, textsPatch } from '@/lib/clipExtras';
-import type { ClipEdits } from '@/types';
+import type { CardImage, ClipEdits } from '@/types';
+import { cardImage } from '@/lib/cardImages';
 
 /**
  * Grab, move and resize every element right on the preview (title, captions,
@@ -26,12 +27,13 @@ type Target =
   | { kind: 'logo' }
   | { kind: 'label'; id: string }
   | { kind: 'lowerThird'; id: string }
-  | { kind: 'camBox' };
+  | { kind: 'camBox' }
+  | { kind: 'card'; which: 'intro' | 'outro' };
 type Box = { target: Target; label: string; cx: number; cy: number; w: number; h: number };
 
 const REF_H = 1080;
 
-export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'studio', clip, relTime = 0, logo = null, showCamBox }: {
+export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'studio', clip, relTime = 0, logo = null, showCamBox, durationSec }: {
   hasTitle: boolean;
   /** This clip shows its title even though the template has titles off. */
   titleOn?: boolean;
@@ -45,6 +47,8 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
   logo?: { x: number; y: number; size: number; ratio: number } | null;
   /** Force showing the floating camera box handle (e.g. when previewing Gameplay/Screen Share). */
   showCamBox?: boolean;
+  /** Length of what is playing, so the outro image's handle shows over the end card. */
+  durationSec?: number;
 }) {
   const styles = useStyleStore((s) => s.styles);
   const setTitle = useStyleStore((s) => s.setTitleStyle);
@@ -161,10 +165,25 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     boxes.push({ target: { kind: 'logo' }, label: 'Logo', cx: logo.x / 100, cy: logo.y / 100, w, h: w * aspect * logo.ratio });
   }
 
+  // Image intro/outro cards: move and resize the picture while paused on the card.
+  const clipLen = durationSec ?? (clip && clip.end_time != null ? clip.end_time - clip.start_time : null);
+  for (const which of ['intro', 'outro'] as const) {
+    const isOn = which === 'intro' ? e.intro_card && e.intro_kind === 'image' : e.outro_card && e.outro_kind === 'image';
+    const img = which === 'intro' ? e.intro_image : e.outro_image;
+    if (!isOn || !img?.src) continue;
+    const sec = which === 'intro' ? e.intro_seconds ?? 1.6 : e.outro_seconds ?? 2;
+    const showing = which === 'intro' ? relTime < sec : clipLen != null && relTime > clipLen - sec;
+    if (!showing) continue;
+    const bmp = cardImage(img.src);
+    const w = img.w / 100;
+    boxes.push({ target: { kind: 'card', which }, label: which === 'intro' ? 'Intro image' : 'Outro image', cx: img.x / 100, cy: img.y / 100, w, h: w * aspect * (bmp ? bmp.height / bmp.width : 1) });
+  }
+
   const keyOf = (b: Box) => (
     b.target.kind === 'label' ? `label:${b.target.id}`
     : b.target.kind === 'text' ? `text:${b.target.id}`
     : b.target.kind === 'lowerThird' ? `lt:${b.target.id}`
+    : b.target.kind === 'card' ? `card:${b.target.which}`
     : b.target.kind
   );
   const liveClip = () => (clip?.clip_id ? useClipStore.getState().clips.find((x) => x.clip_id === clip.clip_id) ?? null : null);
@@ -179,6 +198,12 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     if (!c) return;
     const items = (c.edits?.lowerThirds ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o));
     void useClipStore.getState().updateClipEdits(c.clip_id, { lowerThirds: items });
+  };
+  const setCard = (which: 'intro' | 'outro', patch: Partial<CardImage>) => {
+    const ex = useStyleStore.getState().styles.export;
+    const cur = which === 'intro' ? ex.intro_image : ex.outro_image;
+    if (!cur) return;
+    setExp(which === 'intro' ? { intro_image: { ...cur, ...patch } } : { outro_image: { ...cur, ...patch } });
   };
   const setLogo = (patch: { x?: number; y?: number; size?: number }) => {
     const p = useProjectStore.getState().currentProject;
@@ -212,6 +237,7 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
         else if (d.box.target.kind === 'text') setText(d.box.target.id, { x: px, y: clamp(py, 3, 97) });
         else if (d.box.target.kind === 'lowerThird') setLowerThird(d.box.target.id, { x: px, y: clamp(py, 5, 95) });
         else if (d.box.target.kind === 'logo') setLogo({ x: px, y: py });
+        else if (d.box.target.kind === 'card') setCard(d.box.target.which, { x: px, y: py });
         else if (d.box.target.kind === 'camBox') {
           const cur = st.export.cam_box ?? DEFAULT_CAM_BOX;
           setExp({ cam_box: { ...cur, x: Math.round(clamp(p.x + mx * 100, 8, 92)), y: Math.round(clamp(p.y + my * 100, 6, 94)) } });
@@ -224,7 +250,7 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
         }
       } else {
         // Corner drag: texts, logos, lower thirds and camera boxes grow with width (steadier than short height).
-        const wide = d.box.target.kind === 'text' || d.box.target.kind === 'logo' || d.box.target.kind === 'lowerThird' || d.box.target.kind === 'camBox';
+        const wide = d.box.target.kind === 'text' || d.box.target.kind === 'logo' || d.box.target.kind === 'lowerThird' || d.box.target.kind === 'camBox' || d.box.target.kind === 'card';
         const k = clamp(wide ? (d.box.w + dx * 2) / d.box.w : (d.box.h + dy * 2) / d.box.h, 0.3, 4);
         const start = d.start as number;
         const size = Math.round(clamp(start * k, 8, 260));
@@ -232,6 +258,7 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
         else if (d.box.target.kind === 'text') setText(d.box.target.id, { scale: Math.round(clamp(start * k, 30, 300)) / 100 });
         else if (d.box.target.kind === 'lowerThird') setLowerThird(d.box.target.id, { scale: Math.round(clamp(start * k, 40, 250)) / 100 });
         else if (d.box.target.kind === 'logo') setLogo({ size: Math.round(clamp(start * k, 3, 90) * 10) / 10 });
+        else if (d.box.target.kind === 'card') setCard(d.box.target.which, { w: Math.round(clamp(start * k, 10, 100)) });
         else if (d.box.target.kind === 'camBox') {
           const cur = st.export.cam_box ?? DEFAULT_CAM_BOX;
           setExp({ cam_box: { ...cur, w: Math.round(clamp(start * k, 18, 80)) } });
@@ -257,7 +284,9 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     const curLt = b.target.kind === 'lowerThird' && c ? (c.edits?.lowerThirds ?? []).find((o) => b.target.kind === 'lowerThird' && o.id === b.target.id) : undefined;
     const curLogo = useProjectStore.getState().currentProject?.logo_config ?? useStyleStore.getState().draftLogo;
     const curCam = st.export.cam_box ?? DEFAULT_CAM_BOX;
-    const start = b.target.kind === 'title' ? st.title.font_size ?? 32
+    const curCard = b.target.kind === 'card' ? (b.target.which === 'intro' ? st.export.intro_image : st.export.outro_image) : undefined;
+    const start = b.target.kind === 'card' ? curCard?.w ?? 60
+      : b.target.kind === 'title' ? st.title.font_size ?? 32
       : b.target.kind === 'text' ? Math.round((curText?.scale ?? 1) * 100)
       : b.target.kind === 'lowerThird' ? Math.round((curLt?.scale ?? 1) * 100)
       : b.target.kind === 'logo' ? curLogo?.size ?? 15
@@ -270,7 +299,8 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     const capBaseY = st.subtitle.position === 'bottom' || !st.subtitle.position
       ? (st.subtitle.margin_v ?? 380)
       : Math.round((1 - b.cy) * REF_H);
-    const pos = b.target.kind === 'title' ? { x: st.title.position_x ?? 50, y: st.title.position_y ?? 20 }
+    const pos = b.target.kind === 'card' ? { x: curCard?.x ?? 50, y: curCard?.y ?? 50 }
+      : b.target.kind === 'title' ? { x: st.title.position_x ?? 50, y: st.title.position_y ?? 20 }
       : b.target.kind === 'text' ? { x: curText?.x ?? 50, y: curText?.y ?? 50 }
       : b.target.kind === 'lowerThird' ? { x: curLt?.x ?? Math.round(b.cx * 100), y: curLt?.y ?? 72 }
       : b.target.kind === 'logo' ? { x: curLogo?.x ?? 50, y: curLogo?.y ?? 85 }
@@ -281,6 +311,7 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
   };
 
   const editAction = (b: Box) => {
+    if (b.target.kind === 'card') return { tab: 'style' as const, studio: 'intro' };
     if (context === 'edit') {
       if (b.target.kind === 'logo' || b.target.kind === 'label') return { tool: 'brand' };
       if (b.target.kind === 'captions') return { tool: 'captions' };

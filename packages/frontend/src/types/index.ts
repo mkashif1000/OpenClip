@@ -183,6 +183,14 @@ export interface ClipEdits {
   hookDisabled?: boolean;
 }
 
+/** An image intro or outro card: the picture (data URL), its centre (% of the frame) and width (% of the frame width). */
+export interface CardImage {
+  src: string;
+  x: number;
+  y: number;
+  w: number;
+}
+
 export interface ClipData {
   clip_id: string;
   index: number;
@@ -479,6 +487,12 @@ export interface ExportSettings {
   card_text_color?: string;
   card_accent?: string;
   card_dim?: number;
+  /** Each card is text (the default) or your own image. */
+  intro_kind?: 'text' | 'image';
+  outro_kind?: 'text' | 'image';
+  /** The image for an image card: a small data URL (kept in the kit) and where it sits. */
+  intro_image?: CardImage;
+  outro_image?: CardImage;
   /** Fade in/out and a short dip to black around B-roll. */
   fade_transitions?: boolean;
   /** Synthesised pops on emoji and whooshes on zoom punches. */
@@ -732,6 +746,7 @@ export const KIT_EXPORT_KEYS = [
   'auto_zoom', 'keyword_highlight', 'auto_emoji', 'censor_captions', 'censor_bleep', 'sound_effects',
   'text_labels', 'caption_watermark',
   'intro_card', 'intro_text', 'intro_seconds', 'outro_card', 'outro_text', 'outro_handle', 'outro_seconds', 'card_text_color', 'card_accent', 'card_dim',
+  'intro_kind', 'outro_kind', 'intro_image', 'outro_image',
   'auto_translate', 'music_pick',
   'gameplay_cam', 'screen_cam', 'cam_box', 'screen_cam_share', 'layout_divider',
   'auto_hook', 'narrative_clip',

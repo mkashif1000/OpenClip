@@ -11,6 +11,7 @@ import { applyBrandKit } from '@/lib/brandKit';
 import { loadTemplateOverride } from '@/lib/templateOverrides';
 import type { StyleConfig, Template } from '@/types';
 import { cn } from '@/lib/cn';
+import { Pills } from '@/components/ui/choice';
 import type { StudioHistory } from './useStudioHistory';
 
 
@@ -82,33 +83,24 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
     <div className="space-y-4">
       {about && <AboutTemplate name={about.name} blurb={about.blurb} styles={about.styles} layout={about.layout} onClose={() => setAbout(null)}
         onCustomize={onCustomize ? () => { const a = about; setAbout(null); void customize(a.id, a.apply); } : undefined} />}
-      <div role="radiogroup" aria-label="Show kits for" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
-        {FILTERS.map(([k, l]) => (
-          <button key={k} type="button" role="radio" aria-checked={filter === k} onClick={() => setFilter(k)}
-            className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium', filter === k ? 'bg-white text-black' : 'text-text-muted ring-1 ring-white/10 hover:text-text')}>{l}</button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h4 className="text-[13px] font-semibold text-text">All brand kits</h4>
+          <p className="mt-0.5 text-xs leading-5 text-text-dim">Click one to use it. It fills in every setting; change anything afterwards.</p>
+        </div>
+        <Pills<typeof filter> label="Show kits for" value={filter} onChange={(v) => setFilter(v)} options={FILTERS.map(([k, l]) => ({ value: k, label: l }))} />
       </div>
       {note && <p role={note.error ? 'alert' : 'status'} className={cn('flex items-center gap-1.5 text-xs', note.error ? 'text-error' : 'text-success')}>{!note.error && <Check className="h-3.5 w-3.5" />}{note.text}</p>}
 
-      {onNew && (filter === 'all' || filter === 'yours') && (
-        <button type="button" onClick={onNew}
-          className="flex w-full items-center gap-3 rounded-xl border border-dashed border-white/20 bg-white/[.02] p-3 text-left hover:border-accent/60 hover:bg-accent/5">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-black"><Plus className="h-5 w-5" /></span>
-          <span className="min-w-0">
-            <span className="block text-sm font-semibold text-text">Create a brand kit</span>
-            <span className="block text-xs text-text-dim">Start from plain settings, set captions, text, logo, layouts and automatic edits, then save it.</span>
-          </span>
-        </button>
-      )}
-
       {saved.length > 0 && (filter === 'all' || filter === 'yours') && (
         <section aria-labelledby="tpl-yours" className="space-y-2">
-          {filter === 'all' && <h3 id="tpl-yours" className="text-xs font-semibold uppercase tracking-wide text-text-dim">Yours</h3>}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
+          {filter === 'all' && <h3 id="tpl-yours" className="text-xs text-text-dim">Your kits</h3>}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-3 gap-y-4">
+            {onNew && <NewKitTile onNew={onNew} />}
             {saved.map((t) => {
               const id = `saved:${t.template_id}`;
               return (
-                <div key={t.template_id} className="relative min-w-0">
+                <div key={t.template_id} className="group/card relative min-w-0">
                   <TemplateGalleryCard template={asCard(t)} onClick={() => applySaved(t)} selected={current === id} label={`Use ${t.name}`} />
                   <CardMenu name={t.name} items={[
                     ...(onCustomize ? [['Customize', () => void customize(id, () => applySaved(t))] as MenuItem] : []),
@@ -145,10 +137,11 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
 
       {filter !== 'yours' && (
         <section aria-label="Ready-made templates" className="space-y-2">
-          {filter === 'all' && saved.length > 0 && <h3 className="text-xs font-semibold uppercase tracking-wide text-text-dim">Ready-made</h3>}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5">
+          {filter === 'all' && saved.length > 0 && <h3 className="text-xs text-text-dim">Premade kits</h3>}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-x-3 gap-y-4">
+            {onNew && !saved.length && filter === 'all' && <NewKitTile onNew={onNew} />}
             {showPremade.map((t) => (
-              <div key={t.id} className="relative min-w-0">
+              <div key={t.id} className="group/card relative min-w-0">
                 <TemplateGalleryCard template={t} onClick={() => applyPremade(t)} selected={current === t.id} />
                 <CardMenu name={t.name} items={[
                   ...(onCustomize ? [['Customize', () => void customize(t.id, () => applyPremade(t))] as MenuItem] : []),
@@ -162,7 +155,7 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
         </section>
       )}
 
-      <div className="flex flex-wrap gap-x-4 gap-y-2 border-t border-white/[0.07] pt-3 text-xs">
+      <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-white/[0.06] pt-4 text-xs">
         <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => void importFile(e.target.files?.[0])} />
         <button type="button" onClick={() => fileRef.current?.click()} className="flex items-center gap-1.5 text-text-muted hover:text-text"><Upload className="h-3.5 w-3.5" /> Import a brand kit file</button>
         <button type="button" onClick={() => void pasteCode()} className="flex items-center gap-1.5 text-text-muted hover:text-text"><ClipboardPaste className="h-3.5 w-3.5" /> Paste a code</button>
@@ -173,6 +166,19 @@ export function TemplatesPanel({ history, onNew, onCustomize }: { history: Studi
 }
 
 type MenuItem = [string, () => unknown, boolean?];
+
+/** The first tile: start a new kit from plain settings. */
+function NewKitTile({ onNew }: { onNew: () => void }) {
+  return (
+    <button type="button" onClick={onNew} className="group flex min-w-0 flex-col gap-2 text-left focus-visible:outline-none">
+      <span className="flex aspect-[9/16] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/[0.16] px-3 text-center transition-colors group-hover:border-white/30 group-hover:bg-white/[0.02] group-focus-visible:ring-2 group-focus-visible:ring-accent">
+        <Plus className="h-6 w-6 text-text-muted" />
+        <span className="text-xs leading-5 text-text-dim">Start from plain settings and save it as your own.</span>
+      </span>
+      <span className="truncate text-[13px] font-medium text-text-muted group-hover:text-text">New brand kit</span>
+    </button>
+  );
+}
 
 /** The ⋯ on a template card: settings, update, reset, and (for yours) rename, share, delete. */
 function CardMenu({ name, items }: { name: string; items: MenuItem[] }) {
@@ -187,11 +193,11 @@ function CardMenu({ name, items }: { name: string; items: MenuItem[] }) {
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
   return (
-    <div ref={ref} className="absolute left-1.5 top-1.5 z-10">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${name}`} title="Settings, update, reset…" onClick={() => setOpen((v) => !v)}
-        className="rounded-md bg-black/60 p-1 text-white/85 backdrop-blur hover:bg-black/80"><MoreHorizontal className="h-4 w-4" /></button>
+    <div ref={ref} className={cn('absolute left-2 top-2 z-10 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:focus-within:opacity-100', open && '[@media(hover:hover)]:opacity-100')}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`More for ${name}`} title="More: customize, about, update…" onClick={() => setOpen((v) => !v)}
+        className="flex h-7 w-7 items-center justify-center rounded-md bg-black/70 text-white/90 hover:bg-black/90"><MoreHorizontal className="h-4 w-4" /></button>
       {open && (
-        <div role="menu" className="absolute left-0 z-20 mt-1 w-52 rounded-lg bg-panel p-1 shadow-xl ring-1 ring-white/10">
+        <div role="menu" className="absolute left-0 z-20 mt-1 w-56 rounded-lg border border-white/[0.1] bg-panel p-1 shadow-[0_16px_40px_rgba(0,0,0,0.5)]">
           {items.map(([label, fn, danger]) => (
             <button key={label} type="button" role="menuitem" onClick={() => { setOpen(false); void fn(); }}
               className={cn('block w-full rounded-md px-3 py-2 text-left text-xs hover:bg-white/[0.07]', danger ? 'text-error' : 'text-text')}>{label}</button>

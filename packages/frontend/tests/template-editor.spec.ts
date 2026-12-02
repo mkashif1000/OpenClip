@@ -6,42 +6,48 @@ async function openStudio(page: Page, query = '') {
 }
 
 async function openSection(page: Page, label: string) {
-  const panel = page.getByRole('region', { name: 'Settings' });
-  const back = panel.getByRole('button', { name: 'Back to settings' });
-  if (await back.isVisible()) await back.click();
   if (label === 'Templates') {
     await page.getByRole('button', { name: 'All kits with previews' }).click();
     return;
   }
-  await panel.getByRole('button', { name: new RegExp(`^${label}`) }).click();
+  await page.getByRole('navigation', { name: 'Brand kit sections' }).getByRole('button', { name: label, exact: true }).click();
 }
 const state = (page: Page) => page.evaluate(() => (window as any).studio.state());
 const saved = (page: Page) => page.evaluate(() => (window as any).studio.saved());
 
-test('brand kits, caption looks, undo/redo, title, layout, and custom kits all apply and show modified status', async ({ page }, info) => {
+test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custom kits all apply and show modified status', async ({ page }, info) => {
   await page.setViewportSize({ width: 1440, height: 950 });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openStudio(page);
   await expect(page.locator('video').first()).toBeVisible();
 
-  // Pick a premade brand kit from the gallery.
+  // Pick a premade brand kit from the visual gallery.
   await openSection(page, 'Templates');
   await page.getByRole('button', { name: 'Use Blurred Frame', exact: true }).click();
   await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['boxed', 'boxed']);
 
-  // Caption library + controls.
+  // Caption library + Reap collection + Edit caption style flow.
   await openSection(page, 'Captions');
-  await expect.poll(() => page.getByRole('button', { name: /^Use caption style / }).count()).toBeGreaterThanOrEqual(40);
+  await expect.poll(() => page.getByRole('button', { name: /^Use caption style / }).count()).toBeGreaterThanOrEqual(100);
+  await page.getByRole('tab', { name: 'Reap', exact: true }).click();
+  await expect.poll(() => page.getByRole('button', { name: /^Use caption style / }).count()).toBe(66);
+  await page.getByRole('button', { name: 'Use caption style Beasty', exact: true }).click();
+  await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ preset: 'look', look_id: 'reap-beasty' });
+  await page.screenshot({ path: info.outputPath('studio-reap-captions.png') });
+  await page.getByRole('tab', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'Use caption style Comic', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ preset: 'look', look_id: 'comic', font_name: 'Bangers' });
+  await page.screenshot({ path: info.outputPath('studio-captions.png') });
+
+  await page.getByRole('button', { name: 'Edit caption style', exact: true }).click();
   await page.getByRole('button', { name: /^Animation/ }).click();
   await page.getByRole('radiogroup', { name: 'Words on screen' }).getByRole('radio', { name: '1', exact: true }).click();
   const textSection = page.getByRole('button', { name: /^Text/ }).first();
   if (await textSection.getAttribute('aria-expanded') === 'false') await textSection.click();
   await page.getByLabel('Size value', { exact: true }).first().fill('90');
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ words_per_page: 1, font_size: 90 });
-  await page.screenshot({ path: info.outputPath('studio-captions.png') });
+  await page.screenshot({ path: info.outputPath('studio-captions-edit.png') });
 
   // Undo walks back through the size change; redo restores.
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -49,27 +55,37 @@ test('brand kits, caption looks, undo/redo, title, layout, and custom kits all a
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle.font_size).toBe(90);
 
-  // Back to main settings list: KitStatus shows the project is no longer using kit defaults.
-  await page.getByRole('button', { name: 'Back to settings' }).click();
+  // KitStatus strip stays visible and shows the project is no longer using kit defaults.
   await expect(page.getByText(/not the kit’s default settings/)).toBeVisible();
 
-  // Save a caption style; it shows under Yours.
-  await openSection(page, 'Captions');
+  // Back to presets and save a caption style; it shows under Yours.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Save style', exact: false }).click();
   await page.getByLabel('Style name', { exact: true }).fill('My Comic');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Use caption style My Comic', exact: true })).toBeVisible();
 
   // Title style.
-  await openSection(page, 'Text on screen');
+  await openSection(page, 'Text');
   await page.getByRole('button', { name: /^2\. Style/ }).click();
   await page.getByRole('button', { name: 'Use title style Neon Pink', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#EC4899', font_name: 'Russo One' });
 
   // Layout applies to every clip.
-  await openSection(page, 'Layout and background');
+  await openSection(page, 'Layout');
   await page.getByRole('radio', { name: /Stacked/ }).click();
   await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['split-2h', 'split-2h']);
+  await page.screenshot({ path: info.outputPath('studio-layout.png') });
+
+  // Color & Filters tab replaces old Background label.
+  await openSection(page, 'Color & Filters');
+  await expect(page.getByRole('heading', { name: 'Color & Filters' })).toBeVisible();
+
+  // Auto edits grouped dropdowns.
+  await openSection(page, 'Auto edits');
+  await expect(page.getByText('Hook & story')).toBeVisible();
+  await expect(page.getByText('Camera & visuals')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('studio-auto-edits.png') });
 
   // Save the whole brand kit, switch to another, then bring it back.
   await page.getByRole('button', { name: 'Save as kit' }).click();
@@ -92,9 +108,36 @@ test('brand kits, caption looks, undo/redo, title, layout, and custom kits all a
   expect(errors).toEqual([]);
 });
 
-test('phone layout keeps the preview visible and nothing overflows', async ({ page }, info) => {
+test('phone layout and sample mode show real video footage without overflow', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  await openStudio(page, '?sample');
+  // Even without a project video, real sample footage renders in a live <video> player.
+  await expect(page.locator('video').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const v = document.querySelector('video');
+    return !!v && v.readyState >= 2;
+  })).toBe(true);
+  // Clicking any Brand Kit in the left rail starts live playback (including across video swaps).
+  await page.locator('aside[aria-label="Brand kits"]').getByRole('button', { name: /Podcast Shorts/ }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const v = document.querySelector('video');
+    return !!v && !v.paused && v.currentTime > 0.1;
+  })).toBe(true);
+  await page.locator('aside[aria-label="Brand kits"]').getByRole('button', { name: /Two Speakers/ }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const v = document.querySelector('video');
+    return !!v && v.src.includes('twoshot.mp4') && !v.paused && v.currentTime > 0.1;
+  })).toBe(true);
+  await page.locator('aside[aria-label="Brand kits"]').getByRole('button', { name: /Podcast Classic/ }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const v = document.querySelector('video');
+    return !!v && v.src.includes('studio.mp4') && !v.paused;
+  })).toBe(true);
+  await page.screenshot({ path: info.outputPath('studio-desktop-real-footage.png') });
+
   await page.setViewportSize({ width: 390, height: 844 });
   await openStudio(page, '?sample');
+  await expect(page.locator('video').first()).toBeVisible();
   const preview = await page.getByRole('region', { name: 'Preview' }).boundingBox();
   expect(preview!.height).toBeGreaterThan(220);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

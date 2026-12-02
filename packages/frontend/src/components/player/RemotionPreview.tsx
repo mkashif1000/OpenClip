@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { layoutLookFrom } from '@/lib/layoutLook';
 import { withVideoGrade } from '@viral-clipper/shared/compositions';
 import { hasVideoGrade, videoGradeFilter, videoVignette } from '@viral-clipper/shared/rendering/videoGrade';
@@ -8,6 +9,7 @@ import { titleStyleFromConfig } from '@viral-clipper/shared/rendering/titleConfi
 import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/rendering/scale';
 import { captionEntries, entrySpeakers, isTranslated } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
+import { onCardImageLoaded } from '@/lib/cardImages';
 import { isStitchedPlayback, remapCaptionsToSegments, resolvePlaybackSegments } from '@/lib/clipSegments';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { cameraFrom, zoomOn } from '@/lib/camera';
@@ -138,6 +140,9 @@ export function RemotionPreview({
   wordTimes,
   keeps,
 }: RemotionPreviewProps) {
+  // Image intro/outro cards: draw again once their picture has loaded.
+  const [, bumpCards] = useState(0);
+  useEffect(() => onCardImageLoaded(() => bumpCards((n) => n + 1)), []);
   const { styles } = useStyleStore();
   const exp = overrideLook ? { ...styles.export, ...pickLookExport(overrideLook.export) } : styles.export;
   const subtitle = overrideSubtitle ?? overrideLook?.subtitle ?? styles.subtitle;

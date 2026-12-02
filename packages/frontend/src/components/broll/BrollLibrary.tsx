@@ -200,35 +200,29 @@ export function LibraryManager({ open, onClose, inline = false }: { open: boolea
         className={inline ? 'flex h-full w-full flex-col overflow-hidden bg-surface' : 'flex h-[min(88dvh,760px)] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl bg-panel ring-1 ring-white/10'}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
         onDrop={(e) => { e.preventDefault(); setDrag(false); void add([...e.dataTransfer.files]); }}>
-        <header className="flex items-center gap-3 border-b border-white/[0.07] px-5 py-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold text-text">Your library</h2>
-            <p className="text-xs text-text-dim">Photos, videos, sound effects and music for every project. Tagged pictures are used as B-roll automatically; sounds show in Edit → Sounds and music in Brand → Music. Linking a folder you copied in before swaps the copies for the folder. {inPlace ? 'Folders are used where they are, without copying; single files you add are copied into this browser.' : 'Files are copied into this browser (Firefox and phones can’t use a folder in place; Chrome or Edge on a computer can).'}{ai ? ' With AI on, a small preview of each new item is sent to your OpenRouter model to tag it.' : ''}</p>
+        <header className={cn('flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-white/[0.06]', inline ? 'px-5 pb-5 pt-6 sm:px-8 sm:pt-8' : 'px-5 py-4')}>
+          <div className="min-w-0 flex-1 basis-[320px]">
+            <h2 className={cn('font-semibold text-text', inline ? 'font-display text-2xl tracking-[-0.02em]' : 'text-base')}>Library</h2>
+            <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-text-muted">
+              Photos, videos, sounds and music you can use in any project. Tagged photos and videos become B-roll automatically.
+              {' '}{inPlace ? 'Linked folders stay where they are; files you add are copied into this browser.' : 'Files are copied into this browser.'}
+              {ai ? ' With AI on, a small preview of each new item goes to your OpenRouter model for tagging.' : ''}
+            </p>
           </div>
-          {!inline && <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-text-muted hover:bg-white/5 hover:text-text"><X className="h-4 w-4" /></button>}
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*" hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            <input ref={folderRef} type="file" multiple hidden {...{ webkitdirectory: '', directory: '' }} onChange={(e) => { void add([...(e.target.files ?? [])], true); e.target.value = ''; }} />
+            <button type="button" onClick={() => setDriveOpen(true)} disabled={!!busy}
+              className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-text-muted hover:bg-white/[0.05] hover:text-text disabled:opacity-50"><HardDrive className="h-4 w-4" /> Google Drive</button>
+            <button type="button" onClick={() => void addFolder()} disabled={!!busy} title={inPlace ? 'Use a folder where it is: nothing is copied' : 'Copies the folder’s photos and videos into this browser'}
+              className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-text ring-1 ring-white/[0.12] hover:bg-white/[0.05] disabled:opacity-50"><FolderOpen className="h-4 w-4" /> {inPlace ? 'Link a folder' : 'Add a folder'}</button>
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-[#1a1408] hover:bg-accent-hover disabled:opacity-50"><Upload className="h-4 w-4" /> Add files</button>
+            {!inline && <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 text-text-muted hover:bg-white/5 hover:text-text"><X className="h-4 w-4" /></button>}
+          </div>
         </header>
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-5 py-3">
-          <input ref={fileRef} type="file" multiple accept="image/*,video/*,audio/*" hidden onChange={(e) => { void add([...(e.target.files ?? [])]); e.target.value = ''; }} />
-          <input ref={folderRef} type="file" multiple hidden {...{ webkitdirectory: '', directory: '' }} onChange={(e) => { void add([...(e.target.files ?? [])], true); e.target.value = ''; }} />
-          <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy}
-            className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-black disabled:opacity-50"><Upload className="h-3.5 w-3.5" /> Add files</button>
-          <button type="button" onClick={() => void addFolder()} disabled={!!busy} title={inPlace ? 'Use a folder where it is: nothing is copied' : 'Copies the folder’s photos and videos into this browser'}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-50"><FolderOpen className="h-3.5 w-3.5" /> {inPlace ? 'Link a folder' : 'Add a folder'}</button>
-          <button type="button" onClick={() => setDriveOpen(true)} disabled={!!busy}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-50"><HardDrive className="h-3.5 w-3.5" /> From Google Drive</button>
-          {ai && !!items?.length && (
-            <button type="button" disabled={!!busy} onClick={() => void retag(items.filter((x) => x.tagged !== 'ai').map((x) => x.id))}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-50">
-              <Bot className="h-3.5 w-3.5" /> Tag untagged with AI
-            </button>
-          )}
-          <label className="ml-auto flex min-w-[200px] items-center gap-2 rounded-lg bg-black/25 px-2.5 py-1.5 ring-1 ring-white/10 focus-within:ring-accent">
-            <Search className="h-3.5 w-3.5 text-text-dim" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tags" aria-label="Search the library" className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none" />
-          </label>
-        </div>
         {(folders.length > 0 || needOk.length > 0) && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-5 py-2 text-xs">
+          <div className={cn('flex flex-wrap items-center gap-2 border-b border-white/[0.06] py-2 text-xs', inline ? 'px-5 sm:px-8' : 'px-5')}>
             {needOk.length > 0 && <span className="text-amber-200">After a restart the browser needs your OK to read linked folders:</span>}
             {needOk.map((f) => <button key={`ok${f.id}`} type="button" onClick={() => void allow(f.id)} className="rounded-lg bg-amber-300 px-2.5 py-1 font-semibold text-black">Allow “{f.name}”</button>)}
             {folders.map((f) => (
@@ -247,7 +241,17 @@ ${n} of them are used in this project's clips or music, which will lose them.` :
           </div>
         )}
         {!!items?.length && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.07] px-5 py-2">
+          <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-white/[0.06] py-2.5', inline ? 'px-5 sm:px-8' : 'px-5')}>
+            <label className="flex h-8 min-w-[180px] items-center gap-2 rounded-lg bg-input px-2.5 ring-1 ring-white/[0.08] focus-within:ring-white/25">
+              <Search className="h-3.5 w-3.5 text-text-dim" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search tags" aria-label="Search the library" className="min-w-0 flex-1 bg-transparent text-[13px] text-text outline-none" />
+            </label>
+          {ai && !!items?.length && (
+            <button type="button" disabled={!!busy} onClick={() => void retag(items.filter((x) => x.tagged !== 'ai').map((x) => x.id))}
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-50">
+              <Bot className="h-3.5 w-3.5" /> Tag untagged with AI
+            </button>
+          )}
             <Chips<Kind> label="Type" value={kind} onChange={setKind} options={[['all', 'All'], ['image', 'Photos'], ['video', 'Videos'], ['sfx', 'Sounds'], ['music', 'Music']]} />
             <Chips<Shape> label="Shape" value={shape} onChange={setShape} options={[['any', 'Any shape'], ['vertical', 'Vertical'], ['horizontal', 'Horizontal'], ['square', 'Square']]} />
             {ai && <Chips<"all" | "ai" | "untagged"> label="Tags" value={tagState} onChange={setTagState} options={[['all', 'Any tags'], ['ai', 'AI tagged'], ['untagged', 'Name only']]} />}
@@ -266,18 +270,20 @@ ${n} of them are used in this project's clips or music, which will lose them.` :
           </div>
         )}
         {(busy || note) && (
-          <p role="status" className={cn('flex items-center gap-2 px-5 py-2 text-xs', note?.error ? 'text-error' : 'text-text-muted')}>
+          <p role="status" className={cn('flex items-center gap-2 py-2 text-xs', inline ? 'px-5 sm:px-8' : 'px-5', note?.error ? 'text-error' : 'text-text-muted')}>
             {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{busy && busy !== 'add' && busy !== 'tag' ? busy : note?.text}
           </p>
         )}
         <div className="flex min-h-0 flex-1 max-md:flex-col">
-          <div className={cn('min-h-0 flex-1 overflow-y-auto p-4', drag && 'bg-accent/5 outline-2 -outline-offset-8 outline-dashed outline-accent/60')}>
+          <div className={cn('min-h-0 flex-1 overflow-y-auto', inline ? 'p-5 sm:px-8 sm:py-6' : 'p-4', drag && !!items?.length && 'bg-accent/5 outline-2 -outline-offset-8 outline-dashed outline-accent/60')}>
             {items === null ? <p className="text-sm text-text-dim">Loading…</p> : !items.length ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-                <ImageIcon className="h-8 w-8 text-text-dim" />
-                <p className="text-sm text-text">Drop photos or videos here</p>
-                <p className="max-w-sm text-xs text-text-dim">People, places, products, your own footage. With a free AI model connected, each one is described and tagged automatically.</p>
-              </div>
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={!!busy}
+                className={cn('flex h-full min-h-[280px] w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 text-center transition-colors',
+                  drag ? 'border-accent bg-accent/[0.04]' : 'border-white/[0.12] hover:border-white/25 hover:bg-white/[0.02]')}>
+                <ImageIcon className={cn('h-7 w-7', drag ? 'text-accent' : 'text-text-dim')} strokeWidth={1.6} />
+                <span className="text-[15px] font-semibold text-text">{drag ? 'Drop to add them' : 'Drop photos, videos, sounds or music here'}</span>
+                <span className="max-w-[46ch] text-[13px] leading-5 text-text-muted">Or click to choose files. People, places, products, your own footage: with a free AI model connected, each one is described and tagged for you.</span>
+              </button>
             ) : (
               <div className="columns-[140px] gap-2.5">
                 {!shown.length && <p className="text-sm text-text-dim">Nothing matches these filters.</p>}

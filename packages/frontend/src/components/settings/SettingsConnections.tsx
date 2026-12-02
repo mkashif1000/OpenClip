@@ -2,9 +2,10 @@ import { useId, useState, type FormEvent } from 'react';
 import { BrollSourcesEditor } from '@/components/broll/BrollSourcesEditor';
 import {
   AudioLines, Check, ExternalLink, Eye, EyeOff, Film, HardDrive,
-  Image, Info, ShieldAlert, TriangleAlert, type LucideIcon,
+  Image, ShieldAlert, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { secretFieldProps } from '@/lib/secretField';
 import { builtInClientId } from '@/services/googleDrive';
 import './settings-connections.css';
 
@@ -51,15 +52,15 @@ function ProviderKeyCard({
     <form className="settings-provider-card" aria-labelledby={`${id}-title`} onSubmit={saveKey}>
       <div className="settings-provider-header">
         <div className="settings-provider-identity">
-          <span className="settings-provider-icon"><Icon size={18} aria-hidden="true" /></span>
+          <Icon size={16} aria-hidden="true" className="settings-provider-glyph" />
           <h3 id={`${id}-title`} className="settings-provider-title">{name}</h3>
         </div>
         <span
           className={`settings-provider-status${savedKey ? ' settings-provider-status-saved' : ''}`}
-          aria-label={`${name}: ${savedKey ? 'Key saved, not verified' : 'Not configured'}`}
+          aria-label={`${name}: ${savedKey ? 'Key saved, not checked' : 'Not set up'}`}
         >
           {savedKey && <Check size={12} aria-hidden="true" />}
-          {savedKey ? 'Key saved' : 'Not configured'}
+          {savedKey ? 'Key saved' : 'Not set up'}
         </span>
       </div>
       <p className="settings-provider-description" id={`${id}-description`}>{description}</p>
@@ -74,14 +75,10 @@ function ProviderKeyCard({
           <input
             id={`${id}-key`}
             className="settings-provider-input"
-            type={revealed ? 'text' : 'password'}
+            {...secretFieldProps(revealed)}
             value={draft}
             onChange={(event) => { setDraft(event.target.value); setFeedback(''); }}
             placeholder="Paste your API key"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
             aria-describedby={`${id}-description`}
           />
           <button
@@ -91,30 +88,29 @@ function ProviderKeyCard({
             aria-controls={`${id}-key`}
             onClick={() => setRevealed((value) => !value)}
           >
-            {revealed ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+            {revealed ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </button>
-        </div>
-      </div>
-      <div className="settings-provider-actions">
-        <div className="settings-provider-key-actions">
           <button
             className="settings-provider-save"
             type="submit"
             disabled={!canSave}
             aria-label={`Save ${name} key`}
           >
-            Save key
+            Save
           </button>
+        </div>
+      </div>
+      <div className="settings-provider-actions">
+        {savedKey ? (
           <button
             className="settings-provider-remove"
             type="button"
-            disabled={!savedKey}
             onClick={removeKey}
             aria-label={`Remove ${name} key`}
           >
             Remove key
           </button>
-        </div>
+        ) : <span />}
         <a className="settings-provider-link" href={dashboardUrl} target="_blank" rel="noopener noreferrer">
           {name === 'Google Drive' ? 'Open Google Cloud' : `Get ${name} key`} <ExternalLink size={12} aria-hidden="true" />
         </a>
@@ -125,9 +121,9 @@ function ProviderKeyCard({
       {name === 'AssemblyAI' && (
         <div className="settings-provider-offer">
           <a className="settings-provider-link" href={REFERRAL_URL} target="_blank" rel="noopener noreferrer">
-            View AssemblyAI sign-up offer <ExternalLink size={12} aria-hidden="true" />
+            AssemblyAI sign-up offer <ExternalLink size={12} aria-hidden="true" />
           </a>
-          <span>Referral link. Provider terms and eligibility apply.</span>
+          <span>A referral link; AssemblyAI’s terms apply.</span>
         </div>
       )}
     </form>
@@ -146,8 +142,8 @@ export function SettingsConnections({ section }: { section: 'transcription' | 'f
         <h2>{section === 'transcription' ? 'Transcription' : 'Stock footage'}</h2>
         <p>
           {section === 'transcription'
-            ? 'Add optional cloud transcription for your projects.'
-            : 'Add either provider to find stock video for your clips.'}
+            ? 'Turn speech into text in the cloud instead of on this computer. Faster on slow computers.'
+            : 'Find stock video for your clips. Either provider is enough.'}
         </p>
       </header>
       {section === 'transcription' ? (
@@ -161,10 +157,7 @@ export function SettingsConnections({ section }: { section: 'transcription' | 'f
             onSave={setAssemblyaiKey}
             onRemove={clearAssemblyaiKey}
           />
-          <div className="settings-connections-note">
-            <Info size={16} aria-hidden="true" />
-            <p><strong>No key needed for local options.</strong> Use on-device Whisper or import an SRT subtitle file instead.</p>
-          </div>
+          <p className="settings-connections-footnote">Without a key, speech is turned into text on this computer, or you can import an SRT subtitle file.</p>
         </>
       ) : (
         <div className="settings-connections-cards">
@@ -199,9 +192,6 @@ export function SettingsConnections({ section }: { section: 'transcription' | 'f
           <BrollSourcesEditor />
         </div>
       )}
-      <p className="settings-connections-footnote">
-        Saved keys are not verified connections. See Privacy for storage and security details.
-      </p>
     </div>
   );
 }

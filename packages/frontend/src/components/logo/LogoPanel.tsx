@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { Image, Upload, X, ChevronUp, ChevronDown } from 'lucide-react';
+import { Upload } from 'lucide-react';
+import { Pills } from '@/components/ui/choice';
+import { NumberControl } from '@/components/styles/EditorControls';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { opfsWriteFile, opfsGetBlobUrl } from '@/services/opfs';
@@ -103,107 +105,63 @@ export function LogoPanel({ onLogoChange }: LogoPanelProps) {
     if (!config || !Number.isFinite(value)) return;
     void saveConfig({ ...config, [field]: value });
   };
+  const place = (patch: Partial<LogoConfig>) => { if (config) void saveConfig({ ...config, ...patch }); };
+  const spots: Array<{ id: string; label: string; x: number; y: number }> = [
+    { id: 'tl', label: 'Top left', x: 14, y: 8 }, { id: 'tr', label: 'Top right', x: 86, y: 8 },
+    { id: 'bl', label: 'Bottom left', x: 14, y: 92 }, { id: 'br', label: 'Bottom right', x: 86, y: 92 },
+  ];
+  const spot = config ? spots.find((p) => Math.abs(p.x - config.x) < 1 && Math.abs(p.y - config.y) < 1)?.id ?? 'custom' : 'custom';
+  const onDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const f = e.dataTransfer.files?.[0];
+    if (f && fileInputRef.current) {
+      const dt = new DataTransfer(); dt.items.add(f);
+      fileInputRef.current.files = dt.files;
+      fileInputRef.current.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
 
   return (
-    <div className="space-y-3">
-      <h3 className="text-sm font-semibold text-text flex items-center gap-2">
-        <Image className="w-4 h-4" />
-        Logo/Overlay
-      </h3>
+    <div className="max-w-[640px] space-y-6">
+      <input ref={fileInputRef} type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" className="hidden" onChange={handleUpload} />
+      <div>
+        <h4 className="text-[13px] font-semibold text-text">Logo</h4>
+        <p className="mt-0.5 text-xs leading-5 text-text-dim">Shown on every clip. Drag it on the preview to move it; pull its corner to resize.</p>
+      </div>
 
       {!config ? (
-        <>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleUpload}
-          />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-dashed border-white/20 glass-subtle text-text hover:bg-white/5 hover:border-white/40 text-sm font-medium transition-all w-full justify-center disabled:opacity-50"
-          >
-            <Upload className="w-4 h-4" />
-            {uploading ? 'Importing...' : 'Import Logo Image'}
-          </button>
-          <p className="text-xs text-text-dim">Stored locally in this browser (PNG, SVG, WebP). Drag and resize directly on the preview.</p>
-        </>
+        <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading}
+          onDragOver={(e) => e.preventDefault()} onDrop={onDrop}
+          className="flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed border-white/[0.14] px-4 py-8 text-center hover:border-white/25 hover:bg-white/[0.02] disabled:opacity-60">
+          <Upload className="h-5 w-5 text-text-dim" />
+          <span className="text-[13px] font-medium text-text">{uploading ? 'Adding your logo…' : 'Choose your logo'}</span>
+          <span className="text-xs text-text-dim">Or drop it here. PNG or SVG with a see-through background works best.</span>
+        </button>
       ) : (
         <>
-          {/* Logo preview + remove */}
-          <div className="flex items-center gap-3 p-2 rounded-xl glass-subtle border border-white/5 shadow-soft">
-            {blobUrl && (
-              <img src={blobUrl} alt="Logo" className="w-10 h-10 object-contain rounded bg-black/20" />
-            )}
-            <span className="text-xs font-medium text-text truncate flex-1">{config.filename}</span>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs font-medium text-text-dim hover:text-white transition-colors shrink-0"
-            >
-              Change
-            </button>
-            <button
-              type="button"
-              onClick={handleRemove}
-              aria-label="Remove logo"
-              className="p-1.5 rounded-lg hover:bg-white/10 text-text-muted hover:text-error transition-colors shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleUpload}
-            />
+          <div className="flex items-center gap-4 rounded-xl border border-white/[0.08] p-3" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#2a2e36_0_25%,#20232a_0_50%)] bg-[length:12px_12px]">
+              {blobUrl && <img src={blobUrl} alt="Your logo" className="max-h-full max-w-full object-contain" />}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium text-text" title={config.filename}>{config.filename}</p>
+              <div className="mt-1.5 flex gap-3 text-xs">
+                <button type="button" onClick={() => fileInputRef.current?.click()} className="font-medium text-text-muted underline decoration-white/25 underline-offset-2 hover:text-text">{uploading ? 'Adding…' : 'Replace'}</button>
+                <button type="button" onClick={handleRemove} className="font-medium text-text-muted underline decoration-white/25 underline-offset-2 hover:text-error">Remove</button>
+              </div>
+            </div>
           </div>
 
-          {/* Position & size controls */}
-          <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-            {[
-              { label: 'X Position', field: 'x' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.x), suffix: '%' },
-              { label: 'Y Position', field: 'y' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.y), suffix: '%' },
-              { label: 'Size', field: 'size' as keyof LogoConfig, min: 3, max: 90, val: Math.round(config.size), suffix: '%' },
-              { label: 'Opacity', field: 'opacity' as keyof LogoConfig, min: 0, max: 100, val: Math.round(config.opacity * 100), suffix: '%', scale: 100 },
-            ].map(({ label, field, min, max, val, suffix, scale }) => (
-              <div key={field}>
-                <label className="text-xs text-text-dim block mb-1">{label}</label>
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center justify-between bg-black/30 border border-white/10 rounded-lg p-1 w-20 shadow-inner">
-                    <input
-                      type="number" min={min} max={max}
-                      value={val}
-                      onChange={(e) => updateField(field, scale ? Math.min(max, Math.max(min, Number(e.target.value))) / scale : Math.min(max, Math.max(min, Number(e.target.value))))}
-                      className="w-full bg-transparent text-text text-xs font-mono text-center focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                    <div className="flex flex-col border-l border-white/10 pl-1">
-                      <button
-                        type="button"
-                        onClick={() => updateField(field, scale ? Math.min(max, val + 1) / scale : Math.min(max, val + 1))}
-                        className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
-                      >
-                        <ChevronUp className="w-2.5 h-2.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateField(field, scale ? Math.max(min, val - 1) / scale : Math.max(min, val - 1))}
-                        className="hover:bg-white/10 rounded px-0.5 text-text-dim hover:text-white transition-colors"
-                      >
-                        <ChevronDown className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-                  </div>
-                  <span className="text-xs text-text-dim">{suffix}</span>
-                </div>
-              </div>
-            ))}
+          <div className="space-y-2">
+            <span className="block text-xs text-text-muted">Place it</span>
+            <Pills label="Logo position" value={spot}
+              onChange={(id) => { const p = spots.find((x) => x.id === id); if (p) place({ x: p.x, y: p.y }); }}
+              options={[...spots.map((p) => ({ value: p.id, label: p.label })), ...(spot === 'custom' ? [{ value: 'custom', label: 'Your spot' }] : [])]} />
           </div>
-          <p className="text-[11px] text-text-dim">Tip: you can also drag and resize the logo directly on the preview.</p>
+          <NumberControl label="Size" value={Math.round(config.size)} min={3} max={90} unit="%" onChange={(v) => updateField('size', v)} />
+          <NumberControl label="Opacity" value={Math.round(config.opacity * 100)} min={10} max={100} unit="%" onChange={(v) => updateField('opacity', v / 100)} />
+          <NumberControl label="Left to right" value={Math.round(config.x)} min={0} max={100} unit="%" onChange={(v) => updateField('x', v)} />
+          <NumberControl label="Height (from the top)" value={Math.round(config.y)} min={0} max={100} unit="%" onChange={(v) => updateField('y', v)} />
         </>
       )}
     </div>

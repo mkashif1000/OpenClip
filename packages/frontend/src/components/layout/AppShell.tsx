@@ -151,7 +151,7 @@ export function AppShell() {
       <MobileTopBar />
       <div className="flex flex-1 overflow-hidden">
         <NavSidebar />
-        <main className="flex-1 flex flex-col overflow-hidden bg-surface relative z-0">
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-clip bg-surface relative z-0">
           <LinkedVideoBanner />
           <div className="flex-1 overflow-auto">
             <div key={activeTab} className="h-full">

@@ -5,10 +5,11 @@ import { useStyleStore } from '@/stores/styleStore';
 import { CAPTION_LOOKS, LOOK_BASE, LOOK_CATEGORIES, type CaptionLook, type LookCategory } from '@/data/captionLooks';
 import { SAVED_SUBTITLE_KEY, readSubtitleLooks } from '@/data/subtitleLooks';
 import { NumberControl, FontControl, Toggle } from '@/components/styles/EditorControls';
+import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
 import type { SubtitleStyle } from '@/types';
 import { LookThumb } from './LookThumb';
-import { Chips, ColorField, Section, Segmented } from './controls';
+import { ColorField, Section, Segmented } from './controls';
 import type { StudioHistory } from './useStudioHistory';
 
 const THUMB_BG = ['#2c3440', '#3a2f2a', '#25332c', '#332a3a'];
@@ -24,12 +25,22 @@ const POSITIONS = [
 /**
  * `presetsFirst` (the editor's side panel): a switch, then only the preset
  * tiles; "Edit" opens the detailed settings, with a Back button to the tiles.
+ * `studioGrid` (Brand Kit center panel): Reap-inspired spacious 3–4 column
+ * preset grid with Enable captions + Edit caption style toggle.
  */
-export function CaptionsPanel({ history, presetsFirst = false }: { history: StudioHistory; presetsFirst?: boolean }) {
+export function CaptionsPanel({
+  history,
+  presetsFirst = false,
+  studioGrid = false,
+}: {
+  history: StudioHistory;
+  presetsFirst?: boolean;
+  studioGrid?: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const sub = useStyleStore((s) => s.styles.subtitle);
   const setSubtitleStyle = useStyleStore((s) => s.setSubtitleStyle);
-  const [cat, setCat] = useState<LookCategory | 'All' | 'Saved' | 'Favourites'>('All');
+  const [cat, setCat] = useState<LookCategory | 'All' | 'Reap' | 'Saved' | 'Favourites'>('All');
   const [favs, toggleFav] = useFavorites('openclip:fav-caption-looks');
   const [query, setQuery] = useState('');
   const [hover, setHover] = useState<string | null>(null);
@@ -60,7 +71,11 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
   const looks: CaptionLook[] = useMemo(() => {
     const mine = saved.map((l) => ({ id: l.id, name: l.name, category: 'Saved' as unknown as LookCategory, style: l.style }));
     const all = [...CAPTION_LOOKS, ...mine];
-    const pool = cat === 'Saved' ? mine : cat === 'All' ? all : cat === 'Favourites' ? all.filter((l) => favs.has(l.id)) : CAPTION_LOOKS.filter((l) => l.category === cat);
+    const pool = cat === 'Saved' ? mine
+      : cat === 'All' ? all
+      : cat === 'Reap' ? CAPTION_LOOKS.filter((l) => l.reap)
+      : cat === 'Favourites' ? all.filter((l) => favs.has(l.id))
+      : CAPTION_LOOKS.filter((l) => l.category === cat);
     const q = query.trim().toLowerCase();
     const hits = q ? pool.filter((l) => l.name.toLowerCase().includes(q)) : pool;
     // Starred styles first, otherwise keep the gallery order.
@@ -123,13 +138,37 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
             options={[{ value: 1, label: '1' }, { value: 2, label: '2' }, { value: 3, label: '3' }, { value: 4, label: '4' }, { value: 5, label: '5' }, { value: 0, label: 'Line' }]} />
           <Segmented label="Show words" value={sub.reveal ?? 'page'} onChange={(v) => setLook({ reveal: v })}
             options={[{ value: 'page', label: 'All at once' }, { value: 'word', label: 'As they’re spoken' }]} />
-          <Chips label="Entrance" value={sub.entrance ?? 'none'} onChange={(v) => setLook({ entrance: v })}
-            options={[{ value: 'none', label: 'None' }, { value: 'pop', label: 'Pop' }, { value: 'bounce', label: 'Bounce' }, { value: 'rise', label: 'Rise' },
-              { value: 'fade', label: 'Fade' }, { value: 'zoom', label: 'Zoom' }, { value: 'drop', label: 'Drop' }, { value: 'blur', label: 'Blur' },
-              { value: 'blurpop', label: 'Snap (blur pop)' }]} />
-          <Chips label="Spoken word" value={sub.active_style ?? (isLook ? 'color' : 'color')} onChange={(v) => setLook({ active_style: v })}
-            options={[{ value: 'none', label: 'Plain' }, { value: 'color', label: 'Colour' }, { value: 'box', label: 'Box' }, { value: 'underline', label: 'Underline' },
-              { value: 'fill', label: 'Karaoke fill' }, { value: 'glow', label: 'Glow' }]} />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <p className="text-xs text-text-muted">Entrance animation</p>
+              <Select ariaLabel="Entrance" className="w-full" value={(sub.entrance ?? 'none') as string}
+                onChange={(v) => setLook({ entrance: v as SubtitleStyle['entrance'] })}
+                options={[
+                  { value: 'none', label: 'None' },
+                  { value: 'pop', label: 'Pop' },
+                  { value: 'bounce', label: 'Bounce' },
+                  { value: 'rise', label: 'Rise' },
+                  { value: 'fade', label: 'Fade' },
+                  { value: 'zoom', label: 'Zoom' },
+                  { value: 'drop', label: 'Drop' },
+                  { value: 'blur', label: 'Blur' },
+                  { value: 'blurpop', label: 'Snap (blur pop)' },
+                ]} />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-xs text-text-muted">Spoken word style</p>
+              <Select ariaLabel="Spoken word" className="w-full" value={(sub.active_style ?? 'color') as string}
+                onChange={(v) => setLook({ active_style: v as SubtitleStyle['active_style'] })}
+                options={[
+                  { value: 'none', label: 'Plain' },
+                  { value: 'color', label: 'Colour highlight' },
+                  { value: 'box', label: 'Highlight box' },
+                  { value: 'underline', label: 'Underline' },
+                  { value: 'fill', label: 'Karaoke fill' },
+                  { value: 'glow', label: 'Glow' },
+                ]} />
+            </div>
+          </div>
           <NumberControl label="Spoken word size" value={Math.round((sub.active_scale ?? 1) * 100)} min={100} max={135} unit="%" onChange={(v) => setLook({ active_scale: v / 100 })} />
           {sub.reveal !== 'word' && (
             <NumberControl label="Upcoming words" value={Math.round((sub.upcoming_opacity ?? 1) * 100)} min={15} max={100} step={5} unit="%"
@@ -177,6 +216,120 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
       </div>
     </>
   );
+
+  if (studioGrid) {
+    const on = sub.enabled !== false;
+    if (editing) {
+      return (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
+            <div className="flex items-center gap-2.5">
+              <button type="button" onClick={() => setEditing(false)}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-panel-light px-2.5 text-xs font-medium text-text ring-1 ring-white/10 hover:ring-white/25">
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back
+              </button>
+              <h3 className="text-sm font-semibold text-text">Editing caption style</h3>
+            </div>
+            <button type="button" onClick={() => setNaming((v) => !v)} title="Save the current captions as a style"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted ring-1 ring-white/10 hover:bg-white/[0.04] hover:text-text">
+              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" /> Save style
+            </button>
+          </div>
+          {naming && (
+            <form onSubmit={(e) => { e.preventDefault(); saveCurrent(); setEditing(false); }} className="flex gap-2">
+              <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this style" aria-label="Style name"
+                className="min-w-0 flex-1 rounded-lg bg-input px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+              <button disabled={!name.trim()} className="rounded-lg bg-accent px-3 text-xs font-semibold text-[#1a1408] disabled:opacity-40">Save</button>
+            </form>
+          )}
+          <div className="-mt-4">{adjustSections}</div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <label className="relative flex cursor-pointer items-center gap-2.5">
+            <input type="checkbox" role="switch" aria-label="Enable captions" checked={on} onChange={(e) => set({ enabled: e.target.checked })} className="peer sr-only" />
+            <span aria-hidden className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', on ? 'bg-accent' : 'bg-white/15')}>
+              <span className={cn('absolute top-0.5 h-5 w-5 rounded-full shadow transition-transform', on ? 'translate-x-[22px] bg-[#16181d]' : 'translate-x-0.5 bg-white')} />
+            </span>
+            <span className="text-sm font-medium text-text">Enable captions</span>
+          </label>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setNaming((v) => !v)} title="Save the current captions as a style"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-text-muted ring-1 ring-white/10 transition hover:bg-white/[0.05] hover:text-text">
+              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" /> Save style
+            </button>
+            <button type="button" onClick={() => setEditing(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-panel-light px-3 text-xs font-semibold text-text ring-1 ring-white/12 transition hover:ring-accent/60">
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit caption style
+            </button>
+          </div>
+        </div>
+
+        {naming && (
+          <form onSubmit={(e) => { e.preventDefault(); saveCurrent(); }} className="flex gap-2 rounded-xl bg-black/20 p-2.5 ring-1 ring-white/[0.08]">
+            <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name this style" aria-label="Style name"
+              className="min-w-0 flex-1 rounded-lg bg-input px-3 py-1.5 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
+            <button disabled={!name.trim()} className="rounded-lg bg-accent px-3.5 text-xs font-semibold text-[#1a1408] disabled:opacity-40">Save</button>
+          </form>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex min-w-[160px] flex-1 items-center gap-2 rounded-lg bg-black/25 px-3 py-2 ring-1 ring-white/[0.08] focus-within:ring-accent">
+            <Search className="h-3.5 w-3.5 text-text-dim" aria-hidden="true" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search caption styles" aria-label="Search caption styles"
+              className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-dim" />
+          </label>
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Style categories">
+            {(['All', 'Reap', ...(favs.size ? ['Favourites' as const] : []), ...LOOK_CATEGORIES, 'Saved'] as const).map((c) => (
+              <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
+                className={cn('shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+                  cat === c ? 'bg-accent text-[#1a1408]' : 'bg-white/[0.04] text-text-muted hover:bg-white/[0.08] hover:text-text')}>
+                {c === 'Saved' ? `Yours${saved.length ? ` ${saved.length}` : ''}` : c === 'Favourites' ? `Favourites ${favs.size}` : c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className={cn('grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4', !on && 'opacity-50')}>
+          {looks.map((l) => {
+            const active = activeLookId ? activeLookId === l.id : false;
+            return (
+              <div key={l.id} className="group relative min-w-0">
+                <button type="button" onClick={() => { choose(l); if (!on) set({ enabled: true }); }} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
+                  onMouseEnter={() => setHover(l.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(l.id)} onBlur={() => setHover(null)}
+                  className={cn(
+                    'flex w-full flex-col overflow-hidden rounded-xl bg-black/25 p-1.5 text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                    active ? 'bg-accent/[0.07] ring-2 ring-accent' : 'ring-white/[0.08] hover:bg-white/[0.04] hover:ring-white/25',
+                  )}>
+                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-lg bg-[#232732]">
+                    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2">
+                      <LookThumb style={l.style} playing={hover === l.id} background="transparent" />
+                    </div>
+                  </div>
+                  <span className={cn('mt-1.5 block truncate px-1 text-xs font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
+                </button>
+                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
+                {(l.category as string) === 'Saved' && (
+                  <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
+                    className="absolute right-2 top-2 rounded-md bg-black/70 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {!looks.length && (
+          <p className="py-8 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Click Edit caption style to customise, then Save style.' : cat === 'Favourites' ? 'Bookmark a style to keep it here.' : 'No style by that name.'}</p>
+        )}
+      </div>
+    );
+  }
 
   if (presetsFirst) {
     const on = sub.enabled !== false;
@@ -226,7 +379,7 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
           </button>
         </div>
-        <div className={cn('grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5', !on && 'opacity-50')}>
+        <div className={cn('caption-preset-grid grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5', !on && 'opacity-50')}>
           {all.map((l, i) => {
             const active = activeLookId === l.id;
             return (
@@ -281,7 +434,7 @@ export function CaptionsPanel({ history, presetsFirst = false }: { history: Stud
           </form>
         )}
         <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="tablist" aria-label="Style categories">
-          {(['All', ...(favs.size ? ['Favourites' as const] : []), ...LOOK_CATEGORIES, 'Saved'] as const).map((c) => (
+          {(['All', 'Reap', ...(favs.size ? ['Favourites' as const] : []), ...LOOK_CATEGORIES, 'Saved'] as const).map((c) => (
             <button key={c} type="button" role="tab" aria-selected={cat === c} onClick={() => setCat(c)}
               className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors',
                 cat === c ? 'bg-white text-black' : 'text-text-muted hover:bg-white/[0.06] hover:text-text')}>

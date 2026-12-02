@@ -3,11 +3,14 @@ import { Crop } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
-import { NumberControl, Toggle } from '@/components/styles/EditorControls';
+import { NumberControl } from '@/components/styles/EditorControls';
+import { Select } from '@/components/ui/Select';
 import { LayoutEditorModal, type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { formatAspect, type ClipData, type ClipEdits, type ExportSettings } from '@/types';
 import { cn } from '@/lib/cn';
-import { Chips, ColorField, Section, Segmented } from './controls';
+import { ColorField } from './controls';
+import { FieldLabel, Pills, SettingGroup, Switch } from '@/components/ui/choice';
+import type { ReactNode } from 'react';
 import { BROLL_TRANSITIONS, resolveOut } from '@viral-clipper/shared/rendering/brollFx';
 import { GradeTiles, TransitionTiles } from '@/components/edit/TransitionTiles';
 import { MUSIC_BEDS } from '@/data/musicBeds';
@@ -44,16 +47,23 @@ function LayoutGlyph({ id }: { id: StudioLayout }) {
   );
 }
 
-const SHAPES = [
-  { value: 'match_source', label: '9:16' },
-  { value: 'portrait_4_5', label: '4:5' },
-  { value: 'square', label: '1:1' },
-  { value: 'horizontal', label: '16:9' },
-];
-
-export function LayoutPanel({ history, clip, part }: { history: StudioHistory; clip: ClipData | null;
-  /** Only the video settings, or only the sound ones (the Templates tab shows them in separate groups). */
-  part?: 'video' | 'sound' }) {
+export function LayoutPanel({
+  history,
+  clip,
+  part,
+  fallbackLayout,
+  onLayoutPick,
+  autoLayouts,
+}: {
+  history: StudioHistory;
+  clip: ClipData | null;
+  /** Which slice of settings to render (Brand Kit splits them cleanly into Background, Layout, and Music & Sound). */
+  part?: 'video' | 'frame' | 'sound';
+  fallbackLayout?: NonNullable<ClipEdits['layout']>;
+  onLayoutPick?: (layout: NonNullable<ClipEdits['layout']>) => void;
+  /** Shown right after the main layout (the Brand kit's automatic layouts). */
+  autoLayouts?: ReactNode;
+}) {
   const exp = useStyleStore((s) => s.styles.export);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
   const clips = useClipStore((s) => s.clips);
@@ -62,11 +72,12 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
   const [cropOpen, setCropOpen] = useState(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
 
-  const rawLayout = (clip?.edits?.layout ?? 'standard') as string;
+  const rawLayout = (clip?.edits?.layout ?? fallbackLayout ?? 'standard') as string;
   const setExp = (patch: Partial<ExportSettings>, key = Object.keys(patch).join()) => { history.record(`exp:${key}`); setExportSettings(patch); };
 
   const applyToAll = async (patch: Partial<ClipEdits>, key: string) => {
     history.record(key);
+    if (patch.layout) onLayoutPick?.(patch.layout);
     await Promise.all(clips.map((c) => updateClip(c.clip_id, { edits: { ...(c.edits ?? {}), ...patch } })));
   };
   const isPost = exp.frame === 'post-light' || exp.frame === 'post-dark';
@@ -79,8 +90,6 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
     void applyToAll({ layout: id === 'post' ? 'boxed' : id, regionCrops: undefined, layoutRange: null, pipConfig: undefined }, `layout:${id}`);
   };
   const layout = rawLayout === 'boxed' && isPost ? 'post' : rawLayout;
-  const shape = SHAPES.find((s) => s.value === exp.format)?.value
-    ?? (formatAspect(exp.format) < 0.7 ? 'match_source' : formatAspect(exp.format) < 0.9 ? 'portrait_4_5' : formatAspect(exp.format) < 1.2 ? 'square' : 'horizontal');
   const split = layout === 'split-2h';
   const frame = exp.frame ?? 'none';
 
@@ -92,32 +101,55 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
   };
 
   const soundSection = (
-      <Section title="Sound" hint={exp.music_bed ? MUSIC_BEDS.find((b) => b.id === exp.music_bed)?.name : 'No music bed'} closed>
-        <Chips label="Music bed (when the project has no music)" value={exp.music_bed ?? 'none'} onChange={(v) => setExp({ music_bed: v === 'none' ? undefined : v })}
-          options={[{ value: 'none', label: 'None' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
+    <div className="space-y-8">
+      <SettingGroup title="Built-in music" hint="Plays when you haven’t added a track of your own.">
+        <Select ariaLabel="Built-in music" className="w-full max-w-[320px]" value={exp.music_bed ?? 'none'}
+          onChange={(v) => setExp({ music_bed: v === 'none' ? undefined : v })}
+          options={[{ value: 'none', label: 'No music' }, ...MUSIC_BEDS.map((b) => ({ value: b.id, label: b.name }))]} />
         {exp.music_bed && <>
           <NumberControl label="Music volume" value={Math.round((exp.music_bed_volume ?? 0.14) * 100)} min={2} max={60} unit="%" onChange={(v) => setExp({ music_bed_volume: v / 100 })} />
-          <Toggle label="Lower the music while someone talks" checked={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} />
+          <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Lower the music while someone talks</span>
+            <Switch label="Lower the music while someone talks" on={!!exp.music_duck} onChange={(v) => setExp({ music_duck: v || undefined })} /></div>
         </>}
-        <Segmented label="Loudness" value={exp.loudness ?? 'standard'} onChange={(v) => setExp({ loudness: v })}
-          options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud (shorts)' }]} />
-        <Toggle label="No pauses at all (cuts every gap)" checked={exp.pacing === 'gapless'} onChange={(v) => setExp({ pacing: v ? 'gapless' : undefined })} />
-        <p className="text-xs text-text-dim">Your own music (Brand → Background music) plays instead of the bed.</p>
-        <Chips label="Sound on B-roll cuts" value={exp.sfx_broll ?? 'none'} onChange={(v) => { setExp({ sfx_broll: v === 'none' ? undefined : v }); if (v !== 'none') void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
-          options={[{ value: 'none', label: 'None' }, ...CUT_SOUNDS]} />
-        <Toggle label="Pops on emoji and whooshes on zoom-ins" checked={!!exp.sfx_auto} onChange={(v) => setExp({ sfx_auto: v || undefined })} />
-      </Section>
+      </SettingGroup>
+
+      <SettingGroup title="Sound effects">
+        <div className="flex items-start justify-between gap-3">
+          <span><span className="block text-[13px] text-text">Pops and whooshes</span><span className="block text-xs leading-5 text-text-dim">A pop on each emoji and a whoosh on zoom-ins.</span></span>
+          <Switch label="Pops and whooshes" on={!!exp.sfx_auto} onChange={(v) => setExp({ sfx_auto: v || undefined })} />
+        </div>
+        <label className="block">
+          <FieldLabel>Sound when B-roll cuts in (you hear it when you pick one)</FieldLabel>
+          <Select ariaLabel="Sound on B-roll cuts" className="w-full max-w-[320px]" value={exp.sfx_broll ?? 'none'}
+            onChange={(v) => { setExp({ sfx_broll: v === 'none' ? undefined : v }); if (v !== 'none') void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
+            options={[{ value: 'none', label: 'No sound' }, ...CUT_SOUNDS]} />
+        </label>
+      </SettingGroup>
+
+      <SettingGroup title="Loudness and pacing">
+        <div><FieldLabel>Loudness</FieldLabel>
+          <Pills label="Loudness" value={(exp.loudness ?? 'standard') as 'standard' | 'shorts'} onChange={(v) => setExp({ loudness: v })}
+            options={[{ value: 'standard', label: 'Natural' }, { value: 'shorts', label: 'Loud, for Shorts' }]} /></div>
+        <div className="flex items-start justify-between gap-3">
+          <span><span className="block text-[13px] text-text">Cut every pause</span><span className="block text-xs leading-5 text-text-dim">No gaps at all between words. Fast, but can feel rushed.</span></span>
+          <Switch label="Cut every pause" on={exp.pacing === 'gapless'} onChange={(v) => setExp({ pacing: v ? 'gapless' : undefined })} />
+        </div>
+      </SettingGroup>
+    </div>
   );
-  if (part === 'sound') return <div className="space-y-1">{soundSection}</div>;
+  if (part === 'sound') return soundSection;
+
+  const camera = (exp.camera_style === 'punch' ? 'punch' : exp.auto_zoom ? 'subtle' : 'off') as 'off' | 'subtle' | 'punch';
+  const input = 'h-10 w-full min-w-0 rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.1] placeholder:text-text-dim focus:ring-white/30';
 
   return (
-    <div className="space-y-1">
-      <Section title="Layout" hint="Applies to every clip">
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Layout">
+    <div className="space-y-8">
+      <SettingGroup title="Main layout" hint="How every clip starts. The automatic layouts below take over when more people or a screen show up.">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Main layout">
           {LAYOUTS.map((l) => (
             <button key={l.id} type="button" role="radio" aria-checked={layout === l.id} onClick={() => pickLayout(l.id)}
-              className={cn('flex items-center gap-3 rounded-xl p-3 text-left ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-accent',
-                layout === l.id ? 'bg-accent/10 text-accent ring-accent/70' : 'text-text-muted ring-white/10 hover:ring-white/25 hover:text-text')}>
+              className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-left ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+                layout === l.id ? 'bg-accent/[0.06] text-accent ring-accent/70' : 'text-text-muted ring-white/[0.08] hover:text-text hover:ring-white/20')}>
               <LayoutGlyph id={l.id} />
               <span className="min-w-0">
                 <span className={cn('block text-[13px] font-semibold', layout === l.id ? 'text-text' : '')}>{l.label}</span>
@@ -127,101 +159,108 @@ export function LayoutPanel({ history, clip, part }: { history: StudioHistory; c
           ))}
         </div>
         {!['standard', 'boxed', 'post', 'split-2h', 'gameplay'].includes(layout) && (
-          <p className="text-xs text-text-dim">This clip uses a layout set in Edit. Picking one here replaces it on every clip.</p>
+          <p className="text-xs text-text-dim">This clip uses a layout set in the editor. Picking one here replaces it on every clip.</p>
         )}
         {split && (
           <button type="button" onClick={() => void openCrop()} disabled={!project?.video_file}
-            className="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-text ring-1 ring-white/15 hover:bg-white/5 disabled:opacity-40">
+            className="inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05] disabled:opacity-40">
             <Crop className="h-3.5 w-3.5" aria-hidden="true" /> Choose who goes where
           </button>
         )}
-      </Section>
+        {(layout === 'boxed' || layout === 'post') && (
+          <div className="space-y-4 rounded-xl border border-white/[0.07] p-4">
+            {layout === 'post' ? <>
+              <div><FieldLabel>Card</FieldLabel>
+                <Pills label="Post card colour" value={frame === 'post-dark' ? 'post-dark' : 'post-light'} onChange={(v) => setExp({ frame: v })}
+                  options={[{ value: 'post-light', label: 'Light' }, { value: 'post-dark', label: 'Dark' }]} /></div>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block"><FieldLabel>Name</FieldLabel><input aria-label="Name on the post card" value={exp.frame_name ?? ''} placeholder="Your name" onChange={(e) => setExp({ frame_name: e.target.value })} className={input} /></label>
+                <label className="block"><FieldLabel>Handle</FieldLabel><input aria-label="Handle on the post card" value={exp.frame_handle ?? ''} placeholder="@handle" onChange={(e) => setExp({ frame_handle: e.target.value })} className={input} /></label>
+              </div>
+              <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Verified badge</span>
+                <Switch label="Verified badge" on={!!exp.frame_verified} onChange={(v) => setExp({ frame_verified: v })} /></div>
+              <p className="text-xs leading-5 text-text-dim">Each clip’s title is the post text, and your logo is the post’s picture.</p>
+            </> : <>
+              <div><FieldLabel>Around the video</FieldLabel>
+                <Pills label="Around the video" value={frame as 'none' | 'blur' | 'color'} onChange={(v) => setExp({ frame: v })}
+                  options={[{ value: 'none', label: 'Plain' }, { value: 'blur', label: 'Blurred video' }, { value: 'color', label: 'Colour' }]} /></div>
+              {frame === 'color' && <ColorField label="Frame colour" value={exp.frame_bg ?? '#5B34F5'} onChange={(v) => setExp({ frame_bg: v })} />}
+            </>}
+            <NumberControl label="Box width" value={exp.box_width ?? 84} min={30} max={100} unit="%" onChange={(v) => setExp({ box_width: v })} />
+            <NumberControl label="Box height" value={exp.box_height ?? 52} min={20} max={100} unit="%" onChange={(v) => setExp({ box_height: v })} />
+            <NumberControl label="Height (from the top)" value={exp.box_y ?? 20} min={0} max={80} unit="%" onChange={(v) => setExp({ box_y: v })} />
+            <NumberControl label="Rounded corners" value={exp.box_radius ?? 40} min={0} max={160} unit="px" onChange={(v) => setExp({ box_radius: v })} />
+          </div>
+        )}
+      </SettingGroup>
 
-      <Section title="Frame rate" hint={`${shape} · sizes are in Sizes and layouts`}>
-        <Segmented label="Frame rate" value={exp.frame_rate ?? 0} onChange={(v) => setExp({ frame_rate: v === 0 ? undefined : v })}
-          options={[{ value: 0, label: 'Like the video' }, { value: 24, label: '24 (film)' }, { value: 30, label: '30' }]} />
-      </Section>
+      {autoLayouts}
 
       {layout === 'standard' && (
-        <Section title="Opening card" hint={exp.hook_card ? 'On' : 'Off'} closed={!exp.hook_card} advanced={!exp.hook_card}>
-          <Toggle label="Start in a card under the title, then grow to full screen" checked={!!exp.hook_card}
+        <SettingGroup title="Camera" hint="Movement on the speaker, so a talking shot doesn’t sit still.">
+          <Pills label="Zoom on the speaker" value={camera}
+            onChange={(v) => setExp(v === 'off' ? { auto_zoom: false, camera_style: undefined } : v === 'subtle' ? { auto_zoom: true, camera_style: 'subtle' } : { camera_style: 'punch', punch_amount: exp.punch_amount ?? 1.7 }, 'camera')}
+            options={[{ value: 'off', label: 'Still' }, { value: 'subtle', label: 'Gentle zooms' }, { value: 'punch', label: 'Punch-ins' }]} />
+          {camera === 'punch' && <>
+            <NumberControl label="Close-up size" value={Math.round((exp.punch_amount ?? 1.7) * 100)} min={130} max={220} step={5} unit="%" onChange={(v) => setExp({ punch_amount: v / 100 })} />
+            <p className="text-xs leading-5 text-text-dim">Cuts between a wide shot and a close-up on line changes and key words, like a two-camera edit. Big close-ups look soft on 1080p videos.</p>
+          </>}
+          {camera !== 'off' && (
+            <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Slow push-in inside each shot</span>
+              <Switch label="Slow push-in inside each shot" on={!!exp.push_in} onChange={(v) => setExp({ push_in: v || undefined })} /></div>
+          )}
+          <div className="flex items-start justify-between gap-3">
+            <span><span className="block text-[13px] text-text">Reaction shots</span><span className="block text-xs leading-5 text-text-dim">Cuts to the listener now and then. Needs both people in the same shot; shows in the export.</span></span>
+            <Switch label="Reaction shots" on={!!exp.reaction_shots} onChange={(v) => setExp({ reaction_shots: v || undefined })} />
+          </div>
+        </SettingGroup>
+      )}
+
+      {layout === 'standard' && (
+        <SettingGroup title="Opening card" hint="Start in a card under the title, then grow to full screen."
+          control={<Switch label="Opening card" on={!!exp.hook_card}
             onChange={(v) => setExp(v ? { hook_card: true, hook_seconds: exp.hook_seconds ?? 0, hook_width: exp.hook_width ?? 94, hook_height: exp.hook_height ?? 52,
-              hook_y: exp.hook_y ?? 24, hook_radius: exp.hook_radius ?? 10, hook_bg: exp.hook_bg ?? '#000000' } : { hook_card: false }, 'hook_card')} />
-          {exp.hook_card && <>
-            <NumberControl label="Grows after" value={exp.hook_seconds ?? 0} min={0} max={10} step={0.5} unit={exp.hook_seconds ? 's' : 's (0 = first sentence)'} onChange={(v) => setExp({ hook_seconds: v })} />
+              hook_y: exp.hook_y ?? 24, hook_radius: exp.hook_radius ?? 10, hook_bg: exp.hook_bg ?? '#000000' } : { hook_card: false }, 'hook_card')} />}>
+          {exp.hook_card ? <>
+            <NumberControl label="Grows after (0 = after the first sentence)" value={exp.hook_seconds ?? 0} min={0} max={10} step={0.5} unit="s" onChange={(v) => setExp({ hook_seconds: v })} />
             <NumberControl label="Card width" value={exp.hook_width ?? 94} min={40} max={100} unit="%" onChange={(v) => setExp({ hook_width: v })} />
             <NumberControl label="Card height" value={exp.hook_height ?? 52} min={20} max={90} unit="%" onChange={(v) => setExp({ hook_height: v })} />
-            <NumberControl label="From the top" value={exp.hook_y ?? 24} min={0} max={70} unit="%" onChange={(v) => setExp({ hook_y: v })} />
-            <NumberControl label="Corners" value={exp.hook_radius ?? 10} min={0} max={30} unit="%" onChange={(v) => setExp({ hook_radius: v })} />
+            <NumberControl label="Height (from the top)" value={exp.hook_y ?? 24} min={0} max={70} unit="%" onChange={(v) => setExp({ hook_y: v })} />
+            <NumberControl label="Rounded corners" value={exp.hook_radius ?? 10} min={0} max={30} unit="%" onChange={(v) => setExp({ hook_radius: v })} />
             <ColorField label="Background" value={exp.hook_bg ?? '#000000'} onChange={(v) => setExp({ hook_bg: v })} />
-            <p className="text-xs text-text-dim">The title shows above the card and slides away as it grows. Captions sit inside the card.</p>
-          </>}
-        </Section>
+          </> : null}
+        </SettingGroup>
       )}
 
-      {layout === 'standard' && (
-        <Section title="Camera" hint={exp.camera_style === 'punch' ? 'Punch-ins' : exp.auto_zoom ? 'Gentle zooms' : 'Still'} closed advanced={exp.camera_style !== 'punch' && !exp.auto_zoom}>
-          <Segmented label="Zoom on the speaker" value={exp.camera_style === 'punch' ? 'punch' : exp.auto_zoom ? 'subtle' : 'off'}
-            onChange={(v) => setExp(v === 'off' ? { auto_zoom: false, camera_style: undefined } : v === 'subtle' ? { auto_zoom: true, camera_style: 'subtle' } : { camera_style: 'punch', punch_amount: exp.punch_amount ?? 1.7 }, 'camera')}
-            options={[{ value: 'off', label: 'Still' }, { value: 'subtle', label: 'Gentle' }, { value: 'punch', label: 'Punch-ins' }]} />
-          {exp.camera_style === 'punch' && <>
-            <NumberControl label="Close-up size" value={Math.round((exp.punch_amount ?? 1.7) * 100)} min={130} max={220} step={5} unit="%" onChange={(v) => setExp({ punch_amount: v / 100 })} />
-            <p className="text-xs text-text-dim">Cuts between a wide shot and a close-up on line changes and key words, like a two-camera edit. Big close-ups look soft on 1080p sources.</p>
-          </>}
-          {(exp.camera_style === 'punch' || exp.auto_zoom) && <Toggle label="Slow push-in inside each shot" checked={!!exp.push_in} onChange={(v) => setExp({ push_in: v || undefined })} />}
-          <Toggle label="Reaction shots (cut to the listener now and then)" checked={!!exp.reaction_shots} onChange={(v) => setExp({ reaction_shots: v || undefined })} />
-          {exp.reaction_shots && <p className="text-xs text-text-dim">Needs “Follow the speaker” and both people in the same shot. Shows in the export; the preview keeps the speaker.</p>}
-        </Section>
-      )}
+      <SettingGroup title="B-roll" hint="How new B-roll looks. Each piece can still be changed in the editor.">
+        <div><FieldLabel>Where it goes</FieldLabel>
+          <Pills label="Where new B-roll goes" value={(exp.broll_layout ?? 'full') as 'full' | 'split' | 'mix'} onChange={(v) => setExp({ broll_layout: v === 'full' ? undefined : v })}
+            options={[{ value: 'full', label: 'Full screen' }, { value: 'split', label: 'Split screen' }, { value: 'mix', label: 'A mix' }]} /></div>
+        {(exp.broll_layout === 'split' || exp.broll_layout === 'mix') && (
+          <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Line between the halves</span>
+            <Switch label="Line between the halves" on={!!exp.split_line_color} onChange={(v) => setExp({ split_line_color: v ? '#E0201B' : undefined })} /></div>
+        )}
+        {exp.split_line_color && (exp.broll_layout === 'split' || exp.broll_layout === 'mix') && <ColorField label="Line colour" value={exp.split_line_color} onChange={(v) => setExp({ split_line_color: v })} />}
+        <div><FieldLabel>How much the AI adds</FieldLabel>
+          <Pills label="How much AI B-roll" value={(exp.broll_density ?? 'normal') as 'light' | 'normal' | 'dense'} onChange={(v) => setExp({ broll_density: v })}
+            options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} /></div>
+        <div><FieldLabel>Comes in with</FieldLabel>
+          <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} /></div>
+        <div><FieldLabel>Goes out with</FieldLabel>
+          <TransitionTiles dir="out" value={resolveOut(exp.broll_transition, exp.broll_transition_out)} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition_out: v })} /></div>
+        <div><FieldLabel>Colour</FieldLabel>
+          <GradeTiles value={exp.broll_grade ?? 'none'} onPick={(v) => setExp({ broll_grade: v === 'none' ? undefined : v })} /></div>
+        <div className="flex items-start justify-between gap-3">
+          <span><span className="block text-[13px] text-text">Fade to black</span><span className="block text-xs leading-5 text-text-dim">At the start and end of each clip, and a short dip around B-roll.</span></span>
+          <Switch label="Fade to black" on={!!exp.fade_transitions} onChange={(v) => setExp({ fade_transitions: v || undefined })} />
+        </div>
+      </SettingGroup>
 
-      <Section title="B-roll style" hint="For B-roll you add from now on" closed advanced={!exp.broll_transition && !exp.broll_grade && !exp.broll_density}>
-        <Segmented label="Where new B-roll goes" value={exp.broll_layout ?? 'full'} onChange={(v) => setExp({ broll_layout: v === 'full' ? undefined : v })}
-          options={[{ value: 'full', label: 'Full screen' }, { value: 'split', label: 'Split screen' }, { value: 'mix', label: 'Mix' }]} />
-        {(exp.broll_layout === 'split' || exp.broll_layout === 'mix') && <>
-          <p className="text-[11px] leading-5 text-text-dim">Split screen puts the B-roll in the bottom half and moves the speaker to the top half, framed on their face.</p>
-          <Toggle label="Line between the halves" checked={!!exp.split_line_color} onChange={(v) => setExp({ split_line_color: v ? '#E0201B' : undefined })} />
-          {exp.split_line_color && <ColorField label="Line colour" value={exp.split_line_color} onChange={(v) => setExp({ split_line_color: v })} />}
-        </>}
-        <p className="text-xs text-text-muted">In animation</p>
-        <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} />
-        <p className="pt-1 text-xs text-text-muted">Out animation</p>
-        <TransitionTiles dir="out" value={resolveOut(exp.broll_transition, exp.broll_transition_out)} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition_out: v })} />
-        <p className="pt-1 text-xs text-text-muted">Colour</p>
-        <GradeTiles value={exp.broll_grade ?? 'none'} onPick={(v) => setExp({ broll_grade: v === 'none' ? undefined : v })} />
-        <Toggle label="Fade in and out, and dip to black around B-roll" checked={!!exp.fade_transitions} onChange={(v) => setExp({ fade_transitions: v || undefined })} />
-        <p className="text-[11px] leading-5 text-text-dim">New B-roll gets these, plus the cut sound from Sound below. Change or remove them per piece in Edit.</p>
-        <Segmented label="How much AI B-roll" value={exp.broll_density ?? 'normal'} onChange={(v) => setExp({ broll_density: v })}
-          options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} />
-      </Section>
-
-      {part !== 'video' && soundSection}
-
-      {(layout === 'boxed' || layout === 'post') && (
-        <Section title={layout === 'post' ? 'Post card' : 'Frame'}>
-          {layout === 'post' ? (
-            <Segmented label="Card" value={frame === 'post-dark' ? 'post-dark' : 'post-light'} onChange={(v) => setExp({ frame: v })}
-              options={[{ value: 'post-light', label: 'Light' }, { value: 'post-dark', label: 'Dark' }]} />
-          ) : (
-            <Chips label="Around the video" value={frame} onChange={(v) => setExp({ frame: v })}
-              options={[{ value: 'none', label: 'Plain' }, { value: 'blur', label: 'Blurred video' }, { value: 'color', label: 'Colour' }]} />
-          )}
-          {layout === 'post' && <p className="text-xs text-text-dim">The post text is each clip’s title (edit it in the Title tab). Your logo becomes the avatar (Brand tab).</p>}
-          {frame === 'color' && <ColorField label="Frame colour" value={exp.frame_bg ?? '#5B34F5'} onChange={(v) => setExp({ frame_bg: v })} />}
-          {(frame === 'post-light' || frame === 'post-dark') && (
-            <div className="grid grid-cols-2 gap-2">
-              <input aria-label="Name on the post card" value={exp.frame_name ?? ''} placeholder="Your name" onChange={(e) => setExp({ frame_name: e.target.value })}
-                className="min-w-0 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-              <input aria-label="Handle on the post card" value={exp.frame_handle ?? ''} placeholder="@handle" onChange={(e) => setExp({ frame_handle: e.target.value })}
-                className="min-w-0 rounded-lg bg-black/25 px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-accent" />
-              <div className="col-span-2"><Toggle label="Verified badge" checked={!!exp.frame_verified} onChange={(v) => setExp({ frame_verified: v })} /></div>
-            </div>
-          )}
-          <NumberControl label="Box width" value={exp.box_width ?? 84} min={30} max={100} unit="%" onChange={(v) => setExp({ box_width: v })} />
-          <NumberControl label="Box height" value={exp.box_height ?? 52} min={20} max={100} unit="%" onChange={(v) => setExp({ box_height: v })} />
-          <NumberControl label="From the top" value={exp.box_y ?? 20} min={0} max={80} unit="%" onChange={(v) => setExp({ box_y: v })} />
-          <NumberControl label="Corners" value={exp.box_radius ?? 40} min={0} max={160} unit="px" onChange={(v) => setExp({ box_radius: v })} />
-        </Section>
-      )}
+      <SettingGroup title="Frame rate" hint="Leave it like the video unless you need a fixed rate.">
+        <Pills label="Frame rate" value={String(exp.frame_rate ?? 0) as '0' | '24' | '30'}
+          onChange={(v) => setExp({ frame_rate: v === '0' ? undefined : (Number(v) as ExportSettings['frame_rate']) })}
+          options={[{ value: '0', label: 'Like the video' }, { value: '24', label: '24 fps (film)' }, { value: '30', label: '30 fps' }]} />
+      </SettingGroup>
 
       {split && clip && (
         <LayoutEditorModal

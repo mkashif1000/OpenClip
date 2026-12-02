@@ -107,35 +107,21 @@ export function ModelRow({
     finally { setDeleting(false); setConfirm(false); }
   };
   return (
-    <li className={cn('models-row', active && 'ring-1 ring-accent/50 bg-accent/[0.04]')}>
+    <li className="models-row">
       <div className="models-row-main">
-        <p className="models-row-name flex flex-wrap items-center gap-1.5">
+        <p className="models-row-name flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span>{model.name}</span>
-          {active && (
-            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent/30">
-              Active
-            </span>
-          )}
-          {recommended && (
-            <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success ring-1 ring-success/30">
-              Recommended
-            </span>
-          )}
-          {model.englishOnly && (
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-text-muted">
-              English only
-            </span>
-          )}
-          <span className={cn('models-pill', ready ? 'models-pill--on' : '')}>
-            {ready ? <><Check aria-hidden="true" /> Downloaded</> : ready === false ? 'Not downloaded' : '…'}
-          </span>
+          {active && <span className="inline-flex items-center gap-1 text-xs font-medium text-accent"><Check className="h-3 w-3" aria-hidden /> In use</span>}
+          {recommended && <span className="text-xs font-medium text-success">Recommended</span>}
         </p>
         <p className="models-row-purpose">{model.purpose}{note ? ` ${note}` : ''}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-text-dim">
-          <span className="font-mono tabular-nums">{model.sizeMB} MB</span>
-          {model.speed && <span>· {SPEED_LABEL[model.speed]}</span>}
-          {model.accuracy && <span>· {ACCURACY_LABEL[model.accuracy]}</span>}
-          {heavyHint && <span className="text-warning">· May run slowly on this computer</span>}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-dim">
+          <span className="tabular-nums">{model.sizeMB} MB</span>
+          {model.speed && <span>{SPEED_LABEL[model.speed]}</span>}
+          {model.accuracy && <span>{ACCURACY_LABEL[model.accuracy]}</span>}
+          {model.englishOnly && <span>English only</span>}
+          {ready && <span className="inline-flex items-center gap-1 text-success"><Check className="h-3 w-3" aria-hidden /> Downloaded</span>}
+          {heavyHint && <span className="text-warning">May run slowly on this computer</span>}
         </div>
         {error && <p role="alert" className="models-row-error">{error}</p>}
       </div>
@@ -164,7 +150,7 @@ export function ModelRow({
             </button>
           )
         ) : (
-          <button type="button" className="models-btn models-btn--primary" onClick={() => void start()} disabled={downloading || ready === null} aria-label={`Download ${model.name}`}>
+          <button type="button" className="models-btn" onClick={() => void start()} disabled={downloading || ready === null} aria-label={`Download ${model.name}`}>
             {downloading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
             {downloading ? `${pct ?? 0}%` : 'Download'}
           </button>

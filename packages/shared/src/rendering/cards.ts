@@ -64,8 +64,8 @@ export interface TextLabel {
 export interface ClipExtras {
   clipStart: number;
   clipEnd: number;
-  intro?: { title: string; sec?: number; color?: string; dim?: number } | null;
-  outro?: { text: string; handle?: string; sec?: number; color?: string; accent?: string; dim?: number } | null;
+  intro?: { title: string; sec?: number; color?: string; dim?: number; image?: CardPicture | null } | null;
+  outro?: { text: string; handle?: string; sec?: number; color?: string; accent?: string; dim?: number; image?: CardPicture | null } | null;
   overlays?: TextOverlayItem[];
   /** Name tags and location cards. */
   lowerThirds?: LowerThirdItem[];
@@ -79,6 +79,21 @@ export interface ClipExtras {
 }
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+/** An image card's picture: decoded image (null while it loads), centre % and width % of the frame. */
+export interface CardPicture {
+  bmp: ImageBitmap | null;
+  x: number;
+  y: number;
+  w: number;
+}
+
+function drawPicture(ctx: Ctx, p: CardPicture, width: number, height: number, pop = 1) {
+  if (!p.bmp || !p.bmp.width) return;
+  const w = (width * p.w / 100) * pop;
+  const h = w * (p.bmp.height / p.bmp.width);
+  ctx.drawImage(p.bmp, (width * p.x) / 100 - w / 2, (height * p.y) / 100 - h / 2, w, h);
+}
 
 const INTRO_SEC = 1.6;
 const OUTRO_SEC = 2.0;
@@ -189,23 +204,29 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
 
   // Intro card: the hook over a darkened opening.
   const introSec = ex.intro?.sec ?? INTRO_SEC;
-  if (ex.intro?.title && rel >= 0 && rel < introSec) {
+  if ((ex.intro?.title || ex.intro?.image) && rel >= 0 && rel < introSec) {
     const a = 1 - ramp(rel, introSec - 0.3, 0.3);
     ctx.globalAlpha = a;
     ctx.fillStyle = `rgba(0,0,0,${ex.intro.dim ?? 0.62})`;
     ctx.fillRect(0, 0, width, height);
     const pop = 0.92 + 0.08 * ramp(rel, 0, 0.25);
-    centeredText(ctx, ex.intro.title, width / 2, height * 0.45, Math.round(78 * u * pop), width * 0.82, ex.intro.color ?? '#FFFFFF', 900);
+    if (ex.intro.image) drawPicture(ctx, ex.intro.image, width, height, pop);
+    else centeredText(ctx, ex.intro.title, width / 2, height * 0.45, Math.round(78 * u * pop), width * 0.82, ex.intro.color ?? '#FFFFFF', 900);
     ctx.globalAlpha = 1;
   }
 
   // End card: call to action over the closing seconds.
   const outroSec = ex.outro?.sec ?? OUTRO_SEC;
-  if (ex.outro?.text && left >= 0 && left < outroSec) {
+  if ((ex.outro?.text || ex.outro?.image) && left >= 0 && left < outroSec) {
     const a = ramp(outroSec - left, 0, 0.3);
     ctx.globalAlpha = a;
     ctx.fillStyle = `rgba(0,0,0,${ex.outro.dim ?? 0.66})`;
     ctx.fillRect(0, 0, width, height);
+  }
+  if (ex.outro?.image && left >= 0 && left < outroSec) {
+    drawPicture(ctx, ex.outro.image, width, height);
+    ctx.globalAlpha = 1;
+  } else if (ex.outro?.text && left >= 0 && left < outroSec) {
     const h = centeredText(ctx, ex.outro.text, width / 2, height * 0.46, Math.round(70 * u), width * 0.8, ex.outro.color ?? '#FFFFFF', 900);
     if (ex.outro.handle) {
       centeredText(ctx, `@${ex.outro.handle.replace(/^@/, '')}`, width / 2, height * 0.46 + h / 2 + 50 * u, Math.round(46 * u), width * 0.8, ex.outro.accent ?? '#FFD43B', 700);
@@ -234,5 +255,5 @@ export function drawClipExtras(ctx: Ctx, ex: ClipExtras, srcT: number, width: nu
 
 /** True when there is anything to draw (lets renderers skip the pass). */
 export function hasClipExtras(ex: ClipExtras | null | undefined): ex is ClipExtras {
-  return !!ex && (!!ex.intro?.title || !!ex.outro?.text || !!ex.overlays?.length || !!ex.lowerThirds?.length || !!ex.hook?.text || !!ex.labels?.length || !!ex.fade);
+  return !!ex && (!!ex.intro?.title || !!ex.intro?.image || !!ex.outro?.text || !!ex.outro?.image || !!ex.overlays?.length || !!ex.lowerThirds?.length || !!ex.hook?.text || !!ex.labels?.length || !!ex.fade);
 }

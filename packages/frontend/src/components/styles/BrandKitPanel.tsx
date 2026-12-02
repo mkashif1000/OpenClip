@@ -55,28 +55,28 @@ export function BrandKitPanel({ existing, onImported }: { existing: Template[]; 
   };
 
   return (
-    <section aria-labelledby="brand-kit-heading" className="@container rounded-2xl glass p-4">
-      <h3 id="brand-kit-heading" className="text-[15px] font-semibold text-text">Brand kit</h3>
-      <p className="mt-1 text-[13px] text-text-dim">One file with your saved templates, template tweaks, caption and title style, and logo. Share it so your team’s clips match.</p>
+    <section aria-labelledby="brand-kit-heading" className="@container">
+      <h4 id="brand-kit-heading" className="text-[13px] font-semibold text-text">Share your brand kits</h4>
+      <p className="mt-0.5 text-xs leading-5 text-text-dim">Save your kits, caption and title style and logo as one file, so a teammate’s clips can match yours.</p>
 
       <div className="mt-4 grid grid-cols-1 gap-4 @lg:grid-cols-2">
         <div>
-          <label htmlFor="brand-kit-name" className="text-xs font-medium text-text-muted">Kit name</label>
+          <label htmlFor="brand-kit-name" className="text-xs text-text-muted">File name</label>
           <div className="mt-1 flex gap-2">
             <input id="brand-kit-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Daily Discipline"
-              className="min-w-0 flex-1 rounded-lg border border-border-light bg-input px-3 py-2 text-[13px] text-text focus:border-accent focus:outline-none" />
+              className="h-9 min-w-0 flex-1 rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.1] focus:ring-white/30" />
             <button type="button" onClick={() => void exportKit()} disabled={busy}
-              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-white px-3 py-2 text-[13px] font-semibold text-black disabled:opacity-50">
-              <Download className="h-3.5 w-3.5" /> Save kit
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05] disabled:opacity-50">
+              <Download className="h-3.5 w-3.5" /> Download file
             </button>
           </div>
         </div>
         <div>
-          <span className="text-xs font-medium text-text-muted">Use a teammate’s kit</span>
+          <span className="text-xs text-text-muted">Use a teammate’s file</span>
           <div className="mt-1">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={busy}
-              className="inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border-light px-3 py-2 text-[13px] font-medium text-text hover:bg-white/[0.05] disabled:opacity-50 @lg:w-auto">
-              <Upload className="h-3.5 w-3.5" /> Import kit…
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-[13px] font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05] disabled:opacity-50 @lg:w-auto">
+              <Upload className="h-3.5 w-3.5" /> Open a kit file
             </button>
             <input ref={fileRef} type="file" accept=".json,application/json" className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pickFile(f); }} />
@@ -85,21 +85,21 @@ export function BrandKitPanel({ existing, onImported }: { existing: Template[]; 
       </div>
 
       {pending && (
-        <div className="mt-4 rounded-lg bg-white/[0.035] p-4" role="dialog" aria-label="Import brand kit">
+        <div className="mt-4 rounded-xl border border-white/[0.08] p-4" role="dialog" aria-label="Import brand kit">
           <p className="text-sm font-medium text-text">Import “{pending.kit.name}”?</p>
           <ul className="mt-2 space-y-1 text-[13px] text-text-muted">
-            <li>{pending.summary.templates} saved templates will be added{pending.summary.clashes.length ? ` (${pending.summary.clashes.length} with names you already use get “(${pending.kit.name})” added)` : ''}.</li>
-            {pending.summary.tweaks > 0 && <li>{pending.summary.tweaks} built-in template tweaks</li>}
+            <li>{pending.summary.templates} brand kits will be added{pending.summary.clashes.length ? ` (${pending.summary.clashes.length} with names you already use get “(${pending.kit.name})” added)` : ''}.</li>
+            {pending.summary.tweaks > 0 && <li>{pending.summary.tweaks} changes to premade kits</li>}
             {pending.summary.hasStyle && <li>Caption and title style</li>}
             {pending.summary.hasLogo && <li>Logo</li>}
           </ul>
           <label className="mt-3 flex items-start gap-2 text-[13px] text-text">
             <input type="checkbox" checked={replaceLook} onChange={(e) => setReplaceLook(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" />
-            <span>Also replace my current caption and title style, template tweaks and logo</span>
+            <span>Also replace my caption and title style, premade kit changes and logo</span>
           </label>
           <div className="mt-3 flex gap-2">
             <button type="button" onClick={() => void confirmImport()} disabled={busy}
-              className="rounded-lg bg-white px-3 py-2 text-[13px] font-semibold text-black disabled:opacity-50">Import</button>
+              className="h-9 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-[#1a1408] hover:bg-accent-hover disabled:opacity-50">Add these kits</button>
             <button type="button" onClick={() => setPending(null)} className="rounded-lg px-3 py-2 text-[13px] text-text-muted hover:text-text">Cancel</button>
           </div>
         </div>

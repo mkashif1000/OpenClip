@@ -31,12 +31,14 @@ export function LookThumb({ style, playing, background }: { style: SubtitleStyle
     const draw = (t: number) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
-      // Show the lower band of a 9:16 frame where captions sit.
+      // Center the 1-2 caption lines mathematically in the card viewport.
       ctx.save();
-      ctx.translate(0, H - FRAME_H + 40);
-      drawSubtitleOverlay(ctx, ENTRIES, t, 0, { ...st, marginV: 140 }, W, FRAME_H);
+      ctx.translate(0, (H - FRAME_H) / 2);
+      drawSubtitleOverlay(ctx, ENTRIES, t, 0, { ...st, visualCenterY: FRAME_H / 2 }, W, FRAME_H);
       ctx.restore();
     };
+    // Paint immediately so cards never flash blank while Google Fonts load or animation starts.
+    draw(0.62);
     void ensureFontsLoaded([style.font_name]).then(() => {
       if (cancelled) return;
       if (!playing) { draw(0.62); return; }
@@ -51,5 +53,5 @@ export function LookThumb({ style, playing, background }: { style: SubtitleStyle
     });
     return () => { cancelled = true; cancelAnimationFrame(raf); };
   }, [style, playing]);
-  return <canvas ref={ref} aria-hidden="true" className="block h-auto w-full" style={{ aspectRatio: `${W}/${H}`, background }} />;
+  return <canvas ref={ref} aria-hidden="true" className="block h-auto w-full" style={{ aspectRatio: `${W}/${H}`, background, textRendering: 'auto', fontFeatureSettings: 'normal' }} />;
 }

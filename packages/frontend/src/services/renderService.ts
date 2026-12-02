@@ -237,6 +237,9 @@ export async function renderClip(
     }
   }
 
+  // Image intro/outro cards: decode them before the first frame.
+  await (await import('@/lib/cardImages')).preloadCardImages(styleConfig?.export).catch(() => {});
+
   // Load caption/title fonts for the main-thread render paths (seek capture +
   // ffmpeg fallback draw with the document FontFaceSet). The worker path loads
   // its own copy. Best-effort — never blocks the render on a font failure.

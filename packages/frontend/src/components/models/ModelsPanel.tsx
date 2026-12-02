@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Cpu, Download, HardDrive, Loader2, Trash2 } from 'lucide-react';
+import { Check, Download, Loader2, Trash2 } from 'lucide-react';
 import {
   FACE_MODEL,
   MODEL_PROFILES,
@@ -39,9 +39,9 @@ import { ModelRow } from './ModelControls';
 import { cn } from '@/lib/cn';
 
 const TIER_SUMMARY: Record<HardwareInfo['tier'], string> = {
-  low: 'Lighter hardware detected — smaller English-only models will run much faster here.',
-  balanced: 'Everyday hardware detected — Balanced English gives great speed and sharp captions.',
-  high: 'Strong hardware detected — Accurate models and rapid tracking run smoothly here.',
+  low: 'A lighter computer. The small English-only models run fastest here.',
+  balanced: 'An everyday computer. Balanced models give good speed and sharp captions.',
+  high: 'A strong computer. The accurate models and fast tracking run smoothly here.',
 };
 
 function formatMB(bytes: number): string {
@@ -130,171 +130,126 @@ export function ModelsPanel() {
   );
 
   return (
-    <div className="models-panel space-y-6">
-      {/* Hardware summary banner */}
-      <section aria-label="Your hardware" className="rounded-2xl bg-panel p-4 ring-1 ring-white/[0.08]">
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/25">
-            <Cpu className="h-5 w-5" />
+    <div className="models-panel space-y-8">
+      {/* This computer: what was detected and what that means. */}
+      <section aria-labelledby="hw-title" className="rounded-xl border border-white/[0.08]">
+        <div className="px-5 pb-4 pt-4">
+          <h2 id="hw-title" className="text-[15px] font-semibold text-text">This computer</h2>
+          <p className="mt-1 text-[13px] leading-5 text-text-muted">{TIER_SUMMARY[hw.tier]}</p>
+        </div>
+        <dl className={cn('grid border-t border-white/[0.06] sm:divide-x sm:divide-white/[0.06]', hw.memoryGb == null ? 'sm:grid-cols-2' : 'sm:grid-cols-3')}>
+          <div className="px-5 py-3.5">
+            <dt className="text-xs text-text-dim">Processor</dt>
+            <dd className="mt-1 text-sm font-semibold tabular-nums text-text">{hw.cores} cores</dd>
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-text">Your computer</h2>
-              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-text">
-                {hw.cores} CPU cores
-              </span>
-              {hw.memoryGb != null && (
-                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-text">
-                  {hw.memoryGb >= 8 ? `${hw.memoryGb}+ GB RAM` : `${hw.memoryGb} GB RAM`}
-                </span>
-              )}
-              <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-medium', hw.hasWebGPU ? 'bg-success/15 text-success' : 'bg-white/10 text-text-muted')}>
-                {hw.hasWebGPU ? (hw.gpuName ? `WebGPU · ${hw.gpuName}` : 'WebGPU available') : 'CPU mode (WASM)'}
-              </span>
+          {hw.memoryGb != null && (
+            <div className="border-t border-white/[0.06] px-5 py-3.5 sm:border-t-0">
+              <dt className="text-xs text-text-dim">Memory</dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums text-text">{hw.memoryGb >= 8 ? `${hw.memoryGb} GB or more` : `${hw.memoryGb} GB`}</dd>
             </div>
-            <p className="mt-1 text-xs leading-5 text-text-muted">{TIER_SUMMARY[hw.tier]}</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Model Profiles */}
-      <section aria-label="Model profiles" className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-text">Model profiles</h2>
-            <p className="text-xs text-text-muted">Pick a ready-made combination of models. English-only profiles are smaller and faster.</p>
-          </div>
-          {activeProfile === 'custom' && (
-            <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-text-muted">Custom mix active</span>
           )}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {MODEL_PROFILES.map((p) => {
-            const isCurrent = activeProfile === p.id;
-            const isRec = recProfileId === p.id;
-            const speech = findCoreModel(p.speechId);
-            const obj = findCoreModel(p.objectId);
-            const coreModels = p.coreIds.map(findCoreModel).filter((m): m is ModelInfo => !!m);
-            const missingCount = coreModels.filter((m) => !downloadedIds.has(m.id)).length;
-            const coreMB = coreModels.reduce((sum, m) => sum + m.sizeMB, 0);
-            const busyThis = batchStatus?.profileId === p.id;
-
-            return (
-              <div
-                key={p.id}
-                className={cn(
-                  'flex flex-col gap-2.5 rounded-xl bg-panel p-3.5 ring-1 transition-colors',
-                  isCurrent ? 'ring-2 ring-accent bg-accent/[0.04]' : 'ring-white/[0.08] hover:ring-white/15',
-                )}
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-semibold text-text">{p.name}</h3>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {isRec && (
-                        <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success ring-1 ring-success/30">
-                          Recommended for this computer
-                        </span>
-                      )}
-                      {isCurrent && (
-                        <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent ring-1 ring-accent/30">
-                          Active profile
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-mono text-[11px] text-text-dim">~{coreMB} MB</span>
-                </div>
-                <p className="text-xs leading-5 text-text-muted">{p.tagline}</p>
-                <p className="text-[11px] text-text-dim">
-                  Includes: {speech?.name ?? p.speechId} · Face detection · {obj?.name.replace(/^Subject tracking · /, '') ?? p.objectId}
-                </p>
-                {busyThis && batchStatus && (
-                  <div className="space-y-1">
-                    <p className="flex items-center gap-1.5 text-[11px] text-accent">
-                      <Loader2 className="h-3 w-3 animate-spin" /> {batchStatus.label} ({batchStatus.pct}%)
-                    </p>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${batchStatus.pct}%` }} />
-                    </div>
-                  </div>
-                )}
-                <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                  {!isCurrent ? (
-                    <button
-                      type="button"
-                      disabled={!!batchStatus}
-                      onClick={() => applyModelProfile(p.id)}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-text hover:bg-white/15 disabled:opacity-50"
-                    >
-                      Use profile
-                    </button>
-                  ) : (
-                    <span className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-success">
-                      <Check className="h-3.5 w-3.5" /> Selected
-                    </span>
-                  )}
-                  {missingCount > 0 ? (
-                    <button
-                      type="button"
-                      disabled={!!batchStatus}
-                      onClick={() => void installProfile(p)}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-semibold text-[#1a1408] hover:bg-accent-hover disabled:opacity-50"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      {isCurrent ? `Download ${missingCount} missing` : `Use & download (${coreMB} MB)`}
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-text-dim">
-                      <Check className="h-3 w-3 text-success" /> Ready offline
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {batchError && <p role="alert" className="text-xs text-error">{batchError}</p>}
+          <div className="min-w-0 border-t border-white/[0.06] px-5 py-3.5 sm:border-t-0">
+            <dt className="text-xs text-text-dim">Graphics</dt>
+            <dd className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-text">
+              <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', hw.hasWebGPU ? 'bg-success' : 'bg-white/30')} />
+              {hw.hasWebGPU ? 'GPU speed-up on' : 'Processor only'}
+            </dd>
+            {hw.hasWebGPU && hw.gpuName && <dd className="mt-0.5 line-clamp-2 break-words text-xs text-text-dim" title={hw.gpuName}>{hw.gpuName}</dd>}
+          </div>
+        </dl>
       </section>
 
-      {/* Downloaded models summary */}
-      <section aria-label="Downloaded models" className="rounded-2xl bg-panel p-4 ring-1 ring-white/[0.08]">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4 text-text-muted" />
-            <h2 className="text-sm font-semibold text-text">Downloaded on this computer</h2>
+      {/* Profiles: pick one; the button downloads whatever it still needs. */}
+      <section aria-labelledby="profiles-title">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="profiles-title" className="text-[15px] font-semibold text-text">Profiles</h2>
+          {activeProfile === 'custom' && <span className="text-xs text-text-dim">You are using your own mix of models</span>}
+        </div>
+        <p className="mt-1 max-w-[65ch] text-[13px] text-text-muted">A profile picks every model at once. English-only profiles are smaller and faster for English videos.</p>
+        {([['English videos', MODEL_PROFILES.filter((p) => /english/i.test(p.name))], ['Any language', MODEL_PROFILES.filter((p) => !/english/i.test(p.name))]] as const).map(([group, list]) => list.length > 0 && (
+          <div key={group} className="mt-4">
+            <h3 className="mb-1.5 text-xs text-text-dim">{group}</h3>
+            <ul role="radiogroup" aria-label={`Profiles for ${group.toLowerCase()}`} className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08]">
+              {list.map((p) => {
+                const isCurrent = activeProfile === p.id;
+                const isRec = recProfileId === p.id;
+                const coreModels = p.coreIds.map(findCoreModel).filter((m): m is ModelInfo => !!m);
+                const missing = coreModels.filter((m) => !downloadedIds.has(m.id));
+                const missingMB = missing.reduce((sum, m) => sum + m.sizeMB, 0);
+                const coreMB = coreModels.reduce((sum, m) => sum + m.sizeMB, 0);
+                const busyThis = batchStatus?.profileId === p.id;
+                const title = p.name.split(' · ')[0];
+                const speech = findCoreModel(p.speechId);
+                return (
+                  <li key={p.id} className={cn('flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3', isCurrent && 'bg-white/[0.04]')}>
+                    <button type="button" role="radio" aria-checked={isCurrent} disabled={!!batchStatus} onClick={() => applyModelProfile(p.id)}
+                      className="flex min-w-0 flex-1 basis-[260px] items-start gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:opacity-60">
+                      <span aria-hidden className={cn('mt-[3px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', isCurrent ? 'border-accent' : 'border-white/30')}>
+                        {isCurrent && <span className="h-2 w-2 rounded-full bg-accent" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-baseline gap-x-2.5">
+                          <span className="text-sm font-semibold text-text">{title}</span>
+                          {isRec && <span className="text-xs font-medium text-success">Recommended for this computer</span>}
+                        </span>
+                        <span className="mt-0.5 block text-[13px] leading-5 text-text-muted">{p.tagline}</span>
+                        <span className="mt-0.5 block text-xs text-text-dim">Speech: {speech?.name ?? p.speechId}</span>
+                      </span>
+                    </button>
+                    <div className="ml-7 flex shrink-0 items-center gap-3 sm:ml-0">
+                      <span className="text-xs tabular-nums text-text-dim">{coreMB} MB</span>
+                      {busyThis && batchStatus ? (
+                        <span className="flex w-40 flex-col gap-1">
+                          <span className="flex items-center gap-1.5 text-xs text-accent"><Loader2 className="h-3 w-3 animate-spin" /> {batchStatus.pct}%</span>
+                          <span className="h-1 overflow-hidden rounded-full bg-white/10"><span className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${batchStatus.pct}%` }} /></span>
+                        </span>
+                      ) : missing.length > 0 ? (
+                        <button type="button" disabled={!!batchStatus} onClick={() => void installProfile(p)}
+                          className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-50',
+                            isCurrent ? 'bg-accent text-[#1a1408] hover:bg-accent-hover' : 'text-text ring-1 ring-white/[0.14] hover:bg-white/[0.06]')}>
+                          <Download className="h-3.5 w-3.5" /> {isCurrent ? `Download ${missingMB} MB` : 'Use and download'}
+                        </button>
+                      ) : (
+                        <span className="inline-flex h-8 items-center gap-1 text-xs text-text-muted"><Check className="h-3.5 w-3.5 text-success" /> Ready offline</span>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-          <span className="font-mono text-xs text-text-muted">
-            {downloaded.length} {downloaded.length === 1 ? 'model' : 'models'} · {totalBytes ? formatMB(totalBytes) : '0 MB'}
+        ))}
+        {batchStatus && <p role="status" className="mt-2 text-xs text-text-muted">{batchStatus.label}</p>}
+        {batchError && <p role="alert" className="mt-2 text-xs text-error">{batchError}</p>}
+      </section>
+
+      {/* What is on this computer now. */}
+      <section aria-labelledby="dl-title">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="dl-title" className="text-[15px] font-semibold text-text">Downloaded</h2>
+          <span className="text-xs tabular-nums text-text-dim">
+            {downloaded.length} {downloaded.length === 1 ? 'model' : 'models'}, {totalBytes ? formatMB(totalBytes) : '0 MB'}
           </span>
         </div>
         {downloaded.length === 0 ? (
-          <p className="mt-2 text-xs text-text-dim">
-            No models downloaded yet. Pick a profile above or download individual models below.
-          </p>
+          <p className="mt-1 text-[13px] text-text-muted">Nothing yet. Pick a profile above, or download single models below.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-white/[0.06]">
+          <ul className="mt-2 divide-y divide-white/[0.06] border-y border-white/[0.06]">
             {downloaded.map(({ model, bytes }) => {
               const isActive = model.id === speechId || model.id === objectId || model.id === visionId || model.id === FACE_MODEL.id;
               return (
-                <li key={model.id} className="flex items-center justify-between gap-3 py-2 text-xs">
-                  <div className="min-w-0">
+                <li key={model.id} className="flex items-center justify-between gap-3 py-2.5 text-[13px]">
+                  <span className="min-w-0 truncate">
                     <span className="font-medium text-text">{model.name}</span>
-                    {isActive && <span className="ml-2 rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">Active</span>}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <span className="font-mono text-text-dim">{formatMB(bytes)}</span>
-                    <button
-                      type="button"
-                      disabled={deletingId === model.id}
-                      onClick={() => void quickDelete(model)}
-                      aria-label={`Remove ${model.name}`}
-                      className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-text-muted ring-1 ring-white/10 hover:text-error disabled:opacity-40"
-                    >
-                      {deletingId === model.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
-                      Remove
+                    {isActive && <span className="ml-2 text-xs text-accent">In use</span>}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-3">
+                    <span className="text-xs tabular-nums text-text-dim">{formatMB(bytes)}</span>
+                    <button type="button" disabled={deletingId === model.id} onClick={() => void quickDelete(model)} aria-label={`Remove ${model.name}`}
+                      className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-muted hover:bg-error/10 hover:text-error disabled:opacity-40">
+                      {deletingId === model.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />} Remove
                     </button>
-                  </div>
+                  </span>
                 </li>
               );
             })}
@@ -302,14 +257,15 @@ export function ModelsPanel() {
         )}
       </section>
 
+      <h2 className="!mt-10 text-[15px] font-semibold text-text">Single models</h2>
       {/* Customize individual models: Speech */}
       <section aria-label="Speech to text models" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-text">Speech to text (Whisper)</h3>
-            <p className="text-xs text-text-dim">Smaller models run much faster; larger models are more accurate. English-only models are smaller and sharper for English clips.</p>
+            <h3 className="text-sm font-semibold text-text">Speech to text</h3>
+            <p className="mt-0.5 max-w-[65ch] text-[13px] text-text-muted">Small models are faster, large ones more accurate. English-only models are smaller and sharper for English videos.</p>
           </div>
-          <div role="tablist" aria-label="Filter speech models" className="flex gap-1 rounded-full bg-panel p-0.5 ring-1 ring-white/10">
+          <div role="tablist" aria-label="Filter speech models" className="flex gap-0.5 rounded-lg bg-input p-0.5 ring-1 ring-white/[0.08]">
             {([['all', 'All'], ['en', 'English only'], ['multi', '99 languages']] as const).map(([v, l]) => (
               <button
                 key={v}
@@ -317,7 +273,7 @@ export function ModelsPanel() {
                 role="tab"
                 aria-selected={speechFilter === v}
                 onClick={() => setSpeechFilter(v)}
-                className={cn('rounded-full px-3 py-1 text-xs font-medium', speechFilter === v ? 'bg-accent text-[#1a1408]' : 'text-text-muted hover:text-text')}
+                className={cn('rounded-md px-3 py-1.5 text-xs font-medium', speechFilter === v ? 'bg-white/[0.1] text-text' : 'text-text-muted hover:text-text')}
               >
                 {l}
               </button>
@@ -340,7 +296,7 @@ export function ModelsPanel() {
 
       {/* Tracking & Sound */}
       <section aria-label="Tracking and sound models" className="space-y-2">
-        <h3 className="text-sm font-semibold text-text">Face, subject &amp; sound tracking</h3>
+        <h3 className="text-sm font-semibold text-text">Faces, subjects and sounds</h3>
         <ul className="models-list">
           <ModelRow model={FACE_MODEL} active recommended />
           {OBJECT_MODELS.map((m) => (
@@ -359,7 +315,7 @@ export function ModelsPanel() {
 
       {/* Visual Understanding */}
       <section aria-label="Visual understanding models" className="space-y-2">
-        <h3 className="text-sm font-semibold text-text">Visual understanding (heavy, optional)</h3>
+        <div><h3 className="text-sm font-semibold text-text">Seeing what is on screen</h3><p className="mt-0.5 text-[13px] text-text-muted">Optional and heavy. Useful for gaming, vlogs and demos with little talking.</p></div>
         <ul className="models-list">
           {VISION_MODELS.map((m) => (
             <ModelRow
@@ -377,7 +333,7 @@ export function ModelsPanel() {
       {/* Translations & Voices */}
       {(pairs.length > 0 || voices.length > 0) && (
         <section aria-label="Translations and voices" className="space-y-2">
-          <h3 className="text-sm font-semibold text-text">Downloaded translations &amp; voices</h3>
+          <h3 className="text-sm font-semibold text-text">Translations and voices</h3>
           <ul className="models-list">
             {pairs.map((pair) => <ModelRow key={pair} model={translationModel(pair, pairLabel(pair))} />)}
             {VOICES.filter((v) => voices.includes(v.id)).map((v) => <ModelRow key={v.id} model={voiceModel(v.id, v.name, v.sizeMB)} />)}
@@ -385,19 +341,14 @@ export function ModelsPanel() {
         </section>
       )}
       {voices.length === 0 && (
-        <p className="models-note">Voices (about 60 MB each) can be added from Edit → Sounds → Voice-over, or for dubbing in Export → Caption language.</p>
+        <p className="models-note">Voices (about 60 MB each) download when you add a voice-over in the editor or dub a clip while exporting.</p>
       )}
       {pairs.length === 0 && (
-        <p className="models-note">Translation models are added one language at a time from Brand kit → Translate captions or Export → Caption language.</p>
+        <p className="models-note">Translation models download one language at a time, the first time you translate captions.</p>
       )}
 
       <div className="models-note">
-        <p><strong>Also cached by your browser as normal web files:</strong></p>
-        <ul>
-          <li>AI runtime (11–26 MB), the first time a speech or translation model runs.</li>
-          <li>Video engine, ffmpeg (about 31 MB), the first time you import or export a video.</li>
-        </ul>
-        <p>Your browser keeps these in its regular HTTP cache, which a web page cannot delete. Clearing this site’s data in browser settings removes them.</p>
+        <p>Your browser also keeps two engines in its normal cache: the AI runtime (11 to 26 MB, the first time a model runs) and the video engine (about 31 MB, the first time you import or export). OpenClip can’t delete these itself; clearing this site’s data in your browser settings removes them.</p>
       </div>
     </div>
   );

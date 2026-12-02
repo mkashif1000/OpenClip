@@ -766,7 +766,7 @@ const WordsView = memo(function WordsView({ flat, sentenceStarts, segments, cuts
         if (skips.some((r) => r.start < b && r.end > a)) continue;
         const removed = b - a > 0.1 ? autoCuts.reduce((sum, r) => sum + Math.max(0, Math.min(b, r.end) - Math.max(a, r.start)), 0) : 0;
         if (removed >= 0.15) {
-          spans.push(<span key={`s${i}`} title={`${removed.toFixed(1)} s of silence removed automatically`} className="mx-0.5 select-none rounded-md bg-error/15 px-1.5 py-0.5 text-[11px] tabular-nums text-error/80 line-through">{removed.toFixed(3)}s</span>, ' ');
+          spans.push(<span key={`s${i}`} title={`${removed.toFixed(1)} s of silence removed automatically`} className="mx-0.5 select-none rounded px-1 text-[10.5px] tabular-nums text-error/70 line-through">{removed.toFixed(1)}s</span>, ' ');
           continue;
         }
       }
@@ -775,8 +775,8 @@ const WordsView = memo(function WordsView({ flat, sentenceStarts, segments, cuts
         spans.push(
           <button key={`g${i}`} type="button" title={`${g.length.toFixed(3)} s pause. Click for options.`} aria-label={`${g.length.toFixed(3)} second pause`}
             onPointerDown={(e) => e.stopPropagation()} onClick={(e) => onGap(g, e.currentTarget)}
-            className="mx-0.5 select-none rounded-md bg-panel-light px-1.5 py-0.5 align-baseline text-[11px] tabular-nums text-text-muted ring-1 ring-border hover:text-text hover:ring-border-light">
-            {g.length.toFixed(3)}s
+            className="mx-0.5 select-none rounded bg-white/[0.04] px-1 align-baseline text-[10.5px] tabular-nums text-text-dim hover:bg-white/[0.1] hover:text-text">
+            {g.length.toFixed(1)}s
           </button>, ' ',
         );
       }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Bot, Check, ExternalLink, Eye, EyeOff, Image as ImageIcon, Info, Loader2, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { Bot, Check, ExternalLink, Eye, EyeOff, Image as ImageIcon, Loader2, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { secretFieldProps } from '@/lib/secretField';
 import { OPENROUTER_FREE, checkKey, rankedFreeModels } from '@/services/openRouter';
 import type { RankedModel } from '@/lib/modelRanking';
 import { cn } from '@/lib/cn';
@@ -38,31 +39,31 @@ export function AiChatPanel() {
   return (
     <div className="space-y-5 text-sm">
       <header>
-        <h2 className="text-lg font-semibold text-text">AI chat</h2>
-        <p className="mt-1 text-[13px] text-text-muted">Optional. Without a key you copy a prompt into any free chatbot and paste the reply back. With a free OpenRouter key, OpenClip does that for you in one click.</p>
+        <h2 className="text-lg font-semibold tracking-[-0.02em] text-text">AI chat</h2>
+        <p className="mt-1 max-w-[65ch] text-[13px] leading-5 text-text-muted">Without a key you copy a prompt into any free chatbot and paste the reply back. With a free OpenRouter key, OpenClip does that for you in one click.</p>
       </header>
 
-      <section className="space-y-3 rounded-xl bg-white/[0.03] p-4 ring-1 ring-white/[0.07]">
+      <section className="space-y-3 rounded-xl border border-white/[0.08] p-4">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.06]"><Bot className="h-4 w-4 text-text-muted" aria-hidden="true" /></span>
+          <Bot className="h-4 w-4 text-text-dim" aria-hidden="true" />
           <h3 className="flex-1 text-sm font-semibold text-text">OpenRouter</h3>
-          <span className={cn('rounded-md px-2 py-0.5 text-xs', openrouterKey ? 'bg-success/15 text-success' : 'bg-white/[0.05] text-text-dim')}>
-            {openrouterKey ? 'Connected' : 'Not set up'}
+          <span className={cn('inline-flex items-center gap-1 text-xs font-medium', openrouterKey ? 'text-success' : 'text-text-dim')}>
+            {openrouterKey && <Check className="h-3 w-3" aria-hidden="true" />}{openrouterKey ? 'Connected' : 'Not set up'}
           </span>
         </div>
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <label htmlFor="or-key" className="text-xs text-text-muted">OpenRouter API key</label>
           <div className="flex gap-2">
-            <div className="flex min-w-0 flex-1 items-center rounded-lg bg-black/25 ring-1 ring-white/10 focus-within:ring-accent">
-              <input id="or-key" type={show ? 'text' : 'password'} value={draft} onChange={(e) => { setDraft(e.target.value); setStatus(null); }}
-                placeholder="sk-or-…" autoComplete="off" spellCheck={false}
-                className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-[13px] text-text outline-none" />
+            <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-lg bg-input ring-1 ring-white/[0.12] focus-within:ring-white/30">
+              <input id="or-key" {...secretFieldProps(show)} value={draft} onChange={(e) => { setDraft(e.target.value); setStatus(null); }}
+                placeholder="sk-or-…"
+                className="min-w-0 flex-1 bg-transparent px-3 py-2 text-[13px] text-text caret-accent outline-none" />
               <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide OpenRouter key' : 'Show OpenRouter key'} className="px-2.5 text-text-dim hover:text-text">
                 {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
               </button>
             </div>
             <button disabled={!draft.trim() || checking || draft.trim() === openrouterKey}
-              className="flex items-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-semibold text-black disabled:opacity-40">
+              className="flex min-h-11 items-center gap-1.5 rounded-lg bg-accent px-4 text-[13px] font-semibold text-[#1a1408] hover:bg-accent-hover disabled:bg-white/[0.06] disabled:text-text-dim">
               {checking && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save and check
             </button>
           </div>
@@ -76,9 +77,8 @@ export function AiChatPanel() {
         <ModelPicker models={models} value={openrouterModel} onChange={setOpenrouterModel} showAll={showAll} onShowAll={() => setShowAll(true)} />
       </section>
 
-      <div className="flex gap-2.5 rounded-xl bg-white/[0.03] p-3.5 text-xs leading-5 text-text-muted ring-1 ring-white/[0.07]">
-        <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <p>
+      <div className="text-xs leading-5 text-text-dim">
+        <p className="max-w-[75ch]">
           Free models are limited to about 20 requests a minute and 50 a day on a new account (1,000 a day after a one-time $10 top-up). Each “Find clips” or follow-up uses one request.
           Your transcript is sent to OpenRouter and the model’s provider; some free providers may keep prompts. The key is stored only in this browser.
         </p>
@@ -93,14 +93,14 @@ function ModelPicker({ models, value, onChange, showAll, onShowAll }: {
   const best = models?.[0];
   const shown = models ? (showAll ? models : models.slice(0, 5)) : [];
   const option = (id: string, title: React.ReactNode, body: React.ReactNode, key = id) => (
-    <label key={key} className={cn('flex cursor-pointer gap-3 rounded-xl p-3 ring-1 transition-colors',
-      value === id ? 'bg-accent/[0.08] ring-accent/70' : 'ring-white/[0.08] hover:ring-white/20')}>
+    <label key={key} className={cn('flex cursor-pointer gap-3 rounded-lg px-3 py-2.5 transition-colors',
+      value === id ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]')}>
       <input type="radio" name="or-model" checked={value === id} onChange={() => onChange(id)} className="mt-1 accent-[var(--color-accent)]" />
       <span className="min-w-0 flex-1">{title}{body}</span>
     </label>
   );
   return (
-    <fieldset className="space-y-2 pt-1">
+    <fieldset className="space-y-0.5 pt-1">
       <legend className="mb-2 text-xs text-text-muted">Model</legend>
       {option('', <span className="block text-[13px] font-semibold text-text">Best available <span className="ml-1 rounded bg-accent/15 px-1.5 py-0.5 text-[11px] font-medium text-accent">Recommended</span></span>,
         <span className="mt-0.5 block text-xs text-text-dim">{best ? `Right now: ${best.name}. Switches automatically as free models change.` : 'Uses the strongest free model listed right now.'}</span>)}

@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { Download, Plus, Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Download, Film, Plus, Search, Upload } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
 import { LibraryManager } from '@/components/broll/BrollLibrary';
@@ -26,7 +26,6 @@ function Page({ title, intro, actions, children, wide }: { title: string; intro?
   );
 }
 
-const ghost = 'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border-light px-3 text-sm text-text-muted hover:bg-white/5 hover:text-text disabled:opacity-40';
 
 /** Every project as a card. Backups live here too. */
 export function ProjectsPage() {
@@ -53,31 +52,68 @@ export function ProjectsPage() {
     }
   };
 
+  const [q, setQ] = useState('');
+  const [sort, setSort] = useState<'new' | 'name'>('new');
+  const shown = (sort === 'name' ? [...projects].sort((x, y) => x.name.localeCompare(y.name)) : byNewest(projects))
+    .filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const quiet = 'inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-text-muted hover:bg-white/[0.05] hover:text-text disabled:opacity-40';
+
   return (
-    <Page
-      wide
-      title="Projects"
-      intro="Every video you have worked on. They are saved in this browser."
-      actions={<>
-        <button type="button" className={ghost} disabled={!current} onClick={() => current && downloadProjectBackup(current, clips)} title="Save the open project's clips and settings as a file">
-          <Download className="h-4 w-4" /> Back up open project
-        </button>
-        <button type="button" className={ghost} onClick={() => fileRef.current?.click()}>
-          <Upload className="h-4 w-4" /> Restore a backup
-        </button>
-        <input ref={fileRef} type="file" accept=".json,.openclip.json,application/json" hidden
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.currentTarget.value = ''; }} />
-        <button type="button" onClick={startNewProject} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-sm font-semibold text-[#1a1408] hover:bg-accent-hover">
-          <Plus className="h-4 w-4" /> New project
-        </button>
-      </>}
-    >
-      {projects.length ? <ProjectGrid projects={byNewest(projects)} /> : (
-        <p className="rounded-xl border border-dashed border-border-light px-6 py-12 text-center text-sm text-text-muted">
-          No projects yet. Press New project to add your first video.
-        </p>
+    <div className="mx-auto w-full max-w-[1200px] px-4 pb-16 pt-8 sm:px-8">
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-text">
+            Projects{projects.length > 0 && <span className="ml-2.5 text-lg font-medium tabular-nums text-text-dim">{projects.length}</span>}
+          </h1>
+          <p className="mt-1 max-w-[60ch] text-sm text-text-muted">Every video you have worked on, saved in this browser.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className={quiet} disabled={!current} onClick={() => current && downloadProjectBackup(current, clips)} title="Save the open project's clips and settings as a file">
+            <Download className="h-4 w-4" /> Back up open project
+          </button>
+          <button type="button" className={quiet} onClick={() => fileRef.current?.click()} title="Open a backup file you saved before">
+            <Upload className="h-4 w-4" /> Restore a backup
+          </button>
+          <input ref={fileRef} type="file" accept=".json,.openclip.json,application/json" hidden
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.currentTarget.value = ''; }} />
+          <button type="button" onClick={startNewProject} className="ml-1.5 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-[#1a1408] hover:bg-accent-hover">
+            <Plus className="h-4 w-4" strokeWidth={2.4} /> New project
+          </button>
+        </div>
+      </header>
+
+      {projects.length > 0 && (
+        <div className="mt-7 flex flex-wrap items-center gap-3 border-b border-white/[0.06] pb-4">
+          <label className="flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg bg-input px-3 ring-1 ring-white/[0.08] focus-within:ring-white/25 sm:max-w-[320px]">
+            <Search className="h-4 w-4 text-text-dim" aria-hidden />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects" aria-label="Search projects"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-text caret-accent outline-none placeholder:text-text-dim" />
+          </label>
+          <div role="radiogroup" aria-label="Sort projects" className="flex gap-0.5 rounded-lg bg-input p-0.5 ring-1 ring-white/[0.08]">
+            {([['new', 'Newest'], ['name', 'Name']] as const).map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={sort === v} onClick={() => setSort(v)}
+                className={sort === v ? 'rounded-md bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-text' : 'rounded-md px-3 py-1.5 text-xs font-medium text-text-muted hover:text-text'}>
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
-    </Page>
+
+      <div className="mt-6">
+        {!projects.length ? (
+          <button type="button" onClick={startNewProject}
+            className="flex min-h-[260px] w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/[0.12] px-6 text-center hover:border-white/25 hover:bg-white/[0.02]">
+            <Film className="h-7 w-7 text-text-dim" strokeWidth={1.6} aria-hidden />
+            <span className="text-[15px] font-semibold text-text">No projects yet</span>
+            <span className="max-w-[44ch] text-[13px] leading-5 text-text-muted">Start one with a long video. Your projects are saved in this browser, so you can close the tab and come back.</span>
+            <span className="mt-1 inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-[#1a1408]"><Plus className="h-4 w-4" /> New project</span>
+          </button>
+        ) : shown.length ? <ProjectGrid projects={shown} /> : (
+          <p className="py-12 text-center text-sm text-text-muted">No project is called “{q}”. <button type="button" onClick={() => setQ('')} className="text-text underline underline-offset-2">Clear the search</button></p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -102,9 +138,9 @@ export function ModelsPage() {
 /** Every key in one place. */
 export function KeysPage() {
   return (
-    <Page title="API keys" intro="Keys for the free online services OpenClip can use. Each is saved in this browser only and sent only to its own service.">
+    <Page title="API keys" intro="Every key here is optional: OpenClip works without any of them. Each key is saved in this browser only and sent only to its own service.">
       {/* Each block has its own heading (Transcription, AI chat, Stock footage). */}
-      <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-12">
         <SettingsConnections section="transcription" />
         <AiChatPanel />
         <SettingsConnections section="footage" />

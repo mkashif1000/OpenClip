@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AudioLines, Bot, Cpu, Film, HardDrive, KeyRound, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { AudioLines, Bot, Cpu, Film, HardDrive, KeyRound, ShieldCheck, X } from 'lucide-react';
 import { StoragePanel } from './StoragePanel';
 import { AiChatPanel } from './AiChatPanel';
 import { ModelsPanel } from '@/components/models/ModelsPanel';
@@ -8,13 +8,14 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { SettingsConnections, SettingsPrivacy } from './SettingsConnections';
 import './settings-modal.css';
 
+/** Online services first (each needs a key), then what lives in this browser. */
 const SECTIONS = [
-  { id: 'transcription', label: 'Transcription', icon: AudioLines },
-  { id: 'footage', label: 'Stock footage', icon: Film },
-  { id: 'ai', label: 'AI chat', icon: Bot },
-  { id: 'storage', label: 'Storage', icon: HardDrive },
-  { id: 'models', label: 'AI models', icon: Cpu },
-  { id: 'privacy', label: 'Privacy', icon: ShieldCheck },
+  { id: 'transcription', label: 'Transcription', icon: AudioLines, group: 'Services' },
+  { id: 'ai', label: 'AI chat', icon: Bot, group: 'Services' },
+  { id: 'footage', label: 'Stock footage', icon: Film, group: 'Services' },
+  { id: 'models', label: 'AI models', icon: Cpu, group: 'This browser' },
+  { id: 'storage', label: 'Storage', icon: HardDrive, group: 'This browser' },
+  { id: 'privacy', label: 'Privacy', icon: ShieldCheck, group: 'This browser' },
 ] as const;
 
 type Section = typeof SECTIONS[number]['id'];
@@ -142,11 +143,10 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
     >
       <header className="settings-modal-header">
         <div className="settings-modal-heading">
-          <span className="settings-modal-icon"><SlidersHorizontal aria-hidden="true" /></span>
           <div>
             <h2 id={`${id}-title`} className="settings-modal-title">Settings</h2>
             <p id={`${id}-description`} className="settings-modal-description">
-              Manage the services you use with OpenClip.
+              Optional services, AI models and storage. Everything is kept in this browser.
             </p>
           </div>
         </div>
@@ -157,7 +157,6 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
 
       <div className="settings-modal-layout">
         <aside className="settings-modal-sidebar">
-          <p className="settings-modal-nav-label" aria-hidden="true">Configuration</p>
           <div
             className="settings-modal-tabs"
             role="tablist"
@@ -175,6 +174,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
                 aria-controls={`${id}-panel-${section.id}`}
                 tabIndex={activeSection === section.id ? 0 : -1}
                 className="settings-modal-tab"
+                data-group-start={index === 0 || SECTIONS[index - 1].group !== section.group ? section.group : undefined}
                 onClick={() => setActiveSection(section.id)}
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
               >
@@ -209,7 +209,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       <footer className="settings-modal-footer">
         <p className="settings-modal-save-note">
           <KeyRound aria-hidden="true" />
-          <span>Keys are saved per provider.</span>
+          <span>Each key is sent only to its own service.</span>
         </p>
         <button type="button" className="settings-modal-done" onClick={onClose}>Done</button>
       </footer>

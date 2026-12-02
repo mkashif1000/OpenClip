@@ -5,6 +5,22 @@
  */
 
 export type SampleName = 'rogan' | 'guest' | 'studio';
+export type SampleClipName = 'studio' | 'rogan' | 'guest' | 'twoshot';
+
+export interface SampleFootageItem {
+  id: SampleClipName;
+  label: string;
+  hint: string;
+  duration: number;
+  aspect: number;
+}
+
+export const SAMPLE_FOOTAGE: SampleFootageItem[] = [
+  { id: 'studio', label: 'Studio host', hint: 'Talking head · 8s', duration: 8, aspect: 16 / 9 },
+  { id: 'rogan', label: 'Podcast host', hint: 'Studio mic · 9s', duration: 9, aspect: 16 / 9 },
+  { id: 'guest', label: 'Podcast guest', hint: 'Close-up · 8s', duration: 8, aspect: 16 / 9 },
+  { id: 'twoshot', label: 'Two speakers', hint: 'Split podcast · 8s', duration: 8, aspect: 16 / 9 },
+];
 
 export interface SampleFrame {
   key: string;
@@ -74,7 +90,13 @@ export async function getProjectFrame(): Promise<SampleFrame | null> {
 }
 
 /** URL of a bundled sample photo (public/samples), used as a placeholder in previews. */
-export function sampleUrl(name: 'rogan' | 'guest' | 'studio' | 'twoshot'): string {
+export function sampleUrl(name: SampleClipName): string {
   const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/?$/, '/');
   return `${base}samples/${name}.jpg`;
+}
+
+/** URL of a bundled real sample MP4 video (public/samples), used for live Brand Kit previews. */
+export function sampleVideoUrl(name: SampleClipName): string {
+  const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/?$/, '/');
+  return `${base}samples/${name}.mp4`;
 }
