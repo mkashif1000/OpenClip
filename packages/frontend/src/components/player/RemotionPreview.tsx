@@ -188,7 +188,7 @@ export function RemotionPreview({
     // Split-screen B-roll re-frames the speaker on the face; the seam line comes from the template.
     ...(frameFocus && sourceAspect && !boxed && !splitLayout ? { faceFocus: frameFocus, sourceAspect } : {}),
     ...(followPath?.length && sourceAspect && !boxed && !splitLayout ? { followPath, sourceAspect } : {}),
-    ...(exp.split_line_color ? { splitLineColor: exp.split_line_color } : {}),
+    ...(exp.split_line_color ? { splitLineColor: exp.split_line_color, splitLineWidth: exp.split_line_width } : {}),
     ...(hasVideoGrade(exp) ? { videoGrade: { filter: videoGradeFilter(exp), vignette: videoVignette(exp) } } : {}),
     videoSrc: videoSegmentUrl,
     title: (exp.censor_captions ? censorText : (t: string) => t)(clip?.edits?.customTitle ?? clip?.title ?? 'Sample Title That Wraps to Multiple Lines'),

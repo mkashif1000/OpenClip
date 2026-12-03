@@ -12,6 +12,7 @@
 import { useLibrary } from '@/components/broll/BrollLibrary';
 import { libraryHint } from '@/services/brollLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { create } from 'zustand';
 import {
   Copy, Check, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle, ChevronUp, ChevronDown, Bookmark, X, MousePointerClick, Search, Film,
 } from 'lucide-react';
@@ -22,7 +23,7 @@ import { useUIStore } from '@/stores/uiStore';
 import { buildClipPrompt, CHATBOTS } from '@/lib/clipPrompt';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { useClipFindPrefs, resolveClipCount } from '@/lib/clipFindPrefs';
+import { useClipFindPrefs, resolveClipCount, genreGoal } from '@/lib/clipFindPrefs';
 import { QuickModelPicker } from './QuickModelPicker';
 import {
   buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra, splitTranscript, LONG_TRANSCRIPT_WORDS,
@@ -34,7 +35,20 @@ import { sanitizeAndParseClipsJson } from '@/lib/clipJsonParse';
 
 const NL = String.fromCharCode(10);
 
-export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onBusyChange, appearance = 'default' }: { onContinue?: () => void; continueLabel?: string; onBusyChange?: (busy: boolean) => void; appearance?: 'default' | 'quick' } = {}) {
+/**
+ * Lets the setup page's Get clips button start the clip finder: it can run
+ * once the finder is ready (with a key: the transcript is loaded; copy and
+ * paste: a chatbot reply is pasted).
+ */
+export const useClipFinder = create<{ mode: 'auto' | 'paste'; ready: boolean; busy: boolean; run: () => void }>(() => ({
+  mode: 'paste', ready: false, busy: false, run: () => {},
+}));
+
+export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onBusyChange, appearance = 'default', externalRun = false }: {
+  onContinue?: () => void; continueLabel?: string; onBusyChange?: (busy: boolean) => void; appearance?: 'default' | 'quick';
+  /** The page has its own Get clips button (setup page): hide the Find clips and Load clips buttons here. */
+  externalRun?: boolean;
+} = {}) {
   const project = useProjectStore((s) => s.currentProject);
   const loadClipsFromParsed = useClipStore((s) => s.loadClipsFromParsed);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
@@ -46,8 +60,9 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const [loadingTranscript, setLoadingTranscript] = useState(false);
 
   const [extra, setExtra] = useState('');
-  // One goal (most shareable); use your own instructions to steer it.
-  const goal = 'viral';
+  // The goal follows the video's genre (picked on the setup page, remembered).
+  const goal = genreGoal(useClipFindPrefs((s) => s.genre));
+  const moments = useClipFindPrefs((s) => s.moments.trim());
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>(loadSavedPrompts);
   const [naming, setNaming] = useState(false);
   const [promptName, setPromptName] = useState('');
@@ -130,8 +145,9 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     useTaste && taste ? `What this creator liked before: ${taste}` : '',
     libHint,
     ranges.length ? `Only pick clips from these topics: ${ranges.map((r) => r.title).join('; ')}.` : '',
+    moments ? `Moments to include: ${moments}` : '',
     extra,
-  ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint]);
+  ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint, moments]);
   // Brand kit music, Auto Hook, and Narrative multi-section mode flow right into the prompt.
   const musicPick = useStyleStore((s) => s.styles.export.music_pick);
   const autoHook = useStyleStore((s) => !!s.styles.export.auto_hook);
@@ -301,6 +317,17 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     setBusy(false);
   };
 
+  // Tell the page's Get clips button what it can do right now.
+  const runRef = useRef<() => void>(() => {});
+  runRef.current = auto && !manual ? () => void findAuto() : () => void loadClips();
+  const finderMode: 'auto' | 'paste' = auto && !manual ? 'auto' : 'paste';
+  const finderReady = !!srtId && !loadingTranscript && !!transcript && (finderMode === 'auto' || !!pasted.trim());
+  useEffect(() => {
+    if (!externalRun) return;
+    useClipFinder.setState({ mode: finderMode, ready: finderReady, busy, run: () => runRef.current() });
+  }, [externalRun, finderMode, finderReady, busy]);
+  useEffect(() => () => { if (externalRun) useClipFinder.setState({ ready: false, busy: false }); }, [externalRun]);
+
   if (!srtId) {
     return (
       <p className="text-xs text-text-dim">Generate or upload a transcript in Step 2 first.</p>
@@ -400,13 +427,13 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       </OptionsBox>
 
       {auto && !manual && (
-        <Step n={1} title="Find clips" subtitle="Runs on a free AI model with your key. Adjust the options above.">
+        <Step n={1} title={externalRun ? 'AI model' : 'Find clips'} subtitle={externalRun ? 'Runs on a free AI model with your key when you press Get clips.' : 'Runs on a free AI model with your key. Adjust the options above.'}>
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={() => void findAuto()} disabled={busy || loadingTranscript || !transcript}
+            {!externalRun && <button onClick={() => void findAuto()} disabled={busy || loadingTranscript || !transcript}
               className="flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-black shadow-soft hover:bg-accent-hover disabled:opacity-50">
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               {busy ? 'Finding clips…' : clips.length ? 'Find clips again' : 'Find clips'}
-            </button>
+            </button>}
             <QuickModelPicker disabled={busy} />
             {busy && <button type="button" onClick={() => abortRef.current?.abort()} className="text-xs text-text-muted underline underline-offset-2">Stop</button>}
           </div>
@@ -474,7 +501,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       </Step>
 
       {/* ── Step 3 · Load ──────────────────────────────────────────── */}
-      <Step n={2} title="Paste the reply" subtitle="Code fences or extra text are fine — they’re cleaned automatically.">
+      <Step n={2} title="Paste the reply" subtitle={externalRun ? 'Then press Get clips. Code fences or extra text are fine; they’re cleaned automatically.' : 'Code fences or extra text are fine — they’re cleaned automatically.'}>
         <textarea
           aria-label="AI clip reply"
           value={pasted}
@@ -484,14 +511,14 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
           className="w-full px-3 py-2 rounded-lg bg-black/30 border border-white/10 text-text text-xs font-mono focus:outline-none focus:border-white/30 resize-y placeholder:text-text-dim placeholder:font-sans"
         />
         <div className="flex items-center gap-2 flex-wrap mt-2.5">
-          <button
+          {!externalRun && <button
             onClick={loadClips}
             disabled={busy || !pasted.trim()}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black hover:bg-accent-hover text-sm font-semibold disabled:opacity-50 shadow-soft"
           >
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardPaste className="w-4 h-4" />}
             {busy ? 'Loading…' : 'Load Clips'}
-          </button>
+          </button>}
           {success && (
             <button
               onClick={onContinue ?? (() => setActiveTab('edit'))}

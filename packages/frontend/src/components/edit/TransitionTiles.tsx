@@ -2,6 +2,7 @@ import { sampleUrl } from '@/services/sampleFrame';
 import { useEffect, useRef, useState } from 'react';
 import { BROLL_TRANSITION_SEC, BROLL_GRADES, brollFxAt, drawBroll, gradeFilter, transitionSec, type BrollGrade, type BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
 import { cn } from '@/lib/cn';
+import { Check } from 'lucide-react';
 
 const W = 54, H = 72;
 
@@ -43,7 +44,7 @@ function speaker(ctx: CanvasRenderingContext2D) {
 }
 
 /** One transition, animated in a loop while hovered or selected (a still frame otherwise). */
-function Tile({ kind, dir, on, label, onPick }: { kind: BrollTransition; dir: 'in' | 'out'; on: boolean; label: string; onPick: () => void }) {
+function Tile({ kind, dir, on, label, onPick, multi }: { kind: BrollTransition; dir: 'in' | 'out'; on: boolean; label: string; onPick: () => void; multi?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState(false);
   const animate = hover || on;
@@ -71,19 +72,26 @@ function Tile({ kind, dir, on, label, onPick }: { kind: BrollTransition; dir: 'i
     return () => cancelAnimationFrame(raf);
   }, [kind, dir, animate]);
   return (
-    <button type="button" role="radio" aria-checked={on} onClick={onPick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+    <button type="button" role={multi ? 'checkbox' : 'radio'} aria-checked={on} onClick={onPick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
       onFocus={() => setHover(true)} onBlur={() => setHover(false)} className="group min-w-0 text-center focus-visible:outline-2 focus-visible:outline-accent">
-      <canvas ref={ref} style={{ width: '100%', aspectRatio: `${W} / ${H}` }} className={cn('block rounded-lg ring-1 transition', on ? 'ring-2 ring-accent' : 'ring-white/10 group-hover:ring-white/30')} aria-hidden="true" />
+      <span className="relative block">
+        <canvas ref={ref} style={{ width: '100%', aspectRatio: `${W} / ${H}` }} className={cn('block rounded-lg ring-1 transition', on ? 'ring-2 ring-accent' : 'ring-white/10 group-hover:ring-white/30')} aria-hidden="true" />
+        {multi && <span aria-hidden className={cn('absolute right-1 top-1 grid h-4 w-4 place-items-center rounded-full ring-1', on ? 'bg-accent text-black ring-accent' : 'bg-black/50 text-transparent ring-white/50')}><Check className="h-2.5 w-2.5" strokeWidth={3.5} /></span>}
+      </span>
       <span className={cn('mt-0.5 block truncate text-[10px]', on ? 'font-semibold text-text' : 'text-text-muted')}>{label}</span>
     </button>
   );
 }
 
 const IN_LABELS: Record<string, string> = { cut: 'None' };
-export function TransitionTiles({ dir, value, options, onPick }: { dir: 'in' | 'out'; value: BrollTransition; options: Array<{ id: BrollTransition; label: string }>; onPick: (k: BrollTransition) => void }) {
+export function TransitionTiles({ dir, value, options, onPick, picked }: {
+  dir: 'in' | 'out'; value: BrollTransition; options: Array<{ id: BrollTransition; label: string }>; onPick: (k: BrollTransition) => void;
+  /** Pick several: these are ticked, and a click adds or removes one. */
+  picked?: BrollTransition[];
+}) {
   return (
-    <div role="radiogroup" aria-label={dir === 'in' ? 'How it comes in' : 'How it goes out'} className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">
-      {options.map((o) => <Tile key={o.id} kind={o.id} dir={dir} on={value === o.id} label={IN_LABELS[o.id] ?? o.label} onPick={() => onPick(o.id)} />)}
+    <div role={picked ? 'group' : 'radiogroup'} aria-label={dir === 'in' ? 'How it comes in' : 'How it goes out'} className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">
+      {options.map((o) => <Tile key={o.id} kind={o.id} dir={dir} on={picked ? picked.includes(o.id) : value === o.id} multi={!!picked} label={IN_LABELS[o.id] ?? o.label} onPick={() => onPick(o.id)} />)}
     </div>
   );
 }

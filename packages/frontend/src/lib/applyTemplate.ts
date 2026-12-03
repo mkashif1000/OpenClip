@@ -72,7 +72,7 @@ export async function applyTemplate(id: string, saved: Template[] = []): Promise
   store.setStyles({
     subtitle: { ...look.subtitle },
     title: { ...look.title },
-    export: { ...store.styles.export, ...pickLookExport(look.export), applied_template: id },
+    export: { ...store.styles.export, ...pickLookExport(look.export), applied_template: id, start_layout: layout && layout !== 'standard' ? layout : undefined },
   });
   const { clips, updateClip } = useClipStore.getState();
   const ct = useClipTemplateStore.getState();

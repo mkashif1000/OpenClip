@@ -466,4 +466,28 @@
 
 /* Setup page: the caption preset grid scrolls inside a fixed height, so the
    page keeps its shape (every preset stays one scroll away, not hidden). */
-.advanced-import .setup-captions .caption-preset-grid { max-height: 330px; overflow-y: auto; padding: 3px; margin: -3px; overscroll-behavior: contain; }
+.range-strip::-webkit-slider-thumb { pointer-events: auto; -webkit-appearance: none; appearance: none; width: 18px; height: 56px; background: transparent; cursor: ew-resize; }
+.range-strip::-moz-range-thumb { pointer-events: auto; width: 18px; height: 56px; border: 0; background: transparent; cursor: ew-resize; }
+.range-strip::-webkit-slider-runnable-track { background: transparent; height: 100%; }
+.range-strip::-moz-range-track { background: transparent; }
+.range-strip:focus-visible { outline: none; }
+.range-strip:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--color-accent); border-radius: 6px; }
+.advanced-import .setup-captions .caption-preset-grid,
+.advanced-import .setup-strip [role="radiogroup"] {
+  grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 120px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  padding: 3px; margin: -3px; scrollbar-width: none;
+}
+.advanced-import .setup-captions .caption-preset-grid::-webkit-scrollbar,
+.advanced-import .setup-strip [role="radiogroup"]::-webkit-scrollbar { display: none; }
+.advanced-import .setup-strip [role="radiogroup"] { grid-auto-columns: var(--strip-col, 116px); gap: 12px; }
+/* The chosen style stays pinned at the start while the rest scroll under it. */
+.advanced-import .setup-captions .caption-preset-grid > :first-child,
+.advanced-import .setup-strip [role="radiogroup"] > :first-child {
+  position: sticky; left: 3px; z-index: 2;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 3px var(--color-surface), 14px 0 14px -6px var(--color-surface);
+  border-radius: 12px;
+}
+.advanced-import .setup-captions .caption-preset-grid > *,
+.advanced-import .setup-strip [role="radiogroup"] > * { scroll-snap-align: start; }

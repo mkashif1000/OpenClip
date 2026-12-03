@@ -395,6 +395,10 @@ export interface ExportSettings {
    * between them by itself, shot by shot. One person full screen is always on.
    */
   auto_layouts?: Array<'split-2h' | 'split-3' | 'split-4' | 'screen' | 'gameplay'>;
+  /** The layout new clips start in (set before any clips exist; e.g. 'boxed' = Fit). */
+  start_layout?: string;
+  /** Fit layout: the shape of the video box ('original' = the video's own shape). */
+  fit_crop?: 'original' | '4:3' | '1:1';
   /** Overlay relevant stock B-roll (requires a free Pexels/Pixabay key). */
   broll?: boolean;
   /** Decoration around the boxed video (post card, blurred background, color). */
@@ -448,10 +452,16 @@ export interface ExportSettings {
   /** Template defaults for new B-roll pieces: transition, colour, and how much AI B-roll to add. */
   broll_transition?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
   broll_transition_out?: import('@viral-clipper/shared/rendering/brollFx').BrollTransition;
+  /** Several effects: each new B-roll piece picks one of these at random. */
+  broll_transition_mix?: boolean;
+  broll_transitions_in?: Array<import('@viral-clipper/shared/rendering/brollFx').BrollTransition>;
+  broll_transitions_out?: Array<import('@viral-clipper/shared/rendering/brollFx').BrollTransition>;
   /** Where new B-roll goes: full screen, split screen (bottom half, speaker on top), or a mix of both. */
   broll_layout?: 'full' | 'split' | 'mix';
   /** A line at the seam of a split screen (colour), e.g. '#E0201B'. */
   split_line_color?: string;
+  /** Thickness of the line between split halves, in pixels on a 1920-tall frame (default 8). */
+  split_line_width?: number;
   broll_grade?: import('@viral-clipper/shared/rendering/brollFx').BrollGrade;
   broll_density?: 'light' | 'normal' | 'dense';
   /** Colour of the whole video: a premade filter (shared/rendering/videoGrade), its strength 0..100, and your own adjustments. */
@@ -738,6 +748,7 @@ export const DEFAULT_EXPORT: ExportSettings = {
 /** Everything a brand kit sets: the look, plus brand pieces, automatic edits,
  *  sizes and sound. (Not per-project things like the translation on screen.) */
 export const KIT_EXPORT_KEYS = [
+  'start_layout', 'fit_crop',
   'format', 'width', 'height', 'extra_formats', 'export_res', 'video_quality',
   'clean_audio', 'clean_noise', 'clean_voice', 'normalize_audio',
   'remove_silences', 'silence_level', 'remove_filler_phrases',
@@ -756,7 +767,7 @@ export const KIT_EXPORT_KEYS = [
  *  opposed to the user's encode/quality choices. Templates carry only these. */
 export const LOOK_EXPORT_KEYS = [
   'box_width', 'box_height', 'box_y', 'box_radius',
-  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
+  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'split_line_width', 'broll_transition_mix', 'broll_transitions_in', 'broll_transitions_out', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
   'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg',
   'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
 ] as const;

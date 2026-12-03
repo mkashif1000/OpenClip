@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import {
   Captions, Type, AudioLines, Save, AlertTriangle, Loader2, ListChecks, Undo2, Redo2,
   Image as ImageIcon, Film, CaseSensitive, LayoutTemplate, Plus, LayoutGrid, Palette,
-  SlidersHorizontal, Smartphone, Square, Monitor, ChevronsUpDown,
+  SlidersHorizontal, Smartphone, Square, Monitor, ChevronsUpDown, Clapperboard,
 } from 'lucide-react';
 import { savedTemplates } from '@/lib/applyTemplate';
 import { applyBrandKit, saveBrandKit } from '@/lib/brandKit';
@@ -41,7 +41,7 @@ import { onNav, takeNav } from '@/lib/navigate';
 import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
 import type { ClipData, ClipEdits, Template } from '@/types';
 
-type SectionId = 'captions' | 'text' | 'intro' | 'logo' | 'background' | 'layout' | 'sound' | 'auto' | 'fonts' | 'kits';
+type SectionId = 'captions' | 'text' | 'intro' | 'logo' | 'background' | 'layout' | 'broll' | 'sound' | 'auto' | 'fonts' | 'kits';
 
 /** Links from search, Command Palette, and "Edit style" map directly to a Brand Kit section. */
 const SECTION_OF: Record<string, SectionId> = {
@@ -59,6 +59,8 @@ const SECTION_OF: Record<string, SectionId> = {
   layout: 'layout',
   video: 'layout',
   sizes: 'layout',
+  broll: 'broll',
+  'b-roll': 'broll',
   sound: 'sound',
   music: 'sound',
   auto: 'auto',
@@ -79,6 +81,7 @@ const CATEGORIES: CategoryItem[] = [
   { id: 'logo', label: 'Logo', icon: ImageIcon },
   { id: 'background', label: 'Color & Filters', icon: Palette },
   { id: 'layout', label: 'Layout', icon: LayoutTemplate },
+  { id: 'broll', label: 'B-roll', icon: Clapperboard },
   { id: 'sound', label: 'Music & Sound', icon: AudioLines },
   { id: 'auto', label: 'Auto edits', icon: SlidersHorizontal },
   { id: 'fonts', label: 'Fonts', icon: CaseSensitive },
@@ -343,6 +346,7 @@ export function StyleTab() {
                 previewLayout={previewLayout}
                 playSignal={playSignal}
                 onJumpSection={(s) => setSection(s)}
+                showBroll={section === 'broll'}
               />
             </div>
           </div>
@@ -417,6 +421,12 @@ function SectionBody({
                 <LayoutLookPanel />
               </SettingGroup>
             )} />
+        </div>
+      );
+    case 'broll':
+      return (
+        <div className="max-w-[640px]">
+          <LayoutPanel history={history} clip={clip} part="broll" />
         </div>
       );
     case 'sound':

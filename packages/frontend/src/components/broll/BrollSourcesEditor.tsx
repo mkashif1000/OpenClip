@@ -1,45 +1,69 @@
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { brollSourcesSummary, useBrollSources, type BrollPrefs } from '@/lib/brollSources';
+import { BROLL_SOURCES, brollSourcesSummary, sourceList, useBrollSources } from '@/lib/brollSources';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { Switch } from '@/components/ui/choice';
 
-/** Where automatic B-roll comes from: a few plain switches and one preference. */
-export function BrollSourcesEditor() {
+/**
+ * Where automatic B-roll comes from: every source with its own switch, in the
+ * order they are tried. Move one up to try it sooner.
+ */
+export function BrollSourceList() {
   const prefs = useBrollSources((s) => s.prefs);
   const set = useBrollSources((s) => s.set);
   const pexelsKey = useSettingsStore((s) => s.pexelsKey);
   const pixabayKey = useSettingsStore((s) => s.pixabayKey);
-  const hasKey = !!(pexelsKey || pixabayKey);
-  const row = (key: keyof Omit<BrollPrefs, 'prefer'>, label: string, hint: React.ReactNode) => (
-    <label className="flex cursor-pointer items-start justify-between gap-3 py-2">
-      <span className="min-w-0">
-        <span className="block text-[13px] text-text">{label}</span>
-        <span className="block text-[11px] leading-4 text-text-dim">{hint}</span>
-      </span>
-      <input type="checkbox" className="switch mt-0.5 shrink-0" checked={prefs[key]} aria-label={label} onChange={(e) => set({ [key]: e.target.checked })} />
-    </label>
+  const keys = { pexels: pexelsKey, pixabay: pixabayKey };
+  const list = sourceList(prefs);
+  const onCount = list.filter((x) => x.on).length;
+  const save = (next: typeof list) => set({ list: next });
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    const next = [...list];
+    [next[i], next[j]] = [next[j], next[i]];
+    save(next);
+  };
+  const btn = 'grid h-8 w-8 place-items-center rounded-lg text-text-muted transition-colors hover:bg-white/[0.06] hover:text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:pointer-events-none disabled:opacity-25';
+  return (
+    <div>
+      <ol className="overflow-hidden rounded-xl border border-white/[0.07]" aria-label="B-roll sources, first tried at the top">
+        {list.map((x, i) => {
+          const meta = BROLL_SOURCES.find((s) => s.id === x.id)!;
+          const missingKey = meta.needsKey && !keys[meta.needsKey];
+          const rank = list.slice(0, i + 1).filter((y) => y.on).length;
+          return (
+            <li key={x.id} className="flex items-center gap-2 border-b border-white/[0.06] px-3 py-2.5 last:border-0">
+              <span className={cn('w-5 shrink-0 text-center text-xs font-semibold tabular-nums', x.on ? 'text-accent' : 'text-text-dim')} aria-hidden>
+                {x.on ? rank : '–'}
+              </span>
+              <span className={cn('min-w-0 flex-1', !x.on && 'opacity-55')}>
+                <span className="block text-[13px] font-medium text-text">{meta.name}</span>
+                <span className="block text-xs leading-5 text-text-dim">
+                  {missingKey ? <>Stock videos. <span className="text-warning">Needs a free key (API keys page)</span>; skipped until then.</> : meta.what}
+                </span>
+              </span>
+              <button type="button" className={btn} onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Try ${meta.name} sooner`}><ArrowUp className="h-4 w-4" aria-hidden /></button>
+              <button type="button" className={btn} onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Try ${meta.name} later`}><ArrowDown className="h-4 w-4" aria-hidden /></button>
+              <span className="ml-1">
+                <Switch label={`Use ${meta.name}`} on={x.on} onChange={(v) => { if (!v && onCount <= 1) return; save(list.map((y) => (y.id === x.id ? { ...y, on: v } : y))); }} />
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-2 text-xs leading-5 text-text-dim">Tried in this order: {brollSourcesSummary({ ...prefs, list })}. Saved on this computer, for every brand kit.</p>
+    </div>
   );
+}
+
+/** The same list in a card, for the Settings page. */
+export function BrollSourcesEditor() {
   return (
     <div className="min-w-0 max-w-full rounded-xl border border-white/10 bg-white/[.03] p-3.5" data-testid="broll-sources">
       <p className="text-sm font-medium text-text">Where B-roll comes from</p>
-      <p className="text-[12px] leading-4 text-text-dim">Used by Autofill and by automatic B-roll when exporting.</p>
-      <div className="mt-1 divide-y divide-white/[.06]">
-        {row('library', 'Your library', 'Your own photos and videos, matched by their tags. Always tried first.')}
-        {row('names', 'Real photos of named people and brands', 'When someone like Elon Musk, Tesla or Tokyo is mentioned (from Wikipedia).')}
-        {row('videos', 'Stock videos', hasKey ? 'Pexels and Pixabay.' : <>Pexels and Pixabay. Needs a free key above, skipped until then.</>)}
-        {row('photos', 'Free photos', 'Wikimedia Commons and Openverse. No key needed.')}
-      </div>
-      {prefs.videos && prefs.photos && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Try first">
-          <span className="text-xs text-text-muted">Try first:</span>
-          {(['videos', 'photos'] as const).map((k) => (
-            <button key={k} type="button" role="radio" aria-checked={prefs.prefer === k} onClick={() => set({ prefer: k })}
-              className={cn('rounded-full px-2.5 py-1 text-xs font-medium ring-1', prefs.prefer === k ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
-              {k === 'videos' ? 'Videos' : 'Photos'}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="mt-2 text-[11px] text-text-dim">Order: {brollSourcesSummary(prefs)}.</p>
+      <p className="mb-3 text-[12px] leading-4 text-text-dim">Used by Autofill and by automatic B-roll when exporting.</p>
+      <BrollSourceList />
     </div>
   );
 }

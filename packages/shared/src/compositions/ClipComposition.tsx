@@ -127,6 +127,7 @@ export interface ClipCompositionProps {
   sourceAspect?: number;
   /** Colour of the line at a split screen's seam. */
   splitLineColor?: string;
+  splitLineWidth?: number;
   /** Hook card: open in a card under the title, then grow to full frame. */
   hook?: HookOptions | null;
   /** When the card starts growing (seconds from clip start). */
@@ -199,7 +200,7 @@ export function ClipComposition(props: ClipCompositionProps) {
     ? coverFocusPosition(focusNow, props.sourceAspect, width / Math.max(1, split.h * height)) : null;
   const followPosition = followAt && !split ? coverFocusPosition(followAt, props.sourceAspect!, width / height) : null;
   const seamY = split ? (split.y > 0.01 ? split.y : split.y + split.h) * height : 0;
-  const seamW = Math.max(2, Math.round(height * 0.004));
+  const seamW = Math.max(1, Math.round(height * (props.splitLineWidth ?? 8) / 1920));
   return <AbsoluteFill style={{ backgroundColor: hk ? props.hook?.bg ?? '#000' : frameBackground(frame) }}>
     {props.boxed && frame?.style === 'blur' && <AbsoluteFill style={{ overflow: 'hidden' }}>
       <div style={{ position: 'absolute', inset: 0, transform: 'scale(1.15)',

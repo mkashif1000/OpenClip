@@ -4,18 +4,19 @@
  * caption and text presets, and the kit's switches.
  */
 
-import { useEffect, useState } from 'react';
-import { Check } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
 import { applyBrandKit } from '@/lib/brandKit';
 import { savedTemplates } from '@/lib/applyTemplate';
-import { KitStatus } from '@/components/brandkit/KitPanels';
+import { Select } from '@/components/ui/Select';
+import { Switch } from '@/components/ui/choice';
 import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
 import { TitleLayoutPicker } from '@/components/studio/TitleLayoutPicker';
 import { useStudioHistory } from '@/components/studio/useStudioHistory';
-import type { Template } from '@/types';
+import { formatAspect, type Template } from '@/types';
 import { cn } from '@/lib/cn';
 
 const fmt = (s: number) => {
@@ -97,66 +98,110 @@ export function RangePicker({ disabled }: { disabled?: boolean }) {
   );
 }
 
-/** Pick a brand kit: its settings fill in everything below. */
+/** Pick a brand kit: its settings fill in everything on the page. */
 export function KitPicker({ disabled }: { disabled?: boolean }) {
   const applied = useStyleStore((s) => s.styles.export.applied_template);
   const [saved, setSaved] = useState<Template[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [justPicked, setJustPicked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     const load = () => { void savedTemplates().then(setSaved); };
     load();
     window.addEventListener('openclip:templates-changed', load);
     return () => window.removeEventListener('openclip:templates-changed', load);
   }, []);
-  const kits = [
-    ...saved.map((t) => ({ id: `saved:${t.template_id}`, name: t.name, mine: true })),
-    ...PODCAST_TEMPLATES.map((t) => ({ id: t.id, name: t.name, mine: false })),
+  const options = [
+    ...saved.map((t) => ({ value: `saved:${t.template_id}`, label: t.name, group: 'Your brand kits' })),
+    ...PODCAST_TEMPLATES.map((t) => ({ value: t.id, label: t.name, group: 'Ready-made' })),
   ];
   const pick = async (id: string) => {
-    setBusy(id);
-    try { await applyBrandKit(id, saved); setJustPicked(id); } finally { setBusy(null); }
+    setBusy(true);
+    try { await applyBrandKit(id, saved); } finally { setBusy(false); }
   };
   return (
-    <SetupGroup title="Brand kit">
-      <div role="radiogroup" aria-label="Brand kit" className="clip-choice-row flex-nowrap overflow-x-auto pb-1">
-        {kits.map((k) => {
-          const on = applied === k.id;
-          return (
-            <button key={k.id} type="button" role="radio" aria-checked={on} disabled={disabled || !!busy} onClick={() => void pick(k.id)}
-              className={cn('clip-choice shrink-0 whitespace-nowrap', on && 'clip-choice--on')}>
-              {on && <Check className="mr-1 inline h-3.5 w-3.5" aria-hidden />}{k.name}{k.mine && <span className="ml-1 text-[10px] opacity-70">yours</span>}
-            </button>
-          );
-        })}
-      </div>
-      {justPicked && justPicked === applied && (
-        <p className="mt-2 text-xs text-success" role="status">The kit’s settings are filled in below. Change anything just for this video.</p>
-      )}
-      <KitStatus className="mt-2" />
-    </SetupGroup>
+    <Select ariaLabel="Brand kit" value={options.some((o) => o.value === applied) ? applied : ''} placeholder="No brand kit"
+      onChange={(id) => void pick(id)} disabled={disabled || busy} options={options} className="w-full sm:w-[240px]" />
   );
 }
 
-/** Caption preset and the on-screen text style, as small tiles. */
-export function StylePresets() {
+/**
+ * A row of style tiles that scrolls sideways, with back/next buttons at the
+ * ends (they show only when there is more to see that way).
+ */
+export function Strip({ children, label }: { children: React.ReactNode; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ back: false, next: false });
+  const [mid, setMid] = useState<number | null>(null);
+  const [pinW, setPinW] = useState(0);
+  const track = () => box.current?.querySelector<HTMLElement>('.caption-preset-grid, [role="radiogroup"]') ?? null;
+  useEffect(() => {
+    const el = track();
+    if (!el) return;
+    const check = () => {
+      const back = el.scrollLeft > 4, next = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+      setEdge((e) => (e.back === back && e.next === next ? e : { back, next }));
+      // Centre the buttons on the tile pictures, not on the names under them.
+      const a = (el.querySelector('[data-strip-anchor]') ?? el.firstElementChild) as HTMLElement | null;
+      if (a && box.current) {
+        const r = a.getBoundingClientRect(), b = box.current.getBoundingClientRect();
+        const m = Math.round(r.top - b.top + r.height / 2);
+        setMid((x) => (x === m ? x : m));
+      }
+      // The chosen style is pinned first; the back button sits just after it.
+      const first = el.firstElementChild as HTMLElement | null;
+      const w = first ? Math.round(first.getBoundingClientRect().width) : 0;
+      setPinW((x) => (x === w ? x : w));
+    };
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', check); ro.disconnect(); };
+  });
+  const go = (dir: 1 | -1) => { const el = track(); el?.scrollBy({ left: dir * Math.max(240, el.clientWidth * 0.8), behavior: 'smooth' }); };
+  const btn = 'absolute z-10 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-[#23262d] text-text shadow-[0_4px_14px_rgba(0,0,0,0.45)] ring-1 ring-white/15 transition hover:bg-[#2c3038] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+  return (
+    <div ref={box} className="setup-strip relative" role="group" aria-label={label}
+      onClickCapture={(e) => {
+        // The chosen style moves to the front, so go back to the start to show it.
+        if ((e.target as HTMLElement).closest('[aria-pressed], [role="radio"]')) requestAnimationFrame(() => track()?.scrollTo({ left: 0, behavior: 'smooth' }));
+      }}>
+      {children}
+      {edge.back && <button type="button" onClick={() => go(-1)} aria-label={`Back: earlier ${label.toLowerCase()}`} className={btn} style={{ top: mid ?? '50%', left: pinW ? pinW + 2 : -12 }}><ChevronLeft className="h-4 w-4" aria-hidden /></button>}
+      {edge.next && <button type="button" onClick={() => go(1)} aria-label={`Next: more ${label.toLowerCase()}`} className={cn(btn, '-right-3')} style={{ top: mid ?? '50%' }}><ChevronRight className="h-4 w-4" aria-hidden /></button>}
+    </div>
+  );
+}
+
+/** Caption presets for this video. The section heading holds the on/off switch. */
+export function CaptionStyles() {
+  const history = useStudioHistory();
+  return <Strip label="Caption styles"><CaptionsPanel history={history} presetsFirst hideSwitch /></Strip>;
+}
+
+export function CaptionSwitch() {
+  const history = useStudioHistory();
+  const on = useStyleStore((s) => s.styles.subtitle.enabled !== false);
+  const set = useStyleStore((s) => s.setSubtitleStyle);
+  return <Switch label="Show captions" on={on} onChange={(v) => { history.record('sub:enabled'); set({ enabled: v }); }} />;
+}
+
+/** The on-screen text style (the hook at the start, and any other texts). */
+export function TextStyles() {
   const history = useStudioHistory();
   const title = useStyleStore((s) => s.styles.title);
   const setTitle = useStyleStore((s) => s.setTitleStyle);
+  const aspect = formatAspect(useStyleStore((s) => s.styles.export.format));
+  if (title.enabled === false) return <p className="text-[13px] text-text-dim">No text on the clips. Turn it on to pick a style.</p>;
   return (
-    <>
-      {/* The captions panel has its own heading and on/off switch. */}
-      <CaptionsPanel history={history} presetsFirst />
-      <SetupGroup title="Text on screen" right={(
-        <label className="flex items-center gap-2 text-xs text-text-muted">
-          Show
-          <input type="checkbox" role="switch" checked={title.enabled !== false} onChange={(e) => { history.record('title:enabled'); setTitle({ enabled: e.target.checked }); }} className="h-4 w-4 accent-[var(--color-accent)]" />
-        </label>
-      )}>
-        {title.enabled !== false
-          ? <TitleLayoutPicker t={title} onPick={(layout) => { history.record('title:layout'); setTitle({ layout }); }} />
-          : <p className="text-xs text-text-dim">No title on the clips.</p>}
-      </SetupGroup>
-    </>
+    <Strip label="Text styles">
+      <TitleLayoutPicker t={title} aspect={aspect} pinFirst onPick={(layout) => { history.record('title:layout'); setTitle({ layout }); }} />
+    </Strip>
   );
+}
+
+export function TextSwitch() {
+  const history = useStudioHistory();
+  const on = useStyleStore((s) => s.styles.title.enabled !== false);
+  const setTitle = useStyleStore((s) => s.setTitleStyle);
+  return <Switch label="Show text on screen" on={on} onChange={(v) => { history.record('title:enabled'); setTitle({ enabled: v }); }} />;
 }

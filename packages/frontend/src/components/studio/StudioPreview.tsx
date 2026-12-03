@@ -14,7 +14,9 @@ import { Select } from '@/components/ui/Select';
 import { dbGetTemplates } from '@/services/db';
 import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
 import { applyTemplate } from '@/lib/applyTemplate';
-import { SAMPLE_FOOTAGE, sampleVideoUrl, type SampleClipName } from '@/services/sampleFrame';
+import { SAMPLE_FOOTAGE, sampleUrl, sampleVideoUrl, type SampleClipName } from '@/services/sampleFrame';
+import { SPLIT_BOTTOM, resolveOut, type BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
+import type { BrollInsert } from '@viral-clipper/shared/compositions';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 import { TRANSLATE_TARGETS } from '@/services/translationService';
 import { useProjectStore } from '@/stores/projectStore';
@@ -25,7 +27,7 @@ import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
 import { useStudioMedia } from '@/stores/studioMediaStore';
 import { computeOutputDims } from '@/lib/outputDims';
 import { cn } from '@/lib/cn';
-import type { ClipData, LogoConfig, Template } from '@/types';
+import type { ClipData, ExportSettings, LogoConfig, Template } from '@/types';
 import type { StudioHistory } from './useStudioHistory';
 import { PlatformOverlay } from '@/components/player/PlatformOverlay';
 import { SafeAreaPicker, safePlatformOf } from '@/components/player/SafeAreaPicker';
@@ -103,7 +105,10 @@ export function StudioPreview({
   previewLayout,
   playSignal = 0,
   onJumpSection,
+  showBroll = false,
 }: {
+  /** Show sample B-roll pieces with the kit's B-roll settings (Brand kit's B-roll section). */
+  showBroll?: boolean;
   clips: ClipData[];
   clip: ClipData | null;
   onClip: (id: string) => void;
@@ -458,6 +463,7 @@ export function StudioPreview({
         >
           {activeVideoUrl ? (
             <StudioPlayer
+              showBroll={showBroll}
               clip={activeClip}
               videoUrl={activeVideoUrl}
               videoOffsetSec={activeVideoOffset}
@@ -541,8 +547,9 @@ export function StudioPreview({
 }
 
 const StudioPlayer = memo(function StudioPlayer({
-  clip, videoUrl, videoOffsetSec, width, height, logoUrl, logoConfig, musicUrl, musicVolume, sourceAspect, loop, onPlayer,
+  clip, videoUrl, videoOffsetSec, width, height, logoUrl, logoConfig, musicUrl, musicVolume, sourceAspect, loop, onPlayer, showBroll,
 }: {
+  showBroll?: boolean;
   clip: ClipData; videoUrl: string; videoOffsetSec?: number; width: number; height: number; onPlayer: (p: PlayerRef | null) => void;
   logoUrl?: string; logoConfig?: LogoConfig | null; musicUrl?: string; musicVolume?: number; sourceAspect?: number; loop: boolean;
 }) {
@@ -554,9 +561,11 @@ const StudioPlayer = memo(function StudioPlayer({
   const split = (layout === 'pip' && !edits?.pipConfig) || layout === 'gameplay' || layout === 'split-2v'
     || layout === 'split-2h' || layout === 'split-3' || layout === 'split-4' ? layout : undefined;
   const previewClip = edits?.customTitle != null ? { ...clip, title: edits.customTitle } : clip;
+  const brolls = showBroll ? sampleBrolls(exp, clip.duration) : undefined;
   return (
     <RemotionPreview
-      key={`${clip.clip_id}:${videoUrl}`}
+      key={`${clip.clip_id}:${videoUrl}:${showBroll ? 'broll' : ''}`}
+      brolls={brolls}
       playerRef={onPlayer}
       overrideLook={look}
       clip={previewClip}
@@ -587,11 +596,35 @@ const StudioPlayer = memo(function StudioPlayer({
       boxYPct={exp.box_y}
       controls={false}
       autoPlay={false}
-      initialSec={Math.min(1.4, clip.duration / 3)}
+      initialSec={showBroll ? Math.min(1.9, clip.duration / 2) : Math.min(1.4, clip.duration / 3)}
       loop={loop}
     />
   );
 });
+
+/**
+ * Two or three sample B-roll pieces that follow the kit's B-roll settings:
+ * where they go (full, split, mix), the in and out effects (several cycle
+ * through in order, like the random pick does), and the colour.
+ */
+function sampleBrolls(exp: ExportSettings, duration: number): BrollInsert[] {
+  const fps = 30;
+  const mix = !!exp.broll_transition_mix;
+  const ins: BrollTransition[] = mix && exp.broll_transitions_in?.length ? exp.broll_transitions_in : [exp.broll_transition ?? 'fade'];
+  const outs: BrollTransition[] = mix && exp.broll_transitions_out?.length ? exp.broll_transitions_out : [resolveOut(exp.broll_transition, exp.broll_transition_out)];
+  const times = [[1.2, 3.4], [4.6, 6.8], [8, 10.2]].filter(([, b]) => b <= duration - 0.3);
+  return times.map(([a, b], i) => {
+    const split = exp.broll_layout === 'split' || (exp.broll_layout === 'mix' && i % 2 === 1);
+    return {
+      src: sampleUrl(i % 2 ? 'twoshot' : 'studio'), kind: 'image' as const,
+      startFrame: Math.round(a * fps), durationInFrames: Math.round((b - a) * fps),
+      transition: ins[i % ins.length], transitionOut: outs[i % outs.length],
+      placement: split ? { ...SPLIT_BOTTOM } : null,
+      ...(exp.broll_grade ? { grade: exp.broll_grade } : {}),
+      seed: i + 1,
+    };
+  });
+}
 
 /** Pick a premade or saved brand kit; the choice is applied and remembered for new projects. */
 function TemplatePicker() {

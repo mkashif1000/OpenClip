@@ -19,6 +19,28 @@ export interface BrollPrefs {
   photos: boolean;
   /** Which kind is tried first for ordinary moments. */
   prefer: 'videos' | 'photos';
+  /** Every source in the order to try it, each on or off. Set once you reorder or switch one; wins over the switches above. */
+  list?: Array<{ id: BrollSourceId; on: boolean }>;
+}
+
+export const BROLL_SOURCES: Array<{ id: BrollSourceId; name: string; what: string; needsKey?: 'pexels' | 'pixabay' }> = [
+  { id: 'library', name: 'Your library', what: 'Your own photos and videos, matched by their tags.' },
+  { id: 'wikipedia', name: 'Wikipedia', what: 'Real photos of people, brands and places that are named.' },
+  { id: 'pexels', name: 'Pexels', what: 'Stock videos. Needs a free key.', needsKey: 'pexels' },
+  { id: 'pixabay', name: 'Pixabay', what: 'Stock videos. Needs a free key.', needsKey: 'pixabay' },
+  { id: 'commons', name: 'Wikimedia Commons', what: 'Free photos. No key needed.' },
+  { id: 'openverse', name: 'Openverse', what: 'Free photos. No key needed.' },
+];
+
+/** The full ordered list, built from the older switches when there is none yet. */
+export function sourceList(p: BrollPrefs): Array<{ id: BrollSourceId; on: boolean }> {
+  if (p.list?.length) {
+    const have = new Set(p.list.map((x) => x.id));
+    return [...p.list, ...BROLL_SOURCES.filter((x) => !have.has(x.id)).map((x) => ({ id: x.id, on: false }))];
+  }
+  const on = new Set(oldOrder(p));
+  const ordered = oldOrder(p);
+  return [...ordered, ...BROLL_SOURCES.map((x) => x.id).filter((id) => !on.has(id))].map((id) => ({ id, on: on.has(id) }));
 }
 
 const DEFAULT: BrollPrefs = { library: true, names: true, videos: true, photos: true, prefer: 'videos' };
@@ -33,7 +55,7 @@ export const useBrollSources = create<{ prefs: BrollPrefs; set: (p: Partial<Brol
   set: (patch) => {
     const next = { ...get().prefs, ...patch };
     // Something must stay on.
-    if (!next.library && !next.names && !next.videos && !next.photos) return;
+    if (next.list ? !next.list.some((x) => x.on) : (!next.library && !next.names && !next.videos && !next.photos)) return;
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* full */ }
     set({ prefs: next });
   },
@@ -42,6 +64,11 @@ export const useBrollSources = create<{ prefs: BrollPrefs; set: (p: Partial<Brol
 
 /** The sources to try, in order. */
 export function brollSourceOrder(p: BrollPrefs): BrollSourceId[] {
+  if (p.list?.length) return p.list.filter((x) => x.on).map((x) => x.id);
+  return oldOrder(p);
+}
+
+function oldOrder(p: BrollPrefs): BrollSourceId[] {
   const out: BrollSourceId[] = [];
   if (p.library) out.push('library');
   if (p.names) out.push('wikipedia');
@@ -57,6 +84,10 @@ export function enabledBrollSources(): BrollSourceId[] {
 
 /** "your library, photos of names, stock videos, then free photos". */
 export function brollSourcesSummary(p: BrollPrefs): string {
+  if (p.list?.length) {
+    const names = brollSourceOrder(p).map((id) => BROLL_SOURCES.find((x) => x.id === id)?.name ?? id);
+    return names.length <= 1 ? names[0] ?? 'nothing' : `${names.slice(0, -1).join(', ')}, then ${names[names.length - 1]}`;
+  }
   const parts: string[] = [];
   if (p.library) parts.push('your library');
   if (p.names) parts.push('photos of names');

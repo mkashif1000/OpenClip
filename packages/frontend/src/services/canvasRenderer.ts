@@ -60,6 +60,8 @@ export interface FrameRenderJob {
   videoBand?: { y: number; h: number } | null;
   /** Colour of the line at the split's seam. */
   splitLineColor?: string;
+  /** Line thickness in px on a 1920-tall frame. */
+  splitLineWidth?: number;
   video: VideoSourceLike;
   canvas: OffscreenCanvas | HTMLCanvasElement;
   currentTimeSec: number;    // absolute time in source video
@@ -235,7 +237,7 @@ export function renderFrame(job: FrameRenderJob): void {
   job.afterVideo?.(ctx);
   if (job.videoBand && job.splitLineColor) {
     const seam = (job.videoBand.y > 0.01 ? job.videoBand.y : job.videoBand.y + job.videoBand.h) * height;
-    const lw = Math.max(2, Math.round(height * 0.004));
+    const lw = Math.max(1, Math.round(height * (job.splitLineWidth ?? 8) / 1920));
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, seam - lw / 2 - 1, width, lw + 2);
     ctx.fillStyle = job.splitLineColor; ctx.fillRect(0, seam - lw / 2, width, lw);
   }

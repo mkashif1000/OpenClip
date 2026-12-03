@@ -17,36 +17,62 @@ export const LENGTH_PRESETS = [
 
 export const COUNT_PRESETS = [3, 5, 10, 15, 20] as const;
 
+/** What kind of video it is. Picks what the clip finder looks for (a goal in clipPrompt). Remembered. */
+export const GENRES: Array<{ id: string; label: string; goal: string }> = [
+  { id: 'auto', label: 'Auto', goal: 'viral' },
+  { id: 'qa', label: 'Q&A and interviews', goal: 'qa' },
+  { id: 'commentary', label: 'Commentary', goal: 'hot-takes' },
+  { id: 'comedy', label: 'Comedy', goal: 'funny' },
+  { id: 'education', label: 'Education and tutorials', goal: 'tips' },
+  { id: 'webinar', label: 'Webinar', goal: 'tips' },
+  { id: 'marketing', label: 'Marketing', goal: 'product' },
+  { id: 'motivation', label: 'Motivational speech', goal: 'quotes' },
+  { id: 'stories', label: 'Storytime', goal: 'stories' },
+  { id: 'emotional', label: 'Personal and emotional', goal: 'emotional' },
+  { id: 'gaming', label: 'Gaming', goal: 'gaming' },
+];
+export const genreGoal = (id: string | undefined) => GENRES.find((g) => g.id === id)?.goal ?? 'viral';
+
 interface ClipFindPrefs {
   count: ClipCount;
   minLen: number;
   maxLen: number;
   titles: boolean;
+  /** Kind of video (GENRES id). */
+  genre: string;
+  /** Moments to include, in the user's words (this video only, not remembered). */
+  moments: string;
+  setGenre: (g: string) => void;
+  setMoments: (m: string) => void;
   setCount: (c: ClipCount) => void;
   setLength: (min: number, max: number) => void;
   setTitles: (v: boolean) => void;
 }
 
 const KEY = 'openclip_find_prefs';
-const load = (): Pick<ClipFindPrefs, 'count' | 'minLen' | 'maxLen' | 'titles'> => {
-  const fallback = { count: 'auto' as ClipCount, minLen: 20, maxLen: 90, titles: true };
+const load = (): Pick<ClipFindPrefs, 'count' | 'minLen' | 'maxLen' | 'titles' | 'genre'> => {
+  const fallback = { count: 'auto' as ClipCount, minLen: 20, maxLen: 90, titles: true, genre: 'auto' };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (!v) return fallback;
     const count = v.count === 'auto' || (Number.isFinite(v.count) && v.count >= 1) ? v.count : 'auto';
     const minLen = Number.isFinite(v.minLen) ? v.minLen : 20;
     const maxLen = Number.isFinite(v.maxLen) && v.maxLen >= minLen ? v.maxLen : Math.max(minLen, 90);
-    return { count, minLen, maxLen, titles: v.titles !== false };
+    const genre = GENRES.some((g) => g.id === v.genre) ? v.genre as string : 'auto';
+    return { count, minLen, maxLen, titles: v.titles !== false, genre };
   } catch { return fallback; }
 };
 
 export const useClipFindPrefs = create<ClipFindPrefs>((set, get) => {
   const save = () => {
-    const { count, minLen, maxLen, titles } = get();
-    try { localStorage.setItem(KEY, JSON.stringify({ count, minLen, maxLen, titles })); } catch { /* optional */ }
+    const { count, minLen, maxLen, titles, genre } = get();
+    try { localStorage.setItem(KEY, JSON.stringify({ count, minLen, maxLen, titles, genre })); } catch { /* optional */ }
   };
   return {
     ...load(),
+    moments: '',
+    setGenre: (genre) => { set({ genre }); save(); },
+    setMoments: (moments) => set({ moments }),
     setCount: (count) => { set({ count }); save(); },
     setLength: (minLen, maxLen) => { set({ minLen, maxLen: Math.max(minLen, maxLen) }); save(); },
     setTitles: (titles) => { set({ titles }); save(); },

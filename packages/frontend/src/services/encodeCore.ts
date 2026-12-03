@@ -606,6 +606,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
             layoutRange: opts.layoutRange ?? undefined,
             videoBand: bandAt(gi),
             splitLineColor: opts.styleConfig.export?.split_line_color,
+            splitLineWidth: opts.styleConfig.export?.split_line_width,
             afterVideo: videoHook(seg, prev, j, gi, wantTail && j === count - 1),
           });
           encodeCanvas(gi);

@@ -11,7 +11,8 @@ import { cn } from '@/lib/cn';
 import { ColorField } from './controls';
 import { FieldLabel, Pills, SettingGroup, Switch } from '@/components/ui/choice';
 import type { ReactNode } from 'react';
-import { BROLL_TRANSITIONS, resolveOut } from '@viral-clipper/shared/rendering/brollFx';
+import { BROLL_TRANSITIONS, resolveOut, type BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
+import { BrollSourceList } from '@/components/broll/BrollSourcesEditor';
 import { GradeTiles, TransitionTiles } from '@/components/edit/TransitionTiles';
 import { MUSIC_BEDS } from '@/data/musicBeds';
 
@@ -58,7 +59,7 @@ export function LayoutPanel({
   history: StudioHistory;
   clip: ClipData | null;
   /** Which slice of settings to render (Brand Kit splits them cleanly into Background, Layout, and Music & Sound). */
-  part?: 'video' | 'frame' | 'sound';
+  part?: 'video' | 'frame' | 'sound' | 'broll';
   fallbackLayout?: NonNullable<ClipEdits['layout']>;
   onLayoutPick?: (layout: NonNullable<ClipEdits['layout']>) => void;
   /** Shown right after the main layout (the Brand kit's automatic layouts). */
@@ -138,6 +139,57 @@ export function LayoutPanel({
     </div>
   );
   if (part === 'sound') return soundSection;
+
+  // Several B-roll effects, each piece picks one at random (lists start from the single choices).
+  const mix = !!exp.broll_transition_mix;
+  const pickedIn = exp.broll_transitions_in?.length ? exp.broll_transitions_in : [exp.broll_transition ?? 'fade'];
+  const pickedOut = exp.broll_transitions_out?.length ? exp.broll_transitions_out : [resolveOut(exp.broll_transition, exp.broll_transition_out)];
+  const setMix = (on: boolean) => setExp(on ? { broll_transition_mix: true, broll_transitions_in: pickedIn, broll_transitions_out: pickedOut } : { broll_transition_mix: undefined }, 'broll_transition_mix');
+  const toggle = (key: 'broll_transitions_in' | 'broll_transitions_out', cur: BrollTransition[], v: BrollTransition) => {
+    const next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+    if (next.length) setExp({ [key]: next }, key);
+  };
+  if (part === 'broll') return (
+    <div className="space-y-8">
+      <SettingGroup title="Where B-roll comes from" hint="Turn sources on or off, and move them up or down. The top one is tried first.">
+        <BrollSourceList />
+      </SettingGroup>
+      <SettingGroup title="B-roll" hint="How new B-roll looks on every clip. Each piece can still be changed in the editor.">
+        <div><FieldLabel>Where it goes</FieldLabel>
+          <Pills label="Where new B-roll goes" value={(exp.broll_layout ?? 'full') as 'full' | 'split' | 'mix'} onChange={(v) => setExp({ broll_layout: v === 'full' ? undefined : v })}
+            options={[{ value: 'full', label: 'Full screen' }, { value: 'split', label: 'Split screen' }, { value: 'mix', label: 'A mix' }]} /></div>
+        {(exp.broll_layout === 'split' || exp.broll_layout === 'mix') && (
+          <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Line between the halves</span>
+            <Switch label="Line between the halves" on={!!exp.split_line_color} onChange={(v) => setExp({ split_line_color: v ? '#E0201B' : undefined })} /></div>
+        )}
+        {exp.split_line_color && (exp.broll_layout === 'split' || exp.broll_layout === 'mix') && <>
+          <ColorField label="Line colour" value={exp.split_line_color} onChange={(v) => setExp({ split_line_color: v })} />
+          <NumberControl label="Line thickness" value={exp.split_line_width ?? 8} min={2} max={40} unit="px" onChange={(v) => setExp({ split_line_width: v === 8 ? undefined : v }, 'split_line_width')} />
+        </>}
+        <div><FieldLabel>How much the AI adds</FieldLabel>
+          <Pills label="How much AI B-roll" value={(exp.broll_density ?? 'normal') as 'light' | 'normal' | 'dense'} onChange={(v) => setExp({ broll_density: v })}
+            options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} /></div>
+        <div><FieldLabel>Effects</FieldLabel>
+          <Pills label="How many effects" value={mix ? 'mix' : 'one'} onChange={(v) => setMix(v === 'mix')}
+            options={[{ value: 'one', label: 'One effect' }, { value: 'mix', label: 'Several, picked at random' }]} />
+          {mix && <p className="mt-2 text-xs leading-5 text-text-dim">Tick the effects to use. Each B-roll piece gets one of them at random.</p>}</div>
+        <div><FieldLabel>Comes in with{mix && <span className="font-normal text-text-dim"> · {pickedIn.length} picked</span>}</FieldLabel>
+          {mix
+            ? <TransitionTiles dir="in" value={pickedIn[0]} options={BROLL_TRANSITIONS} picked={pickedIn} onPick={(v) => toggle('broll_transitions_in', pickedIn, v)} />
+            : <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} />}</div>
+        <div><FieldLabel>Goes out with{mix && <span className="font-normal text-text-dim"> · {pickedOut.length} picked</span>}</FieldLabel>
+          {mix
+            ? <TransitionTiles dir="out" value={pickedOut[0]} options={BROLL_TRANSITIONS} picked={pickedOut} onPick={(v) => toggle('broll_transitions_out', pickedOut, v)} />
+            : <TransitionTiles dir="out" value={resolveOut(exp.broll_transition, exp.broll_transition_out)} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition_out: v })} />}</div>
+        <div><FieldLabel>Colour</FieldLabel>
+          <GradeTiles value={exp.broll_grade ?? 'none'} onPick={(v) => setExp({ broll_grade: v === 'none' ? undefined : v })} /></div>
+        <div className="flex items-start justify-between gap-3">
+          <span><span className="block text-[13px] text-text">Fade to black</span><span className="block text-xs leading-5 text-text-dim">At the start and end of each clip, and a short dip around B-roll.</span></span>
+          <Switch label="Fade to black" on={!!exp.fade_transitions} onChange={(v) => setExp({ fade_transitions: v || undefined })} />
+        </div>
+      </SettingGroup>
+    </div>
+  );
 
   const camera = (exp.camera_style === 'punch' ? 'punch' : exp.auto_zoom ? 'subtle' : 'off') as 'off' | 'subtle' | 'punch';
   const input = 'h-10 w-full min-w-0 rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.1] placeholder:text-text-dim focus:ring-white/30';
@@ -231,30 +283,6 @@ export function LayoutPanel({
           </> : null}
         </SettingGroup>
       )}
-
-      <SettingGroup title="B-roll" hint="How new B-roll looks. Each piece can still be changed in the editor.">
-        <div><FieldLabel>Where it goes</FieldLabel>
-          <Pills label="Where new B-roll goes" value={(exp.broll_layout ?? 'full') as 'full' | 'split' | 'mix'} onChange={(v) => setExp({ broll_layout: v === 'full' ? undefined : v })}
-            options={[{ value: 'full', label: 'Full screen' }, { value: 'split', label: 'Split screen' }, { value: 'mix', label: 'A mix' }]} /></div>
-        {(exp.broll_layout === 'split' || exp.broll_layout === 'mix') && (
-          <div className="flex items-center justify-between gap-3"><span className="text-[13px] text-text">Line between the halves</span>
-            <Switch label="Line between the halves" on={!!exp.split_line_color} onChange={(v) => setExp({ split_line_color: v ? '#E0201B' : undefined })} /></div>
-        )}
-        {exp.split_line_color && (exp.broll_layout === 'split' || exp.broll_layout === 'mix') && <ColorField label="Line colour" value={exp.split_line_color} onChange={(v) => setExp({ split_line_color: v })} />}
-        <div><FieldLabel>How much the AI adds</FieldLabel>
-          <Pills label="How much AI B-roll" value={(exp.broll_density ?? 'normal') as 'light' | 'normal' | 'dense'} onChange={(v) => setExp({ broll_density: v })}
-            options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Normal' }, { value: 'dense', label: 'A lot' }]} /></div>
-        <div><FieldLabel>Comes in with</FieldLabel>
-          <TransitionTiles dir="in" value={exp.broll_transition ?? 'fade'} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition: v })} /></div>
-        <div><FieldLabel>Goes out with</FieldLabel>
-          <TransitionTiles dir="out" value={resolveOut(exp.broll_transition, exp.broll_transition_out)} options={BROLL_TRANSITIONS} onPick={(v) => setExp({ broll_transition_out: v })} /></div>
-        <div><FieldLabel>Colour</FieldLabel>
-          <GradeTiles value={exp.broll_grade ?? 'none'} onPick={(v) => setExp({ broll_grade: v === 'none' ? undefined : v })} /></div>
-        <div className="flex items-start justify-between gap-3">
-          <span><span className="block text-[13px] text-text">Fade to black</span><span className="block text-xs leading-5 text-text-dim">At the start and end of each clip, and a short dip around B-roll.</span></span>
-          <Switch label="Fade to black" on={!!exp.fade_transitions} onChange={(v) => setExp({ fade_transitions: v || undefined })} />
-        </div>
-      </SettingGroup>
 
       <SettingGroup title="Frame rate" hint="Leave it like the video unless you need a fixed rate.">
         <Pills label="Frame rate" value={String(exp.frame_rate ?? 0) as '0' | '24' | '30'}

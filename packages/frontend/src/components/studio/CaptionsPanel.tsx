@@ -32,9 +32,12 @@ export function CaptionsPanel({
   history,
   presetsFirst = false,
   studioGrid = false,
+  hideSwitch = false,
 }: {
   history: StudioHistory;
   presetsFirst?: boolean;
+  /** The page shows its own on/off switch (setup page). */
+  hideSwitch?: boolean;
   studioGrid?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
@@ -363,22 +366,24 @@ export function CaptionsPanel({
               <button disabled={!name.trim()} className="rounded-lg bg-accent px-3 text-xs font-semibold text-black disabled:opacity-40">Save</button>
             </form>
           )}
-          {switchRow}
+          {!hideSwitch && switchRow}
           <div className="-mt-4">{adjustSections}</div>
         </div>
       );
     }
     const all = [...CAPTION_LOOKS, ...saved.map((l) => ({ id: l.id, name: l.name, category: 'Saved' as unknown as LookCategory, style: l.style }))];
+    // Setup page: only pick a look (no editing here), with the chosen one first.
+    if (hideSwitch) all.sort((a, b) => Number(b.id === activeLookId) - Number(a.id === activeLookId));
     return (
       <div className="space-y-4">
-        {switchRow}
-        <div className="flex items-center justify-between">
+        {!hideSwitch && switchRow}
+        {!hideSwitch && <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-text-muted">Presets</span>
           <button type="button" onClick={() => setEditing(true)}
             className="inline-flex items-center gap-1.5 rounded-full bg-panel-light px-3 py-1.5 text-xs font-semibold text-text ring-1 ring-border hover:ring-border-light">
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit
           </button>
-        </div>
+        </div>}
         <div className={cn('caption-preset-grid grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5', !on && 'opacity-50')}>
           {all.map((l, i) => {
             const active = activeLookId === l.id;

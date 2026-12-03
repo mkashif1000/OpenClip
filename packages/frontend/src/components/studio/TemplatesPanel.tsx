@@ -16,7 +16,7 @@ import type { StudioHistory } from './useStudioHistory';
 
 
 /** A saved template in the shape the gallery card and thumbnails expect. */
-function asCard(t: Template): PodcastTemplate {
+export function asCard(t: Template): PodcastTemplate {
   return {
     id: `saved:${t.template_id}`, name: t.name, blurb: t.description || 'Your brand kit',
     layout: (['standard', 'boxed', 'split-2h', 'split-2v'].includes(t.layout ?? '') ? t.layout : 'standard') as PodcastTemplate['layout'],

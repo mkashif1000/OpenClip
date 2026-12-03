@@ -5,12 +5,12 @@
  * the chosen kit.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { FieldLabel, Pills, SettingGroup, Switch } from '@/components/ui/choice';
 import { NumberControl } from '@/components/styles/EditorControls';
 import { ColorField } from '@/components/studio/controls';
 import {
-  RotateCcw, Save, AudioWaveform, Scissors, MessageSquareX, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages, Zap, Layers, Crosshair, ImagePlus, Loader2, Move, Check,
+  RotateCcw, Save, ChevronDown, AudioWaveform, Scissors, Highlighter, Smile, Film, AudioLines, Blend, ZoomIn, Palette, Languages, Zap, Layers, Crosshair, ImagePlus, Loader2, Move, Check,
 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -20,30 +20,39 @@ import { ModelNeeded } from '@/components/models/ModelControls';
 import { FACE_MODEL } from '@/services/modelManager';
 import { Select } from '@/components/ui/Select';
 import { FORMAT_PRESETS, type ExportSettings, type Template } from '@/types';
-import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
+import { VIDEO_FILTERS, videoGradeFilter } from '@viral-clipper/shared/rendering/videoGrade';
 import { TRANSLATE_TARGETS } from '@/services/translationService';
 import { kitChanges, kitStyles, applyBrandKit, saveBrandKit, comparesEverything } from '@/lib/brandKit';
 import { savedTemplates, appliedTemplateInfo } from '@/lib/applyTemplate';
 import { cn } from '@/lib/cn';
 
 /** A switch with a name and one line on what it does. Big enough to tap. */
-export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon }: {
+export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon, control }: {
   label: string; desc?: string; checked: boolean; onChange: (v: boolean) => void; children?: ReactNode;
   icon?: React.ElementType;
+  /** A dropdown next to the switch, always shown. Picking an option should turn the feature on. */
+  control?: ReactNode;
 }) {
+  const id = useId();
   return (
-    <div className="border-b border-white/[0.06] py-3 last:border-0">
-      <label className="relative flex cursor-pointer items-center gap-3">
-        {Icon && <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" strokeWidth={1.8} />}
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-text">{label}</span>
-          {desc && <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>}
-        </span>
-        <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
-        <span aria-hidden className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', checked ? 'bg-accent' : 'bg-white/15')}>
-          <span className={cn('absolute left-0 top-0.5 h-5 w-5 rounded-full shadow transition-transform', checked ? 'translate-x-[22px] bg-[#16181d]' : 'translate-x-0.5 bg-white')} />
-        </span>
-      </label>
+    <div className="border-b border-white/[0.06] py-3.5 last:border-0">
+      <div className="flex items-center gap-3">
+        <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+          {Icon && <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" strokeWidth={1.8} />}
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-text">{label}</span>
+            {desc && <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>}
+          </span>
+        </label>
+        {control && <div className="hidden shrink-0 sm:block">{control}</div>}
+        <label className="relative shrink-0 cursor-pointer">
+          <input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+          <span aria-hidden className={cn('relative block h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', checked ? 'bg-accent' : 'bg-white/15')}>
+            <span className={cn('absolute left-0 top-0.5 h-5 w-5 rounded-full shadow transition-transform', checked ? 'translate-x-[22px] bg-[#16181d]' : 'translate-x-0.5 bg-white')} />
+          </span>
+        </label>
+      </div>
+      {control && <div className={cn('mt-3 sm:hidden', Icon && 'pl-[30px]')}>{control}</div>}
       {checked && children && <div className={cn('mt-3', Icon && 'pl-[30px]')}>{children}</div>}
     </div>
   );
@@ -56,60 +65,122 @@ function useExport(): [ExportSettings, (p: Partial<ExportSettings>) => void] {
 }
 
 
+/** Row dropdowns: readable at a glance, same width so they line up. */
+const DROP = 'h-9 w-[196px] max-w-full bg-white/[0.05] px-3 text-[13px] ring-white/[0.14] hover:bg-white/[0.08]';
+
+/** A colour filter option: the look on a real shot, then its name. */
+function FilterLook({ id, label }: { id: string; label: string }) {
+  return (
+    <span className="flex items-center gap-2.5">
+      <img src="/layouts/host-a.webp" alt="" loading="lazy" draggable={false}
+        className="h-11 w-[72px] shrink-0 rounded-md object-cover ring-1 ring-white/10 [.ui-select_&]:h-6 [.ui-select_&]:w-9 [.ui-select_&]:rounded" style={{ filter: videoGradeFilter({ video_filter: id }) || undefined }} />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * A group of automatic edits that opens and closes like a dropdown. Closed, it
+ * says which edits are on, so nothing is hidden behind it.
+ */
+function EditGroup({ title, on, children, defaultOpen }: { title: string; on: string[]; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  const id = useId();
+  return (
+    <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.015]">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-text">{title}</span>
+          <span className="mt-0.5 block truncate text-xs text-text-dim">{on.length ? on.join(', ') : 'All off'}</span>
+        </span>
+        {on.length > 0 && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-accent">{on.length} on</span>}
+        <ChevronDown aria-hidden className={cn('h-4 w-4 shrink-0 text-text-muted transition-transform duration-200', open && 'rotate-180')} />
+      </button>
+      {open && <div id={id} className="border-t border-white/[0.06] px-4 pb-1">{children}</div>}
+    </section>
+  );
+}
+
+function Group({ wide, title, on, children }: { wide?: boolean; title: string; on: string[]; children: ReactNode }) {
+  return wide ? <EditGroup title={title} on={on}>{children}</EditGroup> : <SettingGroup title={title}>{children}</SettingGroup>;
+}
+
+const KEY_COLORS = [
+  { value: '#FFD23F', name: 'Yellow' }, { value: '#3DDC84', name: 'Green' }, { value: '#FF4D4D', name: 'Red' },
+  { value: '#4DA3FF', name: 'Blue' }, { value: '#C77DFF', name: 'Purple' }, { value: '#FF8A3D', name: 'Orange' },
+];
+
 /** Automatic edits made to every clip, organized in logical dropdown groups. */
-export function AutoEditsPanel() {
+export function AutoEditsPanel({ wide }: { wide?: boolean } = {}) {
   const [exp, set] = useExport();
   const filter = exp.video_filter && exp.video_filter !== 'none' ? exp.video_filter : null;
   const trackMode = (exp.face_tracking_mode ?? 'smart') as 'smart' | 'rapid' | 'active';
+  const kwColor = useStyleStore((s) => s.styles.subtitle.keyword_color) ?? '#FFD23F';
+  const setSub = useStyleStore((s) => s.setSubtitleStyle);
+  const cleanLevel = (exp.clean_noise ?? 50) <= 35 ? 'light' : (exp.clean_noise ?? 50) >= 70 ? 'strong' : 'normal';
+  const lbl = (on: Array<[unknown, string]>) => on.filter(([v]) => !!v).map(([, l]) => l);
+  const onStory = lbl([[exp.auto_hook, 'Auto hook'], [exp.narrative_clip, 'Join the best parts']]);
+  const onCamera = lbl([[exp.face_tracking !== false, 'Follow the speaker'], [exp.auto_zoom, 'Zoom'], [filter, VIDEO_FILTERS.find((f) => f.id === filter)?.label ?? 'Colour filter'], [exp.broll, 'Stock B-roll'], [exp.fade_transitions, 'Fade to black']]);
+  const onSound = lbl([[exp.clean_audio, 'Clean voice'], [exp.remove_silences || exp.remove_filler_phrases, 'Speech cleanup'], [exp.sfx_auto, 'Sound effects']]);
+  const onCaption = lbl([[exp.keyword_highlight, 'Highlight key words'], [exp.auto_emoji, 'Emojis'], [exp.auto_translate, 'Translate']]);
   return (
-    <div className="max-w-[640px] space-y-8">
-      <SettingGroup title="Story" hint="Make each clip start strong and stay on point.">
+    <div className={cn(wide ? 'space-y-3' : 'space-y-8', !wide && 'max-w-[640px]')}>
+      <Group wide={wide} title="Story" on={onStory}>
         <div>
           <SwitchRow icon={Zap} label="Auto hook" desc="If a clip opens slowly, its best moment is moved to the start." checked={!!exp.auto_hook} onChange={(v) => set({ auto_hook: v || undefined })} />
           <SwitchRow icon={Layers} label="Join the best parts" desc="Drops filler sentences and joins parts from anywhere in the video into one story." checked={!!exp.narrative_clip} onChange={(v) => set({ narrative_clip: v || undefined })} />
         </div>
-      </SettingGroup>
+      </Group>
 
-      <SettingGroup title="Camera and look">
+      <Group wide={wide} title="Camera and look" on={onCamera}>
         <div>
-          <SwitchRow icon={Crosshair} label="Follow the speaker" desc="Keeps the person talking in frame." checked={exp.face_tracking !== false} onChange={(v) => set({ face_tracking: v })}>
-            <Pills label="How the camera follows" value={trackMode} onChange={(v) => set({ face_tracking_mode: v })}
-              options={[{ value: 'smart', label: 'Smooth' }, { value: 'rapid', label: 'Locked on' }, { value: 'active', label: 'Switch speakers' }]} />
-          </SwitchRow>
-          <SwitchRow icon={ZoomIn} label="Zoom in on moments" desc="Keeps a talking shot from sitting still." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}>
-            <Pills label="Zoom style" value={exp.camera_style === 'punch' ? 'punch' : 'subtle'} onChange={(v) => set({ camera_style: v === 'subtle' ? undefined : 'punch' })}
-              options={[{ value: 'subtle', label: 'Gentle zooms' }, { value: 'punch', label: 'Punch-ins' }]} />
-          </SwitchRow>
-          <SwitchRow icon={Palette} label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}>
-            <Select ariaLabel="Colour filter" size="sm" className="w-full max-w-[260px]" value={filter ?? 'vivid'} onChange={(v) => set({ video_filter: v })}
-              options={VIDEO_FILTERS.filter((f) => f.id !== 'none').map((f) => ({ value: f.id, label: f.label }))} />
-          </SwitchRow>
-          <SwitchRow icon={Film} label="Stock B-roll" desc="Adds matching stock video while you talk. Needs a free Pexels or Pixabay key." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })} />
+          <SwitchRow icon={Crosshair} label="Follow the speaker" desc="Keeps the person talking in frame." checked={exp.face_tracking !== false} onChange={(v) => set({ face_tracking: v })}
+            control={<Select ariaLabel="How the camera follows" size="sm" className={DROP} value={trackMode} onChange={(v) => set({ face_tracking: true, face_tracking_mode: v })}
+              options={[{ value: 'smart', label: 'Smooth' }, { value: 'rapid', label: 'Locked on' }, { value: 'active', label: 'Switch speakers' }]} />} />
+          <SwitchRow icon={ZoomIn} label="Zoom in on moments" desc="Keeps a talking shot from sitting still." checked={!!exp.auto_zoom} onChange={(v) => set({ auto_zoom: v || undefined, ...(!v ? { camera_style: undefined } : {}) })}
+            control={<Select ariaLabel="Zoom style" size="sm" className={DROP} value={exp.camera_style === 'punch' ? 'punch' : 'subtle'} onChange={(v) => set({ auto_zoom: true, camera_style: v === 'subtle' ? undefined : 'punch' })}
+              options={[{ value: 'subtle', label: 'Gentle zooms' }, { value: 'punch', label: 'Punch-ins' }]} />} />
+          <SwitchRow icon={Palette} label="Colour filter" desc="One colour look on every clip." checked={!!filter} onChange={(v) => set({ video_filter: v ? 'vivid' : undefined })}
+            control={<Select ariaLabel="Colour filter" size="sm" className={DROP} value={filter ?? 'vivid'} onChange={(v) => set({ video_filter: v })}
+              options={VIDEO_FILTERS.filter((f) => f.id !== 'none').map((f) => ({ value: f.id, text: f.label, label: <FilterLook id={f.id} label={f.label} /> }))} />} />
+          <SwitchRow icon={Film} label="Stock B-roll" desc="Adds matching stock video while you talk. Needs a free Pexels or Pixabay key." checked={!!exp.broll} onChange={(v) => set({ broll: v || undefined })}
+            control={<Select ariaLabel="How much B-roll" size="sm" className={DROP} value={exp.broll_density ?? 'normal'} onChange={(v) => set({ broll: true, broll_density: v === 'normal' ? undefined : v })}
+              options={[{ value: 'light', label: 'A little' }, { value: 'normal', label: 'Some' }, { value: 'dense', label: 'A lot' }]} />} />
           <SwitchRow icon={Blend} label="Fade to black" desc="At the start and end, and a short dip around B-roll." checked={!!exp.fade_transitions} onChange={(v) => set({ fade_transitions: v || undefined })} />
         </div>
-      </SettingGroup>
+      </Group>
 
-      <SettingGroup title="Sound and pacing">
+      <Group wide={wide} title="Sound and pacing" on={onSound}>
         <div>
-          <SwitchRow icon={AudioWaveform} label="Clean up the voice" desc="Less background noise, clearer speech." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })} />
-          <SwitchRow icon={Scissors} label="Cut pauses" desc="Removes silences between sentences." checked={!!exp.remove_silences} onChange={(v) => set({ remove_silences: v || undefined })} />
-          <SwitchRow icon={MessageSquareX} label="Cut filler words" desc="Removes “um”, “uh”, “you know” and “I mean”." checked={!!exp.remove_filler_phrases}
-            onChange={(v) => set({ remove_filler_phrases: v || undefined, ...(v ? { remove_silences: true } : {}) })} />
-          <SwitchRow icon={AudioLines} label="Sound effects" desc="Pops on emojis and whooshes on zooms and B-roll cuts." checked={!!exp.sfx_auto}
-            onChange={(v) => set({ sfx_auto: v || undefined, ...(v && !exp.sfx_broll ? { sfx_broll: 'whoosh-fast-soft' } : {}), ...(!v ? { sfx_broll: undefined } : {}) })} />
+          <SwitchRow icon={AudioWaveform} label="Clean up the voice" desc="Less background noise, clearer speech." checked={!!exp.clean_audio} onChange={(v) => set({ clean_audio: v || undefined })}
+            control={<Select ariaLabel="How strong" size="sm" className={DROP} value={cleanLevel} onChange={(v) => { const n = v === 'light' ? 30 : v === 'strong' ? 80 : 50; set({ clean_audio: true, clean_noise: n, clean_voice: n }); }}
+              options={[{ value: 'light', label: 'Light' }, { value: 'normal', label: 'Normal' }, { value: 'strong', label: 'Strong' }]} />} />
+          <SwitchRow icon={Scissors} label="Speech cleanup" desc="Cuts the silences between sentences, and if you like, “um”, “uh” and “you know”." checked={!!exp.remove_silences || !!exp.remove_filler_phrases}
+            onChange={(v) => set(v ? { remove_silences: true } : { remove_silences: undefined, remove_filler_phrases: undefined })}
+            control={<Select ariaLabel="What to cut" size="sm" className={DROP} value={exp.remove_filler_phrases ? 'both' : 'pauses'}
+              onChange={(v) => set({ remove_silences: true, remove_filler_phrases: v === 'both' || undefined })}
+              options={[{ value: 'pauses', label: 'Pauses' }, { value: 'both', label: 'Pauses and filler words' }]} />} />
+          <SwitchRow icon={AudioLines} label="Sound effects" desc="Pops on emojis, and a sound when B-roll or a zoom cuts in." checked={!!exp.sfx_auto}
+            onChange={(v) => set({ sfx_auto: v || undefined, ...(v && !exp.sfx_broll ? { sfx_broll: 'whoosh-fast-soft' } : {}), ...(!v ? { sfx_broll: undefined } : {}) })}
+            control={<Select ariaLabel="Cut sound" size="sm" className={DROP} value={exp.sfx_broll ?? 'whoosh-fast-soft'}
+              onChange={(v) => { set({ sfx_auto: true, sfx_broll: v }); void import('@/lib/sfxSounds').then((m) => m.playSfx(v)); }}
+              options={[{ value: 'whoosh-fast-soft', label: 'Soft whoosh' }, { value: 'whoosh-medium-medium', label: 'Whoosh' }, { value: 'whoosh-fast-hard', label: 'Hard whoosh' }, { value: 'swish-medium', label: 'Swish' }, { value: 'pop-small-in', label: 'Pop' }]} />} />
         </div>
-      </SettingGroup>
+      </Group>
 
-      <SettingGroup title="Captions">
+      <Group wide={wide} title="Caption extras" on={onCaption}>
         <div>
-          <SwitchRow icon={Highlighter} label="Highlight key words" desc="Colours the important words." checked={!!exp.keyword_highlight} onChange={(v) => set({ keyword_highlight: v || undefined })} />
+          <SwitchRow icon={Highlighter} label="Highlight key words" desc="Colours the important words." checked={!!exp.keyword_highlight} onChange={(v) => set({ keyword_highlight: v || undefined })}
+            control={<Select ariaLabel="Highlight colour" size="sm" className={DROP} value={KEY_COLORS.some((c) => c.value === kwColor.toUpperCase()) ? kwColor.toUpperCase() : '#FFD23F'}
+              onChange={(v) => { setSub({ keyword_color: v }); set({ keyword_highlight: true }); }}
+              options={KEY_COLORS.map((c) => ({ value: c.value, text: c.name, label: <span className="flex items-center gap-2"><span className="h-3 w-3 rounded-full ring-1 ring-white/20" style={{ background: c.value }} />{c.name}</span> }))} />} />
           <SwitchRow icon={Smile} label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exp.auto_emoji} onChange={(v) => set({ auto_emoji: v || undefined })} />
-          <SwitchRow icon={Languages} label="Translate" desc="Captions in another language, translated on this computer." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}>
-            <Select ariaLabel="Translate captions into" size="sm" className="w-full max-w-[260px]" value={exp.auto_translate ?? 'es'} onChange={(v) => set({ auto_translate: v })}
-              options={TRANSLATE_TARGETS.map((l) => ({ value: l.code, label: l.name }))} />
-          </SwitchRow>
+          <SwitchRow icon={Languages} label="Translate" desc="Captions in another language, translated on this computer." checked={!!exp.auto_translate} onChange={(v) => set({ auto_translate: v ? 'es' : undefined })}
+            control={<Select ariaLabel="Translate captions into" size="sm" className={DROP} value={exp.auto_translate ?? 'es'} onChange={(v) => set({ auto_translate: v })}
+              options={TRANSLATE_TARGETS.map((l) => ({ value: l.code, label: l.name }))} />} />
         </div>
-      </SettingGroup>
+      </Group>
     </div>
   );
 }
@@ -197,8 +268,12 @@ const SHAPES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'horizontal', label: '16:9', hint: 'YouTube' },
 ];
 
+const CHIP = 'inline-flex h-9 items-center gap-2 rounded-lg px-3 text-xs font-medium ring-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
+const CHIP_ON = 'bg-accent/[0.08] text-text ring-accent/70';
+const CHIP_OFF = 'text-text-muted ring-white/[0.1] hover:text-text hover:ring-white/25';
+
 /** The sizes each clip is made in: one or more. */
-export function SizeTiles() {
+export function SizeTiles({ compact }: { compact?: boolean } = {}) {
   const [exp, set] = useExport();
   const main = exp.format === 'vertical_9_16' || exp.format === 'tiktok' || exp.format === 'instagram_reels' ? 'match_source' : exp.format;
   const chosen = [main, ...(exp.extra_formats ?? []).filter((f) => f !== main)];
@@ -209,6 +284,27 @@ export function SizeTiles() {
     const p = FORMAT_PRESETS[first];
     set({ format: first, ...(p ? { width: p.width, height: p.height } : {}), extra_formats: rest.length ? rest : undefined });
   };
+  if (compact) {
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Clip sizes">
+          {SHAPES.map((s) => {
+            const on = chosen.includes(s.id);
+            const [w, h] = s.label.split(':').map(Number);
+            return (
+              <button key={s.id} type="button" aria-pressed={on} onClick={() => toggle(s.id)}
+                className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)}>
+                <span aria-hidden className={cn('rounded-[2px] border-[1.5px]', on ? 'border-accent' : 'border-current')} style={{ width: 13 * Math.min(1, w / h), height: 13 * Math.min(1, h / w) }} />
+                <span className="font-semibold tabular-nums">{s.label}</span>
+                <span className="font-normal text-text-dim">{s.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+        {chosen.length > 1 && <p className="text-xs text-text-dim">Each clip is exported {chosen.length} times, once per size.</p>}
+      </div>
+    );
+  }
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-4 gap-2" role="group" aria-label="Clip sizes">
@@ -231,7 +327,7 @@ export function SizeTiles() {
 }
 
 /** Which layouts your videos have; every clip switches between them by itself. */
-export function AutoLayoutTiles() {
+export function AutoLayoutTiles({ compact }: { compact?: boolean } = {}) {
   const exp = useStyleStore((s) => s.styles.export);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
   const list = autoLayoutChoices(exp);
@@ -239,6 +335,25 @@ export function AutoLayoutTiles() {
     const now = autoLayoutChoices(useStyleStore.getState().styles.export);
     setExportSettings(autoLayoutPatch(now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
   };
+  if (compact) {
+    return (
+      <div className="space-y-3">
+        <div role="group" aria-label="Layouts your videos have" className="flex flex-wrap gap-2">
+          {AUTO_LAYOUT_OPTIONS.map((o) => {
+            const on = list.includes(o.id);
+            return (
+              <button key={o.id} type="button" aria-pressed={on} title={o.hint} onClick={() => toggle(o.id)} className={cn(CHIP, on ? CHIP_ON : CHIP_OFF)}>
+                <LayoutGlyph id={o.id} className={cn('w-3', on ? 'text-accent' : 'text-text-muted')} />
+                {o.label}
+                {on && <Check className="h-3.5 w-3.5 text-accent" aria-hidden />}
+              </button>
+            );
+          })}
+        </div>
+        {list.length > 0 && <ModelNeeded model={FACE_MODEL} />}
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
       <div role="group" aria-label="Layouts your videos have" className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">

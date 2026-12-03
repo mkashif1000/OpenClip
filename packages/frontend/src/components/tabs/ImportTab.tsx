@@ -3,7 +3,7 @@ import { BatchQueue } from '@/components/import/BatchQueue';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Select } from '@/components/ui/Select';
 import {
-  Film, Loader2, Check, Download, RotateCcw, HardDrive, Cpu, Cloud, ExternalLink, Scissors, ListChecks, Upload,
+  Loader2, Check, Download, RotateCcw, HardDrive, Cpu, Cloud, ExternalLink, Scissors, AudioLines, ChevronDown,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useClipStore } from '@/stores/clipStore';
@@ -12,22 +12,18 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { useModelStatus } from '@/components/models/ModelControls';
 import { SPEECH_MODELS, getSelectedSpeechModel, setSelectedSpeechModel, onModelsChanged } from '@/services/modelManager';
-import { AiClipsGenerator } from '@/components/import/AiClipsGenerator';
+import { AiClipsGenerator, useClipFinder } from '@/components/import/AiClipsGenerator';
 import { VisualNotesPanel } from '@/components/import/VisualNotesPanel';
 import {
   AdvancedVideoSection as VideoSection,
   ImportFileButton as FileUploadButton,
-  ImportFeedback,
-  useFileImport,
-  VIDEO_ACCEPT,
 } from '@/components/import/AdvancedImportSource';
 import '@/components/import/advanced-import.css';
 import { ManualClip } from '@/components/import/ManualClip';
-import { ClipChoices } from '@/components/import/ClipChoices';
-import { AutoEditsPanel, SizesPanel } from '@/components/brandkit/KitPanels';
-import { KitPicker, RangePicker, SetupGroup, StylePresets } from '@/components/import/SetupPanels';
+import { AutoEditsPanel } from '@/components/brandkit/KitPanels';
+import { VideoBox, BrandKitButton, ClippingCard } from '@/components/import/SetupVideo';
+import { CaptionStyles, CaptionSwitch, TextStyles, TextSwitch } from '@/components/import/SetupPanels';
 import { ClipsPanel } from '@/components/clips/ClipsPanel';
-import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
 import { appliedTemplateInfo } from '@/lib/applyTemplate';
 import { autoClipCount, useClipFindPrefs } from '@/lib/clipFindPrefs';
 import { ASSEMBLYAI_OFFER_LABEL, ASSEMBLYAI_OFFER_URL } from '@/lib/assemblyaiOffer';
@@ -101,8 +97,6 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
   const project = useProjectStore((s) => s.currentProject);
   const clips = useClipStore((s) => s.clips);
   const findMode = useUIStore((s) => s.findMode);
-  const setFindMode = useUIStore((s) => s.setFindMode);
-  const hasAiKey = !!useSettingsStore((s) => s.openrouterKey);
   const t = useTranscription();
   if (!project?.video_file) return null;
   const hasSrt = !!project.srt_file;
@@ -110,18 +104,18 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
 
   return (
     <div className="advanced-import">
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 max-w-[820px]">
-          <h1 title={name} className="line-clamp-2 font-display text-[24px] font-bold leading-[1.12] tracking-[-0.02em] text-text [text-wrap:balance] sm:text-[30px]">{name}</h1>
-          <p className="mt-2 text-sm text-text-muted">
-            {!hasSrt ? 'Choose what you want from this video, then press Get clips.'
+      <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0 max-w-[760px]">
+          <h1 title={name} className="line-clamp-2 font-display text-[22px] font-bold leading-[1.15] tracking-[-0.02em] text-text [text-wrap:balance] sm:text-[26px]">{name}</h1>
+          <p className="mt-1.5 text-sm text-text-muted">
+            {!hasSrt ? 'First, the transcript: the words of your video. Then you choose the clips and how they look.'
               : findMode === 'self' ? 'The transcript is ready. Pick the part you want and edit it.'
-                : 'The transcript is ready. Now find the clips.'}
+                : 'The transcript is ready. Choose the rest, then press Get clips.'}
           </p>
         </div>
         {onShowClips && (
           <button type="button" onClick={onShowClips}
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-[#1a1408] hover:bg-accent-hover">
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-[#1a1408] hover:bg-accent-hover">
             See the {clips.length} {clips.length === 1 ? 'clip' : 'clips'}
           </button>
         )}
@@ -129,137 +123,97 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
 
       <BatchQueue />
 
-      <div className="grid gap-8 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[340px_minmax(0,1fr)]">
-        {/* Left: the video, what will happen, and the one action. Stays in view. */}
-        <aside aria-label="Video" className="flex min-w-0 flex-col gap-5 lg:sticky lg:top-6 lg:self-start">
-          <VideoCard />
-          {!hasSrt ? (
-            <div className="hidden flex-col gap-4 lg:flex">
-              <Summary t={t} />
-              <RunPanel t={t} />
-            </div>
-          ) : (
-            <TranscriptCard t={t} />
-          )}
-          <p className="hidden items-start gap-2 text-xs leading-5 text-text-dim lg:flex">
-            <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            Your files stay in this browser. Only AssemblyAI (if you pick it) and chatbots you paste into get any text or audio.
-          </p>
-        </aside>
-
-        {/* Right: the choices, top to bottom in the order they matter. */}
+      <div className={cn('grid gap-8', hasSrt ? 'lg:grid-cols-[minmax(0,780px)_300px] lg:gap-10 xl:grid-cols-[minmax(0,800px)_320px] xl:gap-12' : 'max-w-[800px]')}>
         <div className="min-w-0">
-          {!hasSrt ? (
+          <VideoBox language={t.language} onLanguage={t.setLanguage} disabled={t.running} showSrt={!hasSrt} transcriptOnly={!hasSrt} />
+
+          {/* Step 1: the transcript. Everything else opens once it's ready. */}
+          <Section id="setup-transcript" title="Transcript"
+            hint={hasSrt ? undefined : 'Clips are found and captions written from it. Already have subtitles? Use Upload SRT above.'}>
+            {hasSrt ? <TranscriptDone t={t} /> : <>
+              <TranscriptOptions t={t} />
+              <div className="mt-5 max-w-[360px]"><RunPanel t={t} /></div>
+            </>}
+          </Section>
+
+          {hasSrt && (
             <>
-              <Section id="setup-clips" title="What to make">
-                <div role="radiogroup" aria-label="How to make clips" className="grid gap-2.5 sm:grid-cols-2">
-                  <Choice on={findMode === 'ai'} disabled={t.running} onClick={() => setFindMode('ai')} icon={<ListChecks className="h-5 w-5" />}
-                    title="Find the best moments" sub={hasAiKey ? 'The AI picks them for you.' : 'Paste one prompt into a free chatbot.'} />
-                  <Choice on={findMode === 'self'} disabled={t.running} onClick={() => setFindMode('self')} icon={<Film className="h-5 w-5" />}
-                    title="Edit the video myself" sub="Use the whole video or a part of it." />
-                </div>
-                {findMode === 'ai' && <div className="mt-6"><ClipChoices disabled={t.running} /></div>}
-                <div className="mt-6"><RangePicker disabled={t.running} /></div>
+              <div id="setup-style" className="mt-12 scroll-mt-6"><BrandKitButton /></div>
+
+              <Section id="setup-clips" title="Clipping">
+                <ClippingCard />
               </Section>
 
-              <Section id="setup-style" title="Style" hint="Pick a brand kit and it fills in everything here. Changes apply to this video only.">
-                <div className="flex flex-col gap-7">
-                  <KitPicker disabled={t.running} />
-                  <SetupGroup title="Sizes and layouts"><SizesPanel /></SetupGroup>
-                  <div className="setup-captions flex flex-col gap-7"><StylePresets /></div>
-                </div>
+              <Section id="setup-captions" title="Captions" hint="The spoken words, timed to the voice. Your brand kit picked this look." action={<CaptionSwitch />}>
+                <div className="setup-captions"><CaptionStyles /></div>
+              </Section>
+
+              <Section id="setup-text" title="Text on screen" hint="The hook at the start of each clip and any other text you add." action={<TextSwitch />}>
+                <TextStyles />
               </Section>
 
               <Section id="setup-auto" title="Automatic edits" hint="Done for you on every clip. Each one can be turned off later in the editor.">
-                <AutoEditsPanel />
+                <AutoEditsPanel wide />
               </Section>
 
-              <Section id="setup-transcript" title="Transcript" hint="The words of your video, used to find clips and write captions.">
-                <TranscriptOptions t={t} />
-              </Section>
-
-              {/* Phones and tablets: the action stays at the bottom of the screen. */}
-              <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-white/[0.08] bg-surface px-4 pb-4 pt-3 lg:hidden">
-                <RunPanel t={t} compact />
-              </div>
-            </>
-          ) : (
-            <>
               <Section id="setup-find" title={findMode === 'self' ? 'Make your clip' : 'Find the clips'}
-                hint={findMode === 'self' ? 'Use the whole video or a part of it, then edit it.' : 'One click with a free AI key, or copy one prompt into any free chatbot and paste the reply.'}>
+                hint={findMode === 'self' ? 'Use the whole video or a part of it, then edit it.' : 'With a free AI key it takes one click. Or copy one prompt into any free chatbot and paste its reply here.'}>
                 <FindClips />
-              </Section>
-              <Section id="setup-transcript" title="Redo the transcript" hint="Only needed if the words are wrong, or to try another speech model.">
-                <TranscriptOptions t={t} />
-                <div className="mt-5"><RunPanel t={t} redo /></div>
               </Section>
             </>
           )}
+
+          {/* Phones and tablets: the action stays at the bottom of the screen. */}
+          {hasSrt && <div className="sticky bottom-0 z-10 -mx-4 mt-6 border-t border-white/[0.08] bg-surface px-4 pb-4 pt-3 lg:hidden">
+            <GetClipsPanel />
+          </div>}
         </div>
+
+        {/* Right: what will happen and the one action. Stays in view. */}
+        {hasSrt && <aside aria-label="Summary" className="hidden min-w-0 lg:sticky lg:top-6 lg:block lg:self-start">
+          <div className="rounded-2xl border border-white/[0.08] bg-panel p-5">
+            <h2 className="text-[15px] font-semibold text-text">Summary</h2>
+            <Summary t={t} />
+            <GetClipsPanel />
+          </div>
+          <p className="mt-4 hidden gap-2 px-1 text-xs leading-5 text-text-dim lg:flex">
+            <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+            Your files stay in this browser. Only AssemblyAI (if you pick it) and chatbots you paste into get any text or audio.
+          </p>
+        </aside>}
       </div>
     </div>
   );
 }
 
-function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: ReactNode }) {
+function Section({ id, title, hint, action, children }: { id: string; title: string; hint?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="scroll-mt-6 border-t border-white/[0.07] py-8 first:border-t-0 first:pt-0">
-      <div className="mb-5">
-        <h2 id={`${id}-title`} className="text-[17px] font-semibold tracking-[-0.01em] text-text">{title}</h2>
-        {hint && <p className="mt-1 max-w-[65ch] text-[13px] leading-5 text-text-muted">{hint}</p>}
+    <section id={id} aria-labelledby={`${id}-title`} className="mt-12 scroll-mt-6">
+      <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 id={`${id}-title`} className="text-[17px] font-semibold tracking-[-0.01em] text-text">{title}</h2>
+          {hint && <p className="mt-1 max-w-[65ch] text-[13px] leading-5 text-text-muted">{hint}</p>}
+        </div>
+        {action && <div className="shrink-0 pt-0.5">{action}</div>}
       </div>
       {children}
     </section>
   );
 }
 
-/** A big either/or option with a title and one line under it. */
-function Choice({ on, title, sub, icon, tag, disabled, onClick }: {
-  on: boolean; title: string; sub: string; icon: ReactNode; tag?: string; disabled?: boolean; onClick: () => void;
-}) {
+/** One setting in a list: its name on the left, a control on the right, details under it. */
+function Row({ title, hint, control, children }: { title: string; hint?: ReactNode; control?: ReactNode; children?: ReactNode }) {
   return (
-    <button type="button" role="radio" aria-checked={on} disabled={disabled} onClick={onClick}
-      className={cn('flex min-w-0 items-start gap-3 rounded-xl border px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-wait disabled:opacity-60',
-        on ? 'border-accent/60 bg-accent/[0.05]' : 'border-white/[0.1] hover:border-white/[0.22]')}>
-      <span className={cn('mt-0.5 shrink-0', on ? 'text-accent' : 'text-text-dim')} aria-hidden>{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-text">{title}{tag && <span className="text-xs font-medium text-success">{tag}</span>}</span>
-        <span className="mt-0.5 block text-[13px] leading-5 text-text-muted">{sub}</span>
-      </span>
-      <span aria-hidden className={cn('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', on ? 'border-accent' : 'border-white/30')}>
-        {on && <span className="h-2 w-2 rounded-full bg-accent" />}
-      </span>
-    </button>
-  );
-}
-
-/** The video: a frame from it, its name and length, and Replace (or drop a new one on it). */
-function VideoCard() {
-  const file = useProjectStore((s) => s.currentProject?.video_file);
-  const state = useFileImport(VIDEO_ACCEPT, 'video', async () => { /* useFileImport stores it */ });
-  const [dragging, setDragging] = useState(false);
-  if (!file) return null;
-  return (
-    <section aria-label="Your video"
-      className={cn('overflow-hidden rounded-xl border bg-panel', dragging ? 'border-accent' : 'border-white/[0.08]')}
-      onDragOver={(e) => { if (!Array.from(e.dataTransfer.types).includes('Files')) return; e.preventDefault(); setDragging(true); }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => { e.preventDefault(); setDragging(false); const f = Array.from(e.dataTransfer.files).slice(0, 1); if (f.length) void state.importFiles(f); }}>
-      <div className="relative aspect-video bg-input">
-        {file.path && <ClipThumbnail fileId={file.path} timeSec={Math.min(30, (file.duration ?? 10) * 0.2)} className="h-full w-full rounded-none border-0" />}
-        {file.duration ? <span className="absolute bottom-2 right-2.5 text-xs font-medium tabular-nums text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.7)]">{fmtTime(file.duration)}</span> : null}
-        {dragging && <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-sm font-semibold text-accent">Drop to replace</span>}
+    <div className="border-t border-white/[0.06] py-5 first:border-t-0 first:pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-text">{title}</h3>
+          {hint && <p className="mt-0.5 max-w-[60ch] text-xs leading-5 text-text-dim">{hint}</p>}
+        </div>
+        {control}
       </div>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <p className="min-w-0 flex-1 truncate text-[13px] font-medium text-text" title={file.filename}>{file.filename}</p>
-        <button type="button" onClick={state.chooseFile} disabled={state.uploading}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted ring-1 ring-white/[0.12] hover:bg-white/[0.05] hover:text-text disabled:opacity-50">
-          {state.uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />} Replace
-        </button>
-      </div>
-      <input ref={state.inputRef} type="file" accept={VIDEO_ACCEPT} onChange={state.onInputChange} hidden aria-label="Replace video" />
-      {(state.uploading || state.error) && <div className="px-4 pb-3"><ImportFeedback state={state} fileType="video" id="setup-replace-feedback" /></div>}
-    </section>
+      {children && <div className="mt-3 space-y-4">{children}</div>}
+    </div>
   );
 }
 
@@ -275,22 +229,30 @@ function Summary({ t }: { t: Transcription }) {
     void appliedTemplateInfo().then((i) => { if (alive) setKit(i ? `${i.name}${i.customised ? ' (changed)' : ''}` : null); }).catch(() => {});
     return () => { alive = false; };
   }, [styles]);
+  const exp = styles.export;
   const dur = project?.video_file?.duration ?? 0;
   const range = project?.clip_range;
   const n = count === 'auto' ? autoClipCount(range ? range.end - range.start : dur) : count;
+  const sizes = 1 + (exp.extra_formats?.length ?? 0);
+  const autoEdits = [exp.auto_hook, exp.narrative_clip, exp.face_tracking !== false, exp.auto_zoom, exp.video_filter && exp.video_filter !== 'none', exp.broll, exp.fade_transitions,
+    exp.clean_audio, exp.remove_silences, exp.remove_filler_phrases, exp.sfx_auto, exp.keyword_highlight, exp.auto_emoji, exp.auto_translate].filter(Boolean).length;
   const rows: Array<[string, string, string]> = [
     ['Clips', findMode === 'self' ? 'You pick and edit them' : `${count === 'auto' ? 'About ' : ''}${n}, ${minLen} to ${maxLen} s each`, 'setup-clips'],
-    ['From', range ? `${fmtTime(range.start)} to ${fmtTime(range.end)}` : `The whole video${dur ? `, ${fmtTime(dur)}` : ''}`, 'setup-clips'],
+    ['From', range ? `${fmtTime(range.start)} to ${fmtTime(range.end)}` : `Whole video${dur ? `, ${fmtTime(dur)}` : ''}`, 'setup-clips'],
     ['Brand kit', kit ?? 'None', 'setup-style'],
-    ['Transcript', t.engine === 'assemblyai' ? 'AssemblyAI, in the cloud' : `${t.speechModel.name}, on this computer`, 'setup-transcript'],
+    ['Sizes', sizes === 1 ? 'One size' : `${sizes} sizes`, 'setup-clips'],
+    ['Captions', styles.subtitle?.enabled === false ? 'Off' : 'On', 'setup-captions'],
+    ['Text on screen', styles.title?.enabled === false ? 'Off' : 'On', 'setup-text'],
+    ['Auto edits', autoEdits ? `${autoEdits} on` : 'None', 'setup-auto'],
+    ['Transcript', t.engine === 'assemblyai' ? 'AssemblyAI' : `${t.speechModel.name}, here`, 'setup-transcript'],
   ];
   return (
-    <dl className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08]">
+    <dl className="-mx-2 mb-5 mt-3">
       {rows.map(([k, v, id]) => (
         <div key={k}>
-          <button type="button" onClick={() => jump(id)} className="flex w-full items-baseline gap-3 px-4 py-2.5 text-left hover:bg-white/[0.03]">
-            <dt className="w-[74px] shrink-0 text-xs text-text-dim">{k}</dt>
-            <dd className="min-w-0 flex-1 text-[13px] leading-5 text-text">{v}</dd>
+          <button type="button" onClick={() => jump(id)} className="flex w-full items-baseline justify-between gap-3 rounded-md px-2 py-1.5 text-left hover:bg-white/[0.04]">
+            <dt className="shrink-0 text-[13px] text-text-muted">{k}</dt>
+            <dd className="min-w-0 truncate text-right text-[13px] text-text" title={v}>{v}</dd>
           </button>
         </div>
       ))}
@@ -298,15 +260,14 @@ function Summary({ t }: { t: Transcription }) {
   );
 }
 
-/** Get clips (or Redo transcript), its progress, and the subtitle-file shortcut. */
+/** Get clips (or Redo transcript) and its progress. */
 function RunPanel({ t, compact, redo }: { t: Transcription; compact?: boolean; redo?: boolean }) {
-  const findMode = useUIStore((s) => s.findMode);
-  const label = redo ? (t.hasTranscript ? 'Redo transcript' : 'Make a word-perfect transcript') : findMode === 'self' ? 'Get the transcript' : 'Get clips';
+  const label = redo ? (t.hasTranscript ? 'Redo transcript' : 'Make a word-perfect transcript') : 'Make the transcript';
   if (t.running) {
     return (
       <div aria-busy="true" className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3 text-[13px] font-medium text-text">
-          <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden /> {redo ? 'Writing the transcript' : 'Writing the transcript first'}</span>
+          <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-accent" aria-hidden /> Writing the transcript</span>
           <span className="tabular-nums">{Math.round(t.progress?.pct ?? 0)}%</span>
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="Transcription progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={t.progress?.pct ?? 0}>
@@ -319,11 +280,11 @@ function RunPanel({ t, compact, redo }: { t: Transcription; compact?: boolean; r
   return (
     <div className="flex flex-col gap-3">
       {t.error && <p role="alert" className="text-xs leading-5 text-error">{t.error}</p>}
-      <div className={cn('flex gap-2', compact ? 'items-center' : redo ? 'flex-wrap' : 'flex-col')}>
+      <div className={cn('flex gap-2', redo ? 'flex-wrap' : 'flex-col')}>
         <button type="button" onClick={() => void t.run()} disabled={!t.canRun}
           className={cn('inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-[15px] font-semibold text-[#1a1408] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40',
-            compact ? 'flex-1' : redo ? '' : 'w-full')}>
-          {redo ? <RotateCcw className="h-4 w-4" aria-hidden /> : <Scissors className="h-4 w-4" aria-hidden />} {label}
+            compact || !redo ? 'w-full' : '')}>
+          {redo ? <RotateCcw className="h-4 w-4" aria-hidden /> : <AudioLines className="h-4 w-4" aria-hidden />} {label}
         </button>
         {redo && t.hasTranscript && (
           <button type="button" onClick={() => void t.download()}
@@ -332,9 +293,9 @@ function RunPanel({ t, compact, redo }: { t: Transcription; compact?: boolean; r
           </button>
         )}
       </div>
-      {!compact && (
+      {redo && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-dim">
-          <span>{redo ? 'Or use your own subtitles:' : 'Have subtitles already?'}</span>
+          <span>Or use your own subtitles:</span>
           <FileUploadButton accept=".srt" fileType="srt" label="Upload SRT" variant="ghost" onUploaded={async () => { /* stored by the button */ }} />
         </div>
       )}
@@ -342,78 +303,105 @@ function RunPanel({ t, compact, redo }: { t: Transcription; compact?: boolean; r
   );
 }
 
-/** After the transcript: what it is, with download and a way back to redo it. */
-function TranscriptCard({ t }: { t: Transcription }) {
+/** After the transcript: what it is, with download, and Redo opening the options. */
+function TranscriptDone({ t }: { t: Transcription }) {
   const srt = useProjectStore((s) => s.currentProject?.srt_file);
+  const [redo, setRedo] = useState(false);
   if (!srt) return null;
   const size = srt.size_bytes < 1024 * 1024 ? `${Math.max(1, Math.round(srt.size_bytes / 1024))} KB` : `${(srt.size_bytes / 1048576).toFixed(1)} MB`;
   return (
-    <section aria-label="Transcript" className="rounded-xl border border-white/[0.08] px-4 py-3.5">
-      <p className="flex items-center gap-2 text-[13px] font-semibold text-text"><Check className="h-4 w-4 text-success" aria-hidden /> Transcript ready</p>
-      <p className="mt-1 truncate text-xs text-text-dim" title={srt.filename}>{srt.filename}, {size}</p>
-      <div className="mt-3 flex flex-wrap gap-2">
+    <div className="rounded-2xl border border-white/[0.08] bg-white/[0.015] px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="min-w-0 flex-1">
+        <p className="flex items-center gap-2 text-sm font-semibold text-text"><Check className="h-4 w-4 text-success" aria-hidden /> Transcript ready</p>
+        <p className="mt-0.5 truncate text-xs text-text-dim" title={srt.filename}>{srt.filename}, {size}</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
         {t.hasTranscript && (
           <button type="button" onClick={() => void t.download()} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text ring-1 ring-white/[0.12] hover:bg-white/[0.05]">
             <Download className="h-3.5 w-3.5" aria-hidden /> Download .srt
           </button>
         )}
-        <button type="button" onClick={() => jump('setup-transcript')} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted hover:bg-white/[0.05] hover:text-text">
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Redo
+        <button type="button" aria-expanded={redo} onClick={() => setRedo((v) => !v)} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-text-muted hover:bg-white/[0.05] hover:text-text">
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Redo <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', redo && 'rotate-180')} aria-hidden />
         </button>
       </div>
-    </section>
+      </div>
+      {redo && (
+        <div className="mt-3 border-t border-white/[0.06] pt-2">
+          <p className="pt-2 text-xs leading-5 text-text-dim">Only needed if the words are wrong, or to try another speech model.</p>
+          <TranscriptOptions t={t} />
+          <div className="mt-2"><RunPanel t={t} redo /></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The one action: find the clips. Blocked until it can work: no transcript
+ * yet, or (copy and paste) no chatbot reply pasted yet.
+ */
+function GetClipsPanel({ blocked }: { blocked?: string }) {
+  const findMode = useUIStore((s) => s.findMode);
+  const { mode, ready, busy, run } = useClipFinder();
+  const self = findMode === 'self';
+  const why = blocked ?? (self ? null : !ready ? (mode === 'paste'
+    ? 'Copy the prompt into a chatbot and paste its reply under Find the clips first.'
+    : 'Getting the transcript ready…') : null);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <button type="button" disabled={!!why || busy} onClick={() => (self ? jump('setup-find') : run())}
+        className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-[15px] font-semibold text-[#1a1408] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Scissors className="h-4 w-4" aria-hidden />}
+        {busy ? 'Finding clips…' : self ? 'Make your clip' : 'Get clips'}
+      </button>
+      {why && (
+        <p className="text-xs leading-5 text-text-dim">
+          {why}{!blocked && mode === 'paste' && <> <button type="button" onClick={() => jump('setup-find')} className="text-text underline underline-offset-2">Go there</button></>}
+        </p>
+      )}
+    </div>
   );
 }
 
 /** How the transcript is made: on this computer (model, language) or AssemblyAI. */
 function TranscriptOptions({ t }: { t: Transcription }) {
   return (
-    <div className="flex flex-col gap-5">
-      <div role="radiogroup" aria-label="Transcript made by" className="grid gap-2.5 sm:grid-cols-2">
-        <Choice on={t.engine === 'local'} disabled={t.running} onClick={() => t.setEngine('local')} icon={<Cpu className="h-5 w-5" />}
-          title="On this computer" sub="Free and private, with Whisper." />
-        <Choice on={t.engine === 'assemblyai'} disabled={t.running} onClick={() => t.setEngine('assemblyai')} icon={<Cloud className="h-5 w-5" />}
-          title="AssemblyAI" sub="In the cloud with your key. Faster on slow computers." tag={ASSEMBLYAI_OFFER_LABEL} />
-      </div>
+    <div>
+      <Row title="Made by" hint={t.engine === 'local'
+        ? 'Free and private: the words are worked out right here, with Whisper.'
+        : <>Faster on slow computers. Your audio goes to AssemblyAI, billed to your account. <span className="font-medium text-success">{ASSEMBLYAI_OFFER_LABEL}</span> when you sign up.</>}
+        control={(
+        <Select ariaLabel="Transcript made by" size="sm" className="w-[260px] max-w-full" value={t.engine} disabled={t.running} onChange={(v) => t.setEngine(v)}
+          options={[
+            { value: 'local', text: 'This computer (free)', label: <span className="inline-flex items-center gap-2"><Cpu className="h-3.5 w-3.5" aria-hidden /> This computer (free)</span> },
+            { value: 'assemblyai', text: 'AssemblyAI (your key)', label: <span className="inline-flex items-center gap-2"><Cloud className="h-3.5 w-3.5" aria-hidden /> AssemblyAI (your key)</span> },
+          ]} />
+      )} />
 
       {t.engine === 'local' ? (
-        <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-[13px] font-medium text-text">Speech model</span>
-              <Select ariaLabel="Speech model" value={t.speechModel.id} onChange={(id) => setSelectedSpeechModel(id)} disabled={t.running} className="w-full"
+        <Row title="Speech model" hint={t.needsModel
+          ? `Downloads once (${t.speechModel.sizeMB} MB), then works offline.${t.speechModel.englishOnly ? ' English only.' : ''}`
+          : `Downloaded and ready.${t.speechModel.englishOnly ? ' English only.' : ''}`}
+          control={(
+            <div className="flex flex-wrap gap-2">
+              <Select ariaLabel="Speech model" size="sm" value={t.speechModel.id} onChange={(id) => setSelectedSpeechModel(id)} disabled={t.running} className="w-[260px] max-w-full"
                 options={SPEECH_MODELS.map((m) => ({ value: m.id, label: `${m.name}, ${m.sizeMB} MB` }))} />
-            </label>
-            {!t.speechModel.englishOnly && (
-              <label className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-[13px] font-medium text-text">Language</span>
-                <Select ariaLabel="Transcript language" value={t.language} onChange={t.setLanguage} disabled={t.running} className="w-full"
-                  options={[['auto', 'Detect it'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['ar', 'Arabic'], ['ja', 'Japanese'], ['ko', 'Korean'], ['zh', 'Chinese']].map(([value, label]) => ({ value, label }))} />
-              </label>
-            )}
-          </div>
-          <p className="text-xs leading-5 text-text-dim">
-            {t.needsModel
-              ? `The first run downloads ${t.speechModel.name} (${t.speechModel.sizeMB} MB) once; after that it works offline.`
-              : `${t.speechModel.name} is downloaded and ready.`}
-            {t.speechModel.englishOnly ? ' English only: smaller and sharper for English videos.' : ''}
-          </p>
-        </>
-      ) : (
-        <div className="flex flex-col gap-2 text-xs leading-5 text-text-muted">
-          <p>Your audio is sent to AssemblyAI and billed to your AssemblyAI account.</p>
-          {t.assemblyaiKey ? (
-            <p className="flex items-center gap-1.5 text-success"><Check className="h-3.5 w-3.5" aria-hidden /> Key saved</p>
-          ) : (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <button type="button" onClick={t.openSettings} className="font-medium text-text underline decoration-white/30 underline-offset-[3px] hover:decoration-white">Add your AssemblyAI key</button>
-              <a href={ASSEMBLYAI_OFFER_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-text-muted underline decoration-white/20 underline-offset-[3px] hover:text-text">
-                Sign up and get {ASSEMBLYAI_OFFER_LABEL} <ExternalLink className="h-3 w-3" aria-hidden />
-              </a>
-              <span className="text-text-dim">A referral link; AssemblyAI’s terms apply.</span>
             </div>
-          )}
-        </div>
+          )} />
+      ) : (
+        <Row title="Your AssemblyAI key" hint={t.assemblyaiKey ? undefined : 'Needed before Get clips works with AssemblyAI.'}
+          control={t.assemblyaiKey ? (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-success"><Check className="h-3.5 w-3.5" aria-hidden /> Key saved</span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <a href={ASSEMBLYAI_OFFER_URL} target="_blank" rel="noopener noreferrer" title="A referral link; AssemblyAI’s terms apply." className="inline-flex items-center gap-1 text-text-muted underline decoration-white/20 underline-offset-[3px] hover:text-text">
+                Sign up <ExternalLink className="h-3 w-3" aria-hidden />
+              </a>
+              <button type="button" onClick={t.openSettings} className="inline-flex h-8 items-center rounded-lg px-3 font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05]">Add key</button>
+            </div>
+          )} />
       )}
     </div>
   );
@@ -428,7 +416,7 @@ function FindClips() {
     <div className="advanced-clips-flow">
       {findMode === 'self' && <ManualClip open />}
       <p className="advanced-import-note">The prompt includes your transcript. Pasting it into a chatbot shares that text with the provider you choose.</p>
-      <AiClipsGenerator />
+      <AiClipsGenerator externalRun />
       <AskVideo />
       <VisualNotesPanel />
       <details className="advanced-json-import">
@@ -466,10 +454,18 @@ function useTranscription() {
   const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
   const assemblyaiKey = useSettingsStore((s) => s.assemblyaiKey);
   const openSettings = useSettingsStore((s) => s.openSettings);
-  const findMode = useUIStore((s) => s.findMode);
-  const hasAiKey = !!useSettingsStore((s) => s.openrouterKey);
   const [engine, setEngine] = useState<Engine>(assemblyaiKey ? 'assemblyai' : 'local');
-  const [language, setLanguage] = useState('auto');
+  const [language, setLanguageState] = useState(() => { try { return localStorage.getItem('openclip_speech_language') || 'auto'; } catch { return 'auto'; } });
+  // Remembered for the next video. Another language than English moves an English-only model to its all-languages version.
+  const setLanguage = (v: string) => {
+    setLanguageState(v);
+    try { localStorage.setItem('openclip_speech_language', v); } catch { /* optional */ }
+    const m = getSelectedSpeechModel();
+    if (v !== 'auto' && v !== 'en' && m.englishOnly) {
+      const multi = SPEECH_MODELS.find((x) => x.id === m.id.replace(/-en$/, ''));
+      if (multi) setSelectedSpeechModel(multi.id);
+    }
+  };
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<{ pct: number; detail?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -525,8 +521,8 @@ function useTranscription() {
       });
       await updateCurrentProject(updates);
       setProgress({ pct: 100, detail: 'Done' });
-      // First run: carry straight on to finding clips.
-      if (!hadTranscript && findMode === 'ai' && hasAiKey) useUIStore.getState().setAutoFindClips(true);
+      // The rest of the setup opens now; Get clips is pressed when the choices are made.
+      if (!hadTranscript) window.setTimeout(() => jump('setup-style'), 150);
     } catch (err) {
       console.error('Transcription failed:', err);
       const { isChunkLoadError } = await import('@/lib/chunkReload');

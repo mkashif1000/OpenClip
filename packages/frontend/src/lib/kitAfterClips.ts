@@ -40,6 +40,14 @@ export async function withAutoHook(clips: ClipData[]): Promise<ClipData[]> {
   });
 }
 
+/** New clips start in the layout picked before they existed (Fit, or a brand kit's layout). */
+export async function withStartLayout(clips: ClipData[]): Promise<ClipData[]> {
+  const { useStyleStore } = await import('@/stores/styleStore');
+  const start = useStyleStore.getState().styles.export.start_layout;
+  if (!start || start === 'standard') return clips;
+  return clips.map((c) => (c.edits?.layout ? c : { ...c, edits: { ...(c.edits ?? {}), layout: start as NonNullable<NonNullable<ClipData['edits']>['layout']> } }));
+}
+
 let running: Promise<void> | null = null;
 
 /** Translate new clips' captions when the kit asks for it (English speech only, like the Translate panel). */

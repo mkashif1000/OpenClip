@@ -2,7 +2,10 @@ import type { ClipEdits } from '@/types';
 import { SPLIT_BOTTOM, type BrollTransition } from '@viral-clipper/shared/rendering/brollFx';
 
 type Sfx = NonNullable<ClipEdits['sfx']>[number];
-type Look = { sfx_broll?: string; broll_transition_out?: BrollTransition; broll_layout?: 'full' | 'split' | 'mix' };
+type Look = { sfx_broll?: string; broll_transition_out?: BrollTransition; broll_layout?: 'full' | 'split' | 'mix';
+  broll_transition_mix?: boolean; broll_transitions_in?: BrollTransition[]; broll_transitions_out?: BrollTransition[] };
+
+const pick = <T,>(list: T[] | undefined): T | undefined => (list?.length ? list[Math.floor(Math.random() * list.length)] : undefined);
 
 /**
  * Keeps B-roll and its template sounds together:
@@ -20,6 +23,12 @@ export function withLinkedSfx(before: ClipEdits | undefined, after: ClipEdits, l
   const brolls = (after.brolls ?? []).map((b) => {
     if (old.has(b.id)) return b;
     let n = b;
+    if (look.broll_transition_mix && !(n.kind === 'scene' && !n.scene)) {
+      // Several effects: each new piece gets one at random.
+      const tin = pick(look.broll_transitions_in), tout = pick(look.broll_transitions_out);
+      if (tin) n = { ...n, transition: tin };
+      if (tout) n = { ...n, transitionOut: tout };
+    }
     if (!n.transitionOut && look.broll_transition_out) n = { ...n, transitionOut: look.broll_transition_out };
     const splitIt = look.broll_layout === 'split' || (look.broll_layout === 'mix' && k++ % 2 === 1);
     if (splitIt && !n.placement && n.kind !== 'scene') n = { ...n, placement: { ...SPLIT_BOTTOM } };
