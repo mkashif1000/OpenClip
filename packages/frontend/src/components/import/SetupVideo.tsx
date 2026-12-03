@@ -6,10 +6,9 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Upload, Loader2, Palette, Plus, Ban, Scissors } from 'lucide-react';
+import { Check, ChevronDown, Upload, Loader2, Palette, Plus, Ban } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
-import { useUIStore } from '@/stores/uiStore';
 import { getClipThumbnail } from '@/services/thumbnails';
 import { PODCAST_TEMPLATES, type PodcastTemplate } from '@/data/premadeTemplates';
 import { TemplateGalleryCard } from '@/components/styles/TemplateGalleryCard';
@@ -17,7 +16,7 @@ import { asCard } from '@/components/studio/TemplatesPanel';
 import { KitStatus } from '@/components/brandkit/KitPanels';
 import { ModelNeeded } from '@/components/models/ModelControls';
 import { FACE_MODEL } from '@/services/modelManager';
-import { Switch, Pills } from '@/components/ui/choice';
+import { Pills } from '@/components/ui/choice';
 import { ImportFileButton, ImportFeedback, useFileImport, VIDEO_ACCEPT } from '@/components/import/AdvancedImportSource';
 import { applyBrandKit } from '@/lib/brandKit';
 import { savedTemplates, appliedTemplateInfo } from '@/lib/applyTemplate';
@@ -438,12 +437,18 @@ export function BrandKitButton({ disabled }: { disabled?: boolean }) {
     <div className="space-y-2.5">
       <div ref={p.ref} className="relative">
         <button type="button" aria-haspopup="dialog" aria-expanded={p.open} disabled={disabled} onClick={() => p.setOpen(!p.open)}
-          className={cn('flex w-full items-center gap-3 rounded-2xl border bg-panel px-4 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60',
-            p.open ? 'border-white/25' : 'border-white/[0.08] hover:border-white/20')}>
-          <Palette aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" />
-          <span className="text-sm font-semibold text-text">Brand kit</span>
-          <span className="ml-auto min-w-0 truncate text-[13px] text-text-muted">{busy ? 'Applying…' : name ?? 'No brand kit'}</span>
-          <ChevronDown className={cn('h-4 w-4 shrink-0 text-text-muted transition-transform', p.open && 'rotate-180')} aria-hidden />
+          className={cn('flex min-h-[88px] w-full items-center gap-4 rounded-2xl border bg-panel px-4 py-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 sm:px-5',
+            p.open ? 'border-white/25' : 'border-white/[0.1] hover:border-white/25 hover:bg-white/[0.02]')}>
+          <span aria-hidden className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-accent/[0.12] text-accent">
+            <Palette className="h-[22px] w-[22px]" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[17px] font-semibold tracking-[-0.01em] text-text">Brand kit</span>
+            <span className="mt-0.5 block truncate text-[13px] text-text-muted">{busy ? 'Applying…' : name ?? 'None chosen'}</span>
+          </span>
+          <span className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium text-text ring-1 ring-white/[0.14]">
+            {name ? 'Change' : 'Choose'} <ChevronDown className={cn('h-4 w-4 text-text-muted transition-transform', p.open && 'rotate-180')} aria-hidden />
+          </span>
         </button>
         {p.open && (
           <div role="dialog" aria-label="Brand kits"
@@ -498,33 +503,18 @@ export function BrandKitButton({ disabled }: { disabled?: boolean }) {
 
 // ─── Clipping ──────────────────────────────────────────────────────────
 
-/** Find the best moments (on) or pick them yourself (off); how many, how long, and what to include. */
+/** What the clip finder makes: how many, how long, and what to look for. Shown while Clipping is on. */
 export function ClippingCard({ disabled }: { disabled?: boolean }) {
-  const findMode = useUIStore((s) => s.findMode);
-  const setFindMode = useUIStore((s) => s.setFindMode);
   const moments = useClipFindPrefs((s) => s.moments);
   const setMoments = useClipFindPrefs((s) => s.setMoments);
-  const on = findMode === 'ai';
   return (
-    <div>
-      <div className="flex items-center gap-3">
-        <Scissors className="h-[18px] w-[18px] shrink-0 text-text-muted" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-text">Find the best moments</h3>
-          <p className="mt-0.5 text-xs leading-5 text-text-dim">{on ? 'The AI picks the clips. Turn off to pick and edit them yourself.' : 'Off: after the transcript, you pick the part you want and edit it.'}</p>
-        </div>
-        <Switch label="Find the best moments" on={on} onChange={(v) => { if (!disabled) setFindMode(v ? 'ai' : 'self'); }} />
-      </div>
-      {on && (
-        <div className="mt-4 space-y-5 border-t border-white/[0.06] pt-4">
-          <ClipChoices disabled={disabled} />
-          <label className="!mt-6 block">
-            <span className="mb-2 block text-[13px] font-medium text-text-muted">Moments to include <span className="font-normal text-text-dim">(optional)</span></span>
-            <input value={moments} disabled={disabled} onChange={(e) => setMoments(e.target.value)} placeholder="Example: every time they talk about money"
-              className="h-10 w-full rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.08] placeholder:text-text-dim focus:ring-white/30" />
-          </label>
-        </div>
-      )}
+    <div className="space-y-5">
+      <ClipChoices disabled={disabled} />
+      <label className="!mt-6 block">
+        <span className="mb-2 block text-[13px] font-medium text-text-muted">Moments to include <span className="font-normal text-text-dim">(optional)</span></span>
+        <input value={moments} disabled={disabled} onChange={(e) => setMoments(e.target.value)} placeholder="Example: every time they talk about money"
+          className="h-10 w-full rounded-lg bg-input px-3 text-[13px] text-text caret-accent outline-none ring-1 ring-white/[0.08] placeholder:text-text-dim focus:ring-white/30" />
+      </label>
     </div>
   );
 }

@@ -491,3 +491,17 @@
 }
 .advanced-import .setup-captions .caption-preset-grid > *,
 .advanced-import .setup-strip [role="radiogroup"] > * { scroll-snap-align: start; }
+
+/* Setup → Clipping → Other ways: one quiet list, rows split by hairlines (no boxes in boxes). */
+.advanced-import .setup-other { display: grid; padding-top: 24px; border-top: 1px solid #eceef20f; }
+.advanced-import .setup-other > :not(p) { border: 0 !important; border-top: 1px solid #eceef20f !important; border-radius: 0 !important; background: transparent !important; padding-left: 0 !important; padding-right: 0 !important; }
+.advanced-import .setup-other > :not(p) > button:first-child,
+.advanced-import .setup-other > :not(p) > div:first-child { padding-left: 0; padding-right: 0; }
+.advanced-import .setup-other > details { padding-top: 12px; padding-bottom: 12px; }
+.advanced-import .setup-other > details > summary { color: var(--color-text); font-size: 13px; font-weight: 500; }
+.advanced-import .setup-retry > .ai-clip-step { padding: 24px 0 0; border: 0; border-top: 1px solid #eceef20f; border-radius: 0; background: transparent; }
+/* Other ways: a chevron on the right instead of the browser's triangle. */
+.advanced-import .setup-other > details > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; }
+.advanced-import .setup-other > details > summary::-webkit-details-marker { display: none; }
+.advanced-import .setup-other > details > summary::after { content: ''; width: 7px; height: 7px; margin-right: 4px; border-right: 1.5px solid var(--color-text-dim); border-bottom: 1.5px solid var(--color-text-dim); transform: rotate(45deg); transition: transform .15s; }
+.advanced-import .setup-other > details[open] > summary::after { transform: rotate(-135deg); }

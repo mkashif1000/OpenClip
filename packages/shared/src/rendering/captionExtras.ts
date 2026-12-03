@@ -63,13 +63,12 @@ function toSec(t: string): number {
   return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : p[0] || 0;
 }
 
-const zoomCache = new WeakMap<SubtitleEntry[], Array<{ start: number; end: number; zoom: number }>>();
-
 /**
  * Punch-in zoom for talking-head clips, keyed to SOURCE time so silence cuts
- * stay aligned. Caption lines alternate between a wide and a tight framing
- * (like a two-camera edit), and lines with a keyword get the tightest punch.
- * Changes are fast eases (~0.12 s), not slow drifts.
+ * stay aligned. The camera follows a plan of zoom windows: the automatic plan
+ * comes from the captions (see zoomPlan), and a clip can carry its own edited
+ * list instead (ClipEdits.zooms). Preview, export and the zoom whooshes all
+ * read the same windows, so what you see is what you get.
  */
 export interface CameraStyle {
   /** 'subtle' = the gentle two-camera alternation; 'punch' = hard cuts to a tight close-up. */
@@ -80,39 +79,96 @@ export interface CameraStyle {
   pushIn?: boolean;
 }
 
-const punchCache = new WeakMap<SubtitleEntry[], Array<{ start: number; end: number; tight: boolean }>>();
+/** One stretch where the camera is closer than the wide shot. Times in seconds (source time). */
+export interface ZoomWindow { start: number; end: number; amount: number }
+
+/** Words that usually carry the point of a line (worth a closer shot). */
+const STRONG = new Set((
+  'never always best worst biggest secret secrets million millions billion billions crazy insane huge important mistake mistakes ' +
+  'truth problem nobody everyone everybody wrong'
+).split(' '));
+
+/** A line that lands a point: a keyword, a number or amount, an exclamation, or a strong word. */
+function isEmphasis(text: string, keywords: Set<string> | null): boolean {
+  if (/[!]/.test(text) || /[\d$€£%]/.test(text)) return true;
+  for (const raw of text.split(/\s+/)) {
+    const w = normWord(raw);
+    if (!w) continue;
+    if (keywords?.has(w) || STRONG.has(w)) return true;
+  }
+  return false;
+}
+
+const planCache = new WeakMap<SubtitleEntry[], Map<string, ZoomWindow[]>>();
 
 /**
- * Editorial punch-ins: hard cuts between a wide and a tight shot of the same
- * speaker, on line changes, with every key line tight (like cutting to the
- * close-up camera on the words that matter), and an optional slow push-in.
+ * The automatic punch-ins for a clip. Lines that land a point get the closest
+ * shot; between them the camera changes every line or two (like cutting
+ * between two cameras), short lines keep the current framing so it never
+ * twitches, and short pauses hold the shot.
  */
-function punchZoomAt(entries: SubtitleEntry[], keywords: Set<string> | null, t: number, cam: CameraStyle): number {
-  let plan = punchCache.get(entries);
-  if (!plan) {
-    plan = [];
-    let tight = false, run = 0;
-    for (const e of entries) {
-      const start = toSec(e.start), end = toSec(e.end);
-      if (!(end > start)) continue;
-      const hasKey = !!keywords && e.text.split(/\s+/).some((w) => keywords.has(normWord(w)));
-      // Change shot every one or two lines; hold short lines so it doesn't flicker.
+export function zoomPlan(entries: SubtitleEntry[], keywords: Set<string> | null, cam?: CameraStyle): ZoomWindow[] {
+  const mode = cam?.mode ?? 'subtle';
+  const amount = Math.min(2.4, Math.max(1.1, cam?.amount ?? 1.7));
+  const key = `${mode}|${amount}|${keywords ? [...keywords].join(',') : ''}`;
+  let byKey = planCache.get(entries);
+  const hit = byKey?.get(key);
+  if (hit) return hit;
+  const lines: Array<{ start: number; end: number; zoom: number }> = [];
+  let tight = false, run = 0;
+  for (const e of entries) {
+    const start = toSec(e.start), end = toSec(e.end);
+    if (!(end > start)) continue;
+    const strong = isEmphasis(e.text, keywords);
+    if (mode === 'punch') {
       run++;
-      if (hasKey) { tight = true; run = 0; } else if (end - start >= 0.9 && run >= (tight ? 1 : 2)) { tight = !tight; run = 0; }
-      plan.push({ start, end, tight });
+      if (strong) { tight = true; run = 0; } else if (end - start >= 0.9 && run >= (tight ? 1 : 2)) { tight = !tight; run = 0; }
+      lines.push({ start, end, zoom: tight ? amount : 1 });
+    } else {
+      if (end - start >= 1.2) tight = !tight;
+      lines.push({ start, end, zoom: strong ? 1.16 : tight ? 1.08 : 1 });
     }
-    punchCache.set(entries, plan);
   }
-  let seg = plan[0];
-  for (const p of plan) { if (t >= p.start) seg = p; else break; }
-  if (!seg) return 1;
-  const amount = Math.min(2.4, Math.max(1.1, cam.amount ?? 1.7));
-  const base = seg.tight ? amount : 1;
-  if (!cam.pushIn) return base;
-  // Slow push-in from the start of the shot (≈4% over 3 s), never jumping.
-  let shotStart = seg.start;
-  for (let i = plan.indexOf(seg) - 1; i >= 0 && plan[i].tight === seg.tight; i--) shotStart = plan[i].start;
-  return base * (1 + 0.04 * Math.min(1, Math.max(0, (t - shotStart) / 3)));
+  const out: ZoomWindow[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.zoom <= 1) continue;
+    // Hold through a short pause to the next line.
+    const next = lines[i + 1];
+    const end = next && next.start - l.end < 0.6 ? Math.max(l.end, next.start) : l.end;
+    const last = out[out.length - 1];
+    if (last && last.amount === l.zoom && l.start - last.end < 0.35) last.end = end;
+    else out.push({ start: l.start, end, amount: l.zoom });
+  }
+  if (!byKey) { byKey = new Map(); planCache.set(entries, byKey); }
+  byKey.set(key, out);
+  return out;
+}
+
+/** The camera zoom at time t for a list of zoom windows. */
+export function zoomFromWindows(windows: ZoomWindow[], t: number, cam?: CameraStyle): number {
+  if (!windows.length) return 1;
+  const level = (x: number) => {
+    let z = 1;
+    for (const w of windows) if (x >= w.start && x < w.end) z = Math.max(z, w.amount);
+    return z;
+  };
+  // The last change of framing at or before t.
+  let b = -Infinity;
+  for (const w of windows) {
+    if (w.start <= t && w.start > b) b = w.start;
+    if (w.end <= t && w.end > b) b = w.end;
+  }
+  let z = level(t);
+  const punch = cam?.mode === 'punch';
+  if (!punch && b > -Infinity) {
+    // Fast ease (~0.12 s) into the new framing, never a slow drift.
+    const RAMP = 0.12, k = (t - b) / RAMP;
+    if (k < 1) { const from = level(b - 1e-4); z = from + (z - from) * (1 - Math.pow(1 - Math.max(0, k), 3)); }
+  }
+  // Slow push-in from the start of the shot (≈4 % over 3 s), never jumping.
+  if (punch && cam?.pushIn && b > -Infinity) z *= 1 + 0.04 * Math.min(1, Math.max(0, (t - b) / 3));
+  return z;
 }
 
 export function autoZoomAt(
@@ -121,38 +177,12 @@ export function autoZoomAt(
   srcTimeSec: number,
   strength = 1,
   cam?: CameraStyle,
+  /** The clip's own edited punch-ins; when given, they replace the automatic plan. */
+  windows?: ZoomWindow[] | null,
 ): number {
-  if (!entries.length || strength <= 0) return 1;
-  if (cam?.mode === 'punch') return punchZoomAt(entries, keywords, srcTimeSec, cam);
-  let plan = zoomCache.get(entries);
-  if (!plan) {
-    plan = [];
-    let tight = false;
-    for (const e of entries) {
-      const start = toSec(e.start), end = toSec(e.end);
-      if (!(end > start)) continue;
-      const hasKey = !!keywords && e.text.split(/\s+/).some((w) => keywords.has(normWord(w)));
-      // Short lines keep the previous framing so the camera doesn't twitch.
-      if (end - start >= 1.2) tight = !tight;
-      plan.push({ start, end, zoom: hasKey ? 1.16 : tight ? 1.08 : 1 });
-    }
-    zoomCache.set(entries, plan);
-  }
-  let target = 1, prev = 1, segStart = -Infinity;
-  for (let i = 0; i < plan.length; i++) {
-    const p = plan[i];
-    if (srcTimeSec >= p.start && srcTimeSec < p.end) {
-      target = p.zoom; segStart = p.start;
-      prev = i > 0 && plan[i - 1].end > p.start - 0.3 ? plan[i - 1].zoom : 1;
-      break;
-    }
-    if (srcTimeSec < p.start) { target = i > 0 ? plan[i - 1].zoom : 1; break; }
-    target = p.zoom;
-  }
-  const RAMP = 0.12;
-  const k = segStart === -Infinity ? 1 : Math.min(1, Math.max(0, (srcTimeSec - segStart) / RAMP));
-  const eased = k < 1 ? 1 - Math.pow(1 - k, 3) : 1;
-  const z = prev + (target - prev) * eased;
+  if (strength <= 0) return 1;
+  if (!windows && !entries.length) return 1;
+  const z = zoomFromWindows(windows ?? zoomPlan(entries, keywords, cam), srcTimeSec, cam);
   return 1 + (z - 1) * strength;
 }
 

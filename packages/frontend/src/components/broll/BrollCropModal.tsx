@@ -12,7 +12,9 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
  * it, drag a corner to resize. "Fit the frame" keeps the shape the B-roll is
  * shown in, so nothing gets cut off a second time.
  */
-export function BrollCropModal({ fileId, kind, crop, frameAspect, onApply, onClose }: {
+export function BrollCropModal({ fileId, kind, crop, frameAspect, onApply, onClose, onAuto }: {
+  /** Hand the crop back to the automatic one (centred on the subject). */
+  onAuto?: () => void;
   fileId: string;
   kind: 'video' | 'image';
   crop: Rect | null | undefined;
@@ -114,6 +116,7 @@ export function BrollCropModal({ fileId, kind, crop, frameAspect, onApply, onClo
             Fit the frame’s shape
           </label>
           <button type="button" onClick={() => setRect(lock ? fitToFrame(FULL) : FULL)} className="flex items-center gap-1 text-xs text-text-muted hover:text-text"><RotateCcw className="h-3 w-3" /> Reset</button>
+          {onAuto && <button type="button" onClick={() => { onAuto(); onClose(); }} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Use the automatic crop</button>}
           <div className="ml-auto flex gap-2">
             <button type="button" onClick={onClose} className="rounded-lg px-3 py-2 text-xs text-text-muted hover:text-text">Cancel</button>
             <button type="button" onClick={() => { onApply(whole ? null : rect); onClose(); }} className="rounded-lg bg-white px-4 py-2 text-xs font-semibold text-black">Apply crop</button>

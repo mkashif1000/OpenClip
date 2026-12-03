@@ -17,7 +17,18 @@ export interface HookOptions {
   radiusPct?: number;
   /** Background behind the card. */
   bg?: string;
+  /** Seconds the grow takes (default HOOK_GROW_SEC). */
+  growSec?: number;
+  /** How the grow moves: smooth (slow, fast, slow), quick (fast then settles) or steady (even speed). */
+  ease?: HookEase;
+  /** What the headline does as the card grows: slide up and fade, fade in place, or stay. */
+  titleExit?: HookTitleExit;
+  /** Where captions sit in the card while it's up, % of the card height from its top (default 86). */
+  captionPct?: number;
 }
+
+export type HookEase = 'smooth' | 'quick' | 'steady';
+export type HookTitleExit = 'slide' | 'fade' | 'stay';
 
 export const HOOK_GROW_SEC = 0.6;
 
@@ -48,22 +59,35 @@ export function hookEndSec(entries: Entry[], clipStartSec: number, opts: HookOpt
 
 export interface Rect { x: number; y: number; w: number; h: number; radius: number }
 
-const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+const EASES: Record<HookEase, (p: number) => number> = {
+  smooth: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+  quick: (p) => 1 - Math.pow(1 - p, 3),
+  steady: (p) => p,
+};
 
 /** The card rect at time `t` (seconds from clip start), or null once it fills the frame. */
 export function hookRectAt(t: number, endSec: number, W: number, H: number, opts: HookOptions): { rect: Rect; p: number } | null {
-  if (t >= endSec + HOOK_GROW_SEC) return null;
+  const grow = Math.max(0.05, opts.growSec ?? HOOK_GROW_SEC);
+  if (t >= endSec + grow) return null;
   const cw = W * ((opts.widthPct ?? 94) / 100);
   const ch = H * ((opts.heightPct ?? 52) / 100);
   const card: Rect = { x: (W - cw) / 2, y: H * ((opts.yPct ?? 24) / 100), w: cw, h: ch, radius: cw * ((opts.radiusPct ?? 10) / 100) };
-  const p = t <= endSec ? 0 : ease(Math.min(1, (t - endSec) / HOOK_GROW_SEC));
+  const ease = EASES[opts.ease ?? 'smooth'] ?? EASES.smooth;
+  const p = t <= endSec ? 0 : ease(Math.min(1, (t - endSec) / grow));
   if (p === 0) return { rect: card, p };
   const lerp = (a: number, b: number) => a + (b - a) * p;
   return { rect: { x: lerp(card.x, 0), y: lerp(card.y, 0), w: lerp(card.w, W), h: lerp(card.h, H), radius: lerp(card.radius, 0) }, p };
 }
 
 /** Where captions sit while the card is up: near the card's bottom, moving to their normal spot as it grows. */
-export function hookCaptionCenter(rect: Rect, p: number, normalCenter: number): number {
-  const inCard = rect.y + rect.h * 0.86;
+export function hookCaptionCenter(rect: Rect, p: number, normalCenter: number, opts?: HookOptions | null): number {
+  const inCard = rect.y + rect.h * ((opts?.captionPct ?? 86) / 100);
   return inCard + (normalCenter - inCard) * p;
+}
+
+/** How the headline moves while the card grows (p = 0..1 of the grow). */
+export function hookTitleMotion(p: number, H: number, opts?: HookOptions | null): { offsetY: number; alpha: number } {
+  const exit = opts?.titleExit ?? 'slide';
+  if (exit === 'stay') return { offsetY: 0, alpha: 1 };
+  return { offsetY: exit === 'slide' ? -p * H * 0.3 : 0, alpha: 1 - p };
 }

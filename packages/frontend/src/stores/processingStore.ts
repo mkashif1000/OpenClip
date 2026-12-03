@@ -341,6 +341,10 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         renderedClip.entries = remapped.entries;
         if (remapped.wordTimes) renderedClip.word_times = remapped.wordTimes;
         if (remapped.translations) renderedClip.translations = remapped.translations;
+        if (renderedClip.edits?.zooms) {
+          const { remapSpansToSegments } = await import('@/lib/clipSegments');
+          renderedClip.edits = { ...renderedClip.edits, zooms: remapSpansToSegments(renderedClip.edits.zooms, keepSegments) };
+        }
         renderedClip.start_time = 0;
         renderedClip.end_time = remapped.totalDuration;
         renderedClip.duration = remapped.totalDuration;
@@ -428,6 +432,23 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         }
       }
 
+      // Automatic B-roll crop (same as the editor does): framed around the subject, hand crops kept.
+      {
+        const cur = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id) ?? clip;
+        if (cur.edits?.brolls?.length) {
+          try {
+            const { withSmartCrops, withoutAutoCrops } = await import('@/lib/smartCrop');
+            const { opfsReadFile } = await import('@/services/opfs');
+            const cropped = styleConfig.export.broll_autocrop === false
+              ? withoutAutoCrops(cur.edits.brolls)
+              : await withSmartCrops(cur.edits.brolls, outputWidth / outputHeight, opfsReadFile);
+            if (cropped) await useClipStore.getState().updateClipEdits(clip.clip_id, { brolls: cropped });
+          } catch (err) {
+            console.warn('Automatic B-roll crop skipped:', err);
+          }
+        }
+      }
+
       // B-roll prep: user-curated B-roll from the Edit tab takes precedence
       // over the auto-planner. Each item references an OPFS file we read +
       // probe for duration.
@@ -435,7 +456,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // Re-read: auto B-roll above may have just added items to this clip.
       const freshClip = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id) ?? clip;
       const userBrolls = freshClip.edits?.brolls ?? [];
-      if (userBrolls.length && layoutType !== 'pip') {
+      // Every layout keeps the pieces placed in Edit (PIP / screen share included).
+      if (userBrolls.length) {
         try {
           const { opfsReadFile } = await import('@/services/opfs');
           const { probeVideoFile } = await import('@/services/ffmpegService');
@@ -477,6 +499,25 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         }
       }
       if (!get().isProcessing) break; // cancelled during B-roll prep
+
+      // Automatic zoom whooshes and emoji pops only where those still happen (source time, before any remap).
+      {
+        const cur = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id) ?? clip;
+        const { liveSfx } = await import('@/lib/smartSfx');
+        renderedClip.edits = { ...(renderedClip.edits ?? {}), sfx: liveSfx(cur, styleConfig.export) };
+      }
+      // Automatic sound effects: placed on the clip once (like auto B-roll), so
+      // the Edit timeline shows the same sounds and anything removed stays removed.
+      if (styleConfig.export.sfx_auto && !freshClip.edits?.sfxFilled) {
+        try {
+          const { withSmartSfx } = await import('@/lib/smartSfx');
+          const patch = withSmartSfx(freshClip, styleConfig.export);
+          await useClipStore.getState().updateClipEdits(clip.clip_id, patch);
+          renderedClip.edits = { ...(renderedClip.edits ?? {}), ...patch };
+        } catch (err) {
+          console.warn('Automatic sound effects skipped:', err);
+        }
+      }
 
       try {
         const blob = await renderClip(

@@ -110,7 +110,7 @@ export function TextHandles({ hasTitle, titleOn, history, aspect, context = 'stu
     if (hookOpts && clip) {
       const H = 1000, W = H * aspect;
       const hk = hookRectAt(relTime, hookEndSec(clip.entries ?? [], clip.start_time, hookOpts), W, H, hookOpts);
-      if (hk) cy = hookCaptionCenter(hk.rect, hk.p, cy * H) / H;
+      if (hk) cy = hookCaptionCenter(hk.rect, hk.p, cy * H, hookOpts) / H;
     }
     const m = measured('captions');
     boxes.push(m ? { target: { kind: 'captions' }, label: 'Captions', ...exact(m) }

@@ -28,6 +28,9 @@ import { appliedTemplateInfo } from '@/lib/applyTemplate';
 import { autoClipCount, useClipFindPrefs } from '@/lib/clipFindPrefs';
 import { ASSEMBLYAI_OFFER_LABEL, ASSEMBLYAI_OFFER_URL } from '@/lib/assemblyaiOffer';
 import { cn } from '@/lib/cn';
+import { Switch } from '@/components/ui/choice';
+import { projectTitle } from '@/lib/shortName';
+import { zoomOn } from '@/lib/camera';
 
 const fmtTime = (s: number) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -100,14 +103,15 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
   const t = useTranscription();
   if (!project?.video_file) return null;
   const hasSrt = !!project.srt_file;
-  const name = project.name;
+  const name = projectTitle(project.name);
 
   return (
     <div className="advanced-import">
       <header className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 max-w-[760px]">
-          <h1 title={name} className="line-clamp-2 font-display text-[22px] font-bold leading-[1.15] tracking-[-0.02em] text-text [text-wrap:balance] sm:text-[26px]">{name}</h1>
-          <p className="mt-1.5 text-sm text-text-muted">
+          <p className="mb-1 text-xs font-medium text-text-dim">Setting up clips from</p>
+          <h1 title={project.name} className="truncate font-display text-lg font-semibold leading-snug tracking-[-0.01em] text-text sm:text-xl">{name}</h1>
+          <p className="mt-1 text-sm text-text-muted">
             {!hasSrt ? 'First, the transcript: the words of your video. Then you choose the clips and how they look.'
               : findMode === 'self' ? 'The transcript is ready. Pick the part you want and edit it.'
                 : 'The transcript is ready. Choose the rest, then press Get clips.'}
@@ -138,11 +142,18 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
 
           {hasSrt && (
             <>
-              <div id="setup-style" className="mt-12 scroll-mt-6"><BrandKitButton /></div>
-
-              <Section id="setup-clips" title="Clipping">
-                <ClippingCard />
+              <Section id="setup-clips" title="Clipping" action={<ClippingSwitch />}
+                hint={findMode === 'self' ? 'Off: make one edit from the whole video or a part of it.' : 'The AI finds the best moments and makes them into clips.'}>
+                {findMode === 'self' ? <ManualClip /> : <>
+                  <ClippingCard />
+                  {/* Finding the clips is part of clipping: right under the choices it uses. */}
+                  <div id="setup-find" className="mt-6 scroll-mt-6">
+                    <FindClips />
+                  </div>
+                </>}
               </Section>
+
+              <div id="setup-style" className="mt-12 scroll-mt-6"><BrandKitButton /></div>
 
               <Section id="setup-captions" title="Captions" hint="The spoken words, timed to the voice. Your brand kit picked this look." action={<CaptionSwitch />}>
                 <div className="setup-captions"><CaptionStyles /></div>
@@ -156,10 +167,6 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
                 <AutoEditsPanel wide />
               </Section>
 
-              <Section id="setup-find" title={findMode === 'self' ? 'Make your clip' : 'Find the clips'}
-                hint={findMode === 'self' ? 'Use the whole video or a part of it, then edit it.' : 'With a free AI key it takes one click. Or copy one prompt into any free chatbot and paste its reply here.'}>
-                <FindClips />
-              </Section>
             </>
           )}
 
@@ -217,6 +224,8 @@ function Row({ title, hint, control, children }: { title: string; hint?: ReactNo
   );
 }
 
+const SIZE_NAME: Record<string, string> = { match_source: '9:16', vertical_9_16: '9:16', tiktok: '9:16', instagram_reels: '9:16', portrait_4_5: '4:5', square: '1:1', horizontal: '16:9' };
+
 /** What pressing Get clips will do, one line per choice; each line jumps to its section. */
 function Summary({ t }: { t: Transcription }) {
   const project = useProjectStore((s) => s.currentProject);
@@ -233,14 +242,13 @@ function Summary({ t }: { t: Transcription }) {
   const dur = project?.video_file?.duration ?? 0;
   const range = project?.clip_range;
   const n = count === 'auto' ? autoClipCount(range ? range.end - range.start : dur) : count;
-  const sizes = 1 + (exp.extra_formats?.length ?? 0);
-  const autoEdits = [exp.auto_hook, exp.narrative_clip, exp.face_tracking !== false, exp.auto_zoom, exp.video_filter && exp.video_filter !== 'none', exp.broll, exp.fade_transitions,
-    exp.clean_audio, exp.remove_silences, exp.remove_filler_phrases, exp.sfx_auto, exp.keyword_highlight, exp.auto_emoji, exp.auto_translate].filter(Boolean).length;
+  const autoEdits = [exp.auto_hook, exp.narrative_clip, exp.face_tracking !== false, zoomOn(exp), exp.reaction_shots, exp.broll_autocrop !== false, exp.video_filter && exp.video_filter !== 'none', exp.broll, exp.fade_transitions,
+    exp.clean_audio, exp.remove_silences || exp.remove_filler_phrases, exp.normalize_audio || exp.loudness === 'shorts', exp.sfx_auto || exp.sound_effects || exp.sfx_broll, exp.censor_captions, exp.keyword_highlight, exp.auto_emoji, exp.auto_translate].filter(Boolean).length;
   const rows: Array<[string, string, string]> = [
     ['Clips', findMode === 'self' ? 'You pick and edit them' : `${count === 'auto' ? 'About ' : ''}${n}, ${minLen} to ${maxLen} s each`, 'setup-clips'],
     ['From', range ? `${fmtTime(range.start)} to ${fmtTime(range.end)}` : `Whole video${dur ? `, ${fmtTime(dur)}` : ''}`, 'setup-clips'],
     ['Brand kit', kit ?? 'None', 'setup-style'],
-    ['Sizes', sizes === 1 ? 'One size' : `${sizes} sizes`, 'setup-clips'],
+    ['Size', SIZE_NAME[exp.format] ?? '9:16', 'setup-clips'],
     ['Captions', styles.subtitle?.enabled === false ? 'Off' : 'On', 'setup-captions'],
     ['Text on screen', styles.title?.enabled === false ? 'Off' : 'On', 'setup-text'],
     ['Auto edits', autoEdits ? `${autoEdits} on` : 'None', 'setup-auto'],
@@ -347,11 +355,11 @@ function GetClipsPanel({ blocked }: { blocked?: string }) {
   const { mode, ready, busy, run } = useClipFinder();
   const self = findMode === 'self';
   const why = blocked ?? (self ? null : !ready ? (mode === 'paste'
-    ? 'Copy the prompt into a chatbot and paste its reply under Find the clips first.'
+    ? 'Copy the prompt into a chatbot and paste its reply under Clipping first.'
     : 'Getting the transcript ready…') : null);
   return (
     <div className="flex flex-col gap-2.5">
-      <button type="button" disabled={!!why || busy} onClick={() => (self ? jump('setup-find') : run())}
+      <button type="button" disabled={!!why || busy} onClick={() => (self ? jump('setup-clips') : run())}
         className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-[15px] font-semibold text-[#1a1408] hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-40">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Scissors className="h-4 w-4" aria-hidden />}
         {busy ? 'Finding clips…' : self ? 'Make your clip' : 'Get clips'}
@@ -407,22 +415,32 @@ function TranscriptOptions({ t }: { t: Transcription }) {
   );
 }
 
-/** Finding clips once the transcript exists: AI, chatbot prompt, JSON or by hand. */
+/** Clipping on or off: on, the AI finds the clips; off, one edit made by hand. On by default. */
+function ClippingSwitch() {
+  const findMode = useUIStore((s) => s.findMode);
+  const setFindMode = useUIStore((s) => s.setFindMode);
+  return <Switch label="Clipping" on={findMode !== 'self'} onChange={(v) => setFindMode(v ? 'ai' : 'self')} />;
+}
+
+/** Finding clips once the transcript exists: AI, chatbot prompt or a JSON file. */
 function FindClips() {
   const loadJsonClips = useClipStore((s) => s.loadJsonClips);
-  const findMode = useUIStore((s) => s.findMode);
+  const mode = useClipFinder((s) => s.mode);
   const [notice, setNotice] = useState<string | null>(null);
   return (
     <div className="advanced-clips-flow">
-      {findMode === 'self' && <ManualClip open />}
-      <p className="advanced-import-note">The prompt includes your transcript. Pasting it into a chatbot shares that text with the provider you choose.</p>
       <AiClipsGenerator externalRun />
-      <AskVideo />
-      <VisualNotesPanel />
-      <details className="advanced-json-import">
-        <summary>Or upload a JSON file instead</summary>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <FileUploadButton accept=".json" fileType="json" label="Choose JSON File" variant="ghost"
+      <div className="setup-other">
+        <p className="clip-choices-label pb-1">Other ways</p>
+        {/* Asking the video needs an AI key: copy and paste can't answer questions. */}
+        {mode === 'auto' && <AskVideo />}
+        <VisualNotesPanel />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3.5">
+          <span className="min-w-0">
+            <span className="block text-[13px] text-text">Already have a list of clips?</span>
+            <span className="block text-xs text-text-dim">A JSON file with start and end times.</span>
+          </span>
+          <FileUploadButton accept=".json" fileType="json" label="Upload JSON" variant="ghost"
             onUploaded={async () => {
               setNotice(null);
               const proj = useProjectStore.getState().currentProject;
@@ -437,8 +455,7 @@ function FindClips() {
               }
             }} />
         </div>
-      </details>
-      {findMode !== 'self' && <ManualClip />}
+      </div>
       {notice && <p role="alert" className="advanced-import-notice text-warning">{notice}</p>}
     </div>
   );

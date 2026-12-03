@@ -421,7 +421,8 @@ export async function renderClip(
     // Template cut sounds placed on the B-roll pieces themselves (editable in the timeline) replace the automatic ones.
     const linkedCutSounds = (clip.edits?.sfx ?? []).some((x) => x.brollId);
     if (job.brollSfx && !linkedCutSounds) for (const t of brollOutSec) events.push({ t, kind: 'whoosh' });
-    if (styleConfig.export?.sound_effects || styleConfig.export?.sfx_auto) {
+    // Clips whose automatic sounds were placed on the timeline already carry them (edited or not).
+    if ((styleConfig.export?.sound_effects || styleConfig.export?.sfx_auto) && !clip.edits?.sfxFilled) {
       const { sfxEvents } = await import('@/lib/sfxEvents');
       events.push(...sfxEvents(clip, styleConfig, keeps));
     }

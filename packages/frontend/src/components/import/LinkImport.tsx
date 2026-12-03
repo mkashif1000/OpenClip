@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Check, Copy, Link2, Loader2 } from 'lucide-react';
+import { shortName } from '@/lib/shortName';
 
 /** Highest quality offered: OpenClip edits up to 1080p (higher is VP9/AV1, slow to edit in a browser). */
 const MAX_HEIGHT = 1080;
@@ -165,7 +166,7 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
       const res = await linkFileResponse(id, ctrl.signal);
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const title = decodeURIComponent(res.headers.get('x-title') || '') || 'video';
-      await saveAndImport(res, `${title.slice(0, 80)}.mp4`, 'video/mp4', 'Bringing it in');
+      await saveAndImport(res, `${shortName(title, 80)}.mp4`, 'video/mp4', 'Bringing it in');
       setChoice(null);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;

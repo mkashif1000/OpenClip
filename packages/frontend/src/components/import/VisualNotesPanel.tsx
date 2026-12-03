@@ -6,6 +6,7 @@ import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { getPerformanceProfile } from '@/services/performanceProfile';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { Select } from '@/components/ui/Select';
+import { Switch } from '@/components/ui/choice';
 
 const SEC_PER_FRAME = 20; // measured on a typical laptop; the live run refines it
 
@@ -64,28 +65,29 @@ export function VisualNotesPanel() {
   };
 
   return (
-    <details className="advanced-json-import">
-      <summary>Also look at the picture <span className="font-normal text-text-dim">(optional) · {off ? 'Off' : notes.length ? `On, ${notes.length} notes` : 'On'}</span></summary>
-      <div className="mt-3 space-y-3 text-[13px]">
-        <div role="radiogroup" aria-label="Look at the picture" className="flex rounded-lg bg-black/25 p-0.5 ring-1 ring-white/[0.07]">
-          {([['off', 'Off'], ...(hasKey ? [['online', 'Free AI model (fast)']] : []), ['local', 'On this computer (private)']] as Array<[string, string]>).map(([m, label]) => {
-            const checked = m === 'off' ? off : !off && (m === 'online' ? online : !online);
-            return (
-              <button key={m} type="button" role="radio" aria-checked={checked} disabled={!!progress}
-                onClick={() => { if (m === 'off') setOff(true); else { setOff(false); setMode(m as 'online' | 'local'); } }}
-                className={'flex-1 rounded-md px-2 py-1.5 text-xs font-medium ' + (checked ? 'bg-white text-black' : 'text-text-muted hover:text-text')}>
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        {off ? (
-          <p className="text-text-dim">Off: clips are found from what’s said only.{notes.length ? ` Your ${notes.length} saved notes are kept and come back when you turn this on.` : ''}</p>
-        ) : <>
-        <p className="text-text-muted">
-          For gaming, vlogs, sports or demos, where what you see matters as much as what’s said. A local model describes
-          one frame every few seconds and adds those notes to the prompt.
-        </p>
+    <div className="visual-notes py-3">
+      <div className="flex items-center justify-between gap-4">
+        <span className="min-w-0">
+          <span className="block text-[13px] font-medium text-text">Also look at the picture</span>
+          <span className="block text-xs text-text-dim">{off ? 'Clips are found from what’s said only.' : notes.length ? `${notes.length} notes about what’s on screen are added to the prompt.` : 'For gaming, vlogs, sports or demos, where what you see matters.'}</span>
+        </span>
+        <Switch label="Also look at the picture" on={!off} onChange={(v) => setOff(!v)} />
+      </div>
+      {!off && <div className="mt-3 space-y-3 text-[13px]">
+        {hasKey && (
+          <div role="radiogroup" aria-label="Where the picture is looked at" className="flex rounded-lg bg-black/25 p-0.5 ring-1 ring-white/[0.07]">
+            {([['online', 'Free AI model (fast)'], ['local', 'On this computer (private)']] as Array<['online' | 'local', string]>).map(([m, label]) => {
+              const checked = m === 'online' ? online : !online;
+              return (
+                <button key={m} type="button" role="radio" aria-checked={checked} disabled={!!progress} onClick={() => setMode(m)}
+                  className={'flex-1 rounded-md px-2 py-1.5 text-xs font-medium ' + (checked ? 'bg-white text-black' : 'text-text-muted hover:text-text')}>
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <>
         {online ? (
           <p className="rounded-lg bg-white/[0.04] p-2.5 text-text-muted">
             Sends small frames ({frames} of them) to a free image-capable model on OpenRouter, many per request. Usually a minute or two. Frames leave this computer.
@@ -126,8 +128,8 @@ export function VisualNotesPanel() {
           </p>
         )}
         {error && <p role="alert" className="text-error">{error}</p>}
-        </>}
-      </div>
-    </details>
+        </>
+      </div>}
+    </div>
   );
 }

@@ -55,6 +55,8 @@ export interface ClipBroll {
   placement?: { x: number; y: number; w: number; h: number } | null;
   /** Part of the picture or video to show (fractions of its size); the whole thing when absent. */
   crop?: { x: number; y: number; w: number; h: number } | null;
+  /** How `crop` was set: the slot shape an automatic crop was made for, or 'hand' once you crop it yourself. */
+  cropAuto?: string;
   /** Timeline row (0 = bottom). Rows above show on top. */
   track?: number;
   /** Colour treatment (black & white, gold, night vision…). */
@@ -174,7 +176,11 @@ export interface ClipEdits {
   thumbAt?: number;
   /** Sound effects placed on the timeline: a built-in sound id or "file:<fileId>", at absolute source seconds. */
   /** Sound effects: `at` is the hit moment (source s); fades in seconds; brollId/edge link a template sound to a B-roll piece. */
-  sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out' }>;
+  sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out'; auto?: boolean | 'word' | 'zoom' | 'emoji' }>;
+  /** The automatic sound effects were placed on this clip (so they are not added again at export). */
+  sfxFilled?: boolean;
+  /** Punch-ins edited by hand (source seconds; amount 1.05–2.4). Unset = the automatic plan. */
+  zooms?: Array<{ id: string; start: number; end: number; amount: number }>;
   /** Speaker changes, by source time: from `t` on, `speaker` (0 or 1) is talking. */
   speakerTurns?: Array<{ t: number; speaker: number }>;
   /** Auto Hook: a short teaser moment from inside the clip played first as a cold open. */
@@ -439,6 +445,16 @@ export interface ExportSettings {
   hook_y?: number;
   hook_radius?: number;
   hook_bg?: string;
+  /** Seconds the card takes to grow to full frame (default 0.6). */
+  hook_grow?: number;
+  /** How the opening card grows: smooth, quick or steady. */
+  hook_ease?: 'smooth' | 'quick' | 'steady';
+  /** What the headline does as the card grows: slide (up and fade), fade, or stay. */
+  hook_title_exit?: 'slide' | 'fade' | 'stay';
+  /** Captions inside the card, % of the card height from its top. */
+  hook_caption_y?: number;
+  /** Fit each B-roll piece to its subject (face or detail) when its shape differs from the slot. On unless false. */
+  broll_autocrop?: boolean;
   /** Auto zoom style: 'subtle' alternation or 'punch' hard cuts to a close-up (with auto_zoom on). */
   camera_style?: 'subtle' | 'punch';
   /** Close-up size for 'punch' (1.3–2.2). */
@@ -749,10 +765,10 @@ export const DEFAULT_EXPORT: ExportSettings = {
  *  sizes and sound. (Not per-project things like the translation on screen.) */
 export const KIT_EXPORT_KEYS = [
   'start_layout', 'fit_crop',
-  'format', 'width', 'height', 'extra_formats', 'export_res', 'video_quality',
+  'format', 'width', 'height', 'export_res', 'video_quality',
   'clean_audio', 'clean_noise', 'clean_voice', 'normalize_audio',
   'remove_silences', 'silence_level', 'remove_filler_phrases',
-  'broll', 'broll_sfx', 'face_tracking', 'face_tracking_mode', 'subject_tracking',
+  'broll', 'broll_autocrop', 'broll_sfx', 'face_tracking', 'face_tracking_mode', 'subject_tracking',
   'auto_layouts', 'auto_split_faces', 'auto_split_people', 'auto_split_screen_share', 'auto_split_center_captions',
   'auto_zoom', 'keyword_highlight', 'auto_emoji', 'censor_captions', 'censor_bleep', 'sound_effects',
   'text_labels', 'caption_watermark',
@@ -768,7 +784,7 @@ export const KIT_EXPORT_KEYS = [
 export const LOOK_EXPORT_KEYS = [
   'box_width', 'box_height', 'box_y', 'box_radius',
   'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'split_line_width', 'broll_transition_mix', 'broll_transitions_in', 'broll_transitions_out', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
-  'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg',
+  'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg', 'hook_grow', 'hook_ease', 'hook_title_exit', 'hook_caption_y',
   'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
 ] as const;
 

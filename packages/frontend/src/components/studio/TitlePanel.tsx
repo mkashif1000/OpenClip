@@ -1,14 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Bold, ChevronDown, Italic, Trash2 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
 import { TITLE_LOOKS, TITLE_CATEGORIES, SAVED_TITLE_KEY, readTitleLooks, type TitleLook, type TitleCategory } from '@/data/titleLooks';
 import { NumberControl, FontControl } from '@/components/styles/EditorControls';
-import { TitleSwatch } from '@/components/styles/TitleSwatch';
 import { cn } from '@/lib/cn';
 import type { ClipData, TitleStyle } from '@/types';
 import { ColorField } from './controls';
-import { TitleLayoutPicker } from './TitleLayoutPicker';
+import { TitleLayoutPicker, TitleTile } from './TitleLayoutPicker';
 import type { StudioHistory } from './useStudioHistory';
 import { goTo } from '@/lib/navigate';
 import { useFavorites } from '@/lib/favorites';
@@ -33,9 +32,19 @@ function Group({ title, hint, control, children }: { title: string; hint?: React
   );
 }
 
+/** The look in use: same font, colours and box as a ready-made one. */
+const sameLook = (t: TitleStyle, s: TitleStyle) => (['font_name', 'font_color', 'highlight_color', 'accent_color', 'bg_color', 'bg_opacity', 'text_case', 'outline_width', 'outline_color', 'bold'] as const)
+  .every((k) => String(t[k] ?? '') === String(s[k] ?? ''));
+
+/** A ready-made look drawn in the current shape. The style object only changes when the look or shape does. */
+function LookTile({ look, layout, index }: { look: TitleStyle; layout: TitleStyle['layout']; index: number }) {
+  const t = useMemo(() => ({ ...look, layout }), [look, layout]);
+  return <TitleTile t={t} layout={layout ?? 'block'} index={index} />;
+}
+
 const Label = ({ children }: { children: ReactNode }) => <span className="mb-1.5 block text-xs text-text-muted">{children}</span>;
 
-export function TitlePanel({ history, clip }: { history: StudioHistory; clip: ClipData | null }) {
+export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; clip: ClipData | null; /** The editor's side panel: looks scroll sideways in one row. */ narrow?: boolean }) {
   const t = useStyleStore((s) => s.styles.title);
   const setTitleStyle = useStyleStore((s) => s.setTitleStyle);
   const exp = useStyleStore((s) => s.styles.export);
@@ -99,6 +108,7 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
     .map((l, i) => ({ l, i }))
     .sort((a, b) => Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i)
     .map(({ l }) => l);
+  const pickedId = looks.find((l) => sameLook(t, l.style))?.id;
   const secs = !t.show_seconds ? '0' : [3, 5, 8].includes(t.show_seconds) ? String(t.show_seconds) : 'custom';
 
   return (
@@ -120,10 +130,6 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
         control={<Switch label="Show a title" on={on} onChange={(v) => set({ enabled: v })} />} />
 
       {on && <>
-        <Group title="Shape" hint="Put “ | ” in a title to choose where its second line starts.">
-          <TitleLayoutPicker t={t} onPick={(layout) => set({ layout }, 'layout')} />
-        </Group>
-
         <Group title="Ready-made looks" hint="Fonts and colours that work together. Your shape stays."
           control={<button type="button" onClick={saveCurrent} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-text-muted hover:bg-white/[0.06] hover:text-text">Save this look</button>}>
           <div className="-mx-1 flex gap-1 overflow-x-auto px-1 [scrollbar-width:none]" role="tablist" aria-label="Look categories">
@@ -134,23 +140,33 @@ export function TitlePanel({ history, clip }: { history: StudioHistory; clip: Cl
               </button>
             ))}
           </div>
-          <div className="grid max-h-[244px] grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 overflow-y-auto p-0.5">
-            {looks.map((l) => (
-              <div key={l.id} className="group relative min-w-0">
-                <button type="button" onClick={() => choose(l)} aria-label={`Use the look ${l.name}`}
-                  className="block w-full overflow-hidden rounded-lg text-left ring-1 ring-white/[0.08] hover:ring-white/25 focus-visible:outline-2 focus-visible:outline-accent">
-                  <TitleSwatch style={l.style} />
-                  <span className="block truncate px-2 py-1.5 text-[11px] font-medium text-text-muted">{l.name}</span>
-                </button>
-                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
-                {l.category === 'Saved' && (
-                  <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
-                    className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100"><Trash2 className="h-3 w-3" /></button>
-                )}
-              </div>
-            ))}
+          {/* The same tiles as Shape: each look drawn on a real shot, in your current shape. */}
+          <div role="radiogroup" aria-label="Ready-made looks" className={cn('gap-2.5 p-0.5', narrow ? '-mx-0.5 flex snap-x overflow-x-auto pb-2 [&>*]:w-[96px] [&>*]:shrink-0 [&>*]:snap-start' : 'grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))]')}>
+            {looks.map((l, i) => {
+              const picked = l.id === pickedId;
+              return (
+                <div key={l.id} className="group relative min-w-0">
+                  <button type="button" role="radio" aria-checked={picked} onClick={() => choose(l)} aria-label={`Use the look ${l.name}`}
+                    className="block w-full min-w-0 text-left focus-visible:outline-none">
+                    <span className={cn('block overflow-hidden rounded-xl ring-1 transition group-focus-visible:ring-2 group-focus-visible:ring-accent', picked ? 'ring-2 ring-accent' : 'ring-white/[0.08] group-hover:ring-white/30')}>
+                      <LookTile look={l.style} layout={t.layout} index={i} />
+                    </span>
+                    <span className={cn('mt-2 block truncate text-xs font-medium', picked ? 'text-text' : 'text-text-muted')}>{l.name}</span>
+                  </button>
+                  <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
+                  {l.category === 'Saved' && (
+                    <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
+                      className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100"><Trash2 className="h-3 w-3" /></button>
+                  )}
+                </div>
+              );
+            })}
             {!looks.length && <p className="col-span-full py-4 text-center text-xs text-text-dim">Nothing here yet.</p>}
           </div>
+        </Group>
+
+        <Group title="Shape" hint="Put “ | ” in a title to choose where its second line starts.">
+          <TitleLayoutPicker t={t} onPick={(layout) => set({ layout }, 'layout')} />
         </Group>
 
         <Group title="Font and colours">

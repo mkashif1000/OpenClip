@@ -25,7 +25,7 @@ const parse = (t: string): number | null => {
  * Skip the AI: turn the whole video (or a part you choose) into one clip and
  * go straight to editing it. Captions come from the transcript.
  */
-export function ManualClip({ open = false }: { open?: boolean } = {}) {
+export function ManualClip() {
   const project = useProjectStore((s) => s.currentProject);
   const addClip = useClipStore((s) => s.addClip);
   const setActiveTab = useUIStore((s) => s.setActiveTab);
@@ -101,55 +101,58 @@ export function ManualClip({ open = false }: { open?: boolean } = {}) {
     } finally { setBusy(false); setStatus(null); }
   };
 
-  const field = 'w-24 rounded-lg bg-black/30 px-2.5 py-1.5 font-mono text-sm text-text ring-1 ring-white/10 focus:outline-none focus:ring-white/30';
   return (
-    <details className="advanced-json-import" data-testid="manual-clip" open={open || undefined}>
-      <summary>Or skip clip finding: auto edit, or edit it yourself</summary>
-      <div className="mt-2 space-y-2">
-        <p className="text-xs leading-5 text-text-muted">
-          Turn the whole video (or the part you choose) into one edit and open it in Edit. Captions come from your transcript.
-        </p>
-        <div role="radiogroup" aria-label="Length" className="flex flex-wrap gap-1.5">
+    <div className="clip-choices" data-testid="manual-clip">
+      <div className="clip-choices-group">
+        <div className="clip-choices-head">
+          <span className="clip-choices-label">What to make</span>
+          {!hasAi && <span className="clip-choices-note">Shorter cuts need a free AI key</span>}
+        </div>
+        <div role="radiogroup" aria-label="What to make" className="clip-choice-row">
           {([['full', 'Whole video'], ['cut', '3–5 min cut'], ['highlight', '60–90 s highlight']] as const).map(([id, label]) => (
             <button key={id} type="button" role="radio" aria-checked={mode === id} disabled={id !== 'full' && !hasAi}
               onClick={() => setMode(id)} title={id !== 'full' && !hasAi ? 'Needs a free AI key (Settings → AI chat)' : undefined}
-              className={cn('rounded-full px-3 py-1.5 text-xs font-medium ring-1 disabled:opacity-40', mode === id ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
+              className={cn('clip-choice disabled:opacity-40', mode === id && 'clip-choice--on')}>
               {label}
             </button>
           ))}
         </div>
-        {mode !== 'full' && <p className="text-[11px] text-text-dim">The AI keeps the best parts in order, opening on a hook, and joins them with cuts. You can bring parts back in Edit.</p>}
-        {!hasAi && <p className="text-[11px] text-text-dim">Shorter cuts need a free AI key (Settings → AI chat).</p>}
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="space-y-1 text-[11px] text-text-dim">
-            <span className="block">From</span>
-            <input value={from} onChange={(e) => setFrom(e.target.value)} className={field} aria-label="Clip start" inputMode="decimal" />
-          </label>
-          <label className="space-y-1 text-[11px] text-text-dim">
-            <span className="block">To</span>
-            <input value={to} onChange={(e) => setTo(e.target.value)} className={field} aria-label="Clip end" inputMode="decimal" placeholder="end" />
-          </label>
+        {mode !== 'full' && <p className="clip-choices-note">The AI keeps the best parts in order, opening on a hook. You can bring parts back in Edit.</p>}
+      </div>
+      <div className="clip-choices-group">
+        <div className="clip-choices-head">
+          <span className="clip-choices-label">Part of the video</span>
           {length != null && (
-            <button type="button" onClick={() => { setFrom('0:00'); setTo(fmt(length)); }} className="pb-2 text-[11px] text-text-muted underline-offset-2 hover:text-text hover:underline">
-              Whole video ({fmt(length)})
+            <button type="button" onClick={() => { setFrom('0:00'); setTo(fmt(length)); }} className="clip-choices-note underline-offset-2 hover:text-text hover:underline">
+              Use the whole video ({fmt(length)})
             </button>
           )}
         </div>
+        <div className="clip-custom">
+          <label className="clip-custom-field">From
+            <span className="clip-custom-input"><input value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Clip start" inputMode="decimal" className="!w-20 font-mono" /></span>
+          </label>
+          <label className="clip-custom-field">To
+            <span className="clip-custom-input"><input value={to} onChange={(e) => setTo(e.target.value)} aria-label="Clip end" inputMode="decimal" placeholder="end" className="!w-20 font-mono" /></span>
+          </label>
+        </div>
+      </div>
+      <div className="grid gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void start(true)} disabled={busy || !project}
-            className="flex items-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-black disabled:opacity-50">
-            <Clapperboard className="h-4 w-4" /> Auto edit
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-[13px] font-semibold text-[#1a1408] disabled:opacity-50">
+            <Clapperboard className="h-4 w-4" aria-hidden="true" /> Auto edit
           </button>
           <button type="button" onClick={() => void start(false)} disabled={busy || !project}
-            className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm font-medium text-text ring-1 ring-white/15 hover:bg-white/15 disabled:opacity-50">
-            <Scissors className="h-4 w-4" /> Edit it myself
+            className="clip-choice inline-flex items-center gap-2 disabled:opacity-50">
+            <Scissors className="h-4 w-4" aria-hidden="true" /> Edit it myself
           </button>
         </div>
-        <p className="text-[11px] text-text-dim">
-          {status ?? 'Auto edit also removes silences and filler words, cleans up the voice, evens the loudness (for this project) and adds B-roll.'}
+        <p className="clip-choices-note" aria-live="polite">
+          {status ?? 'Auto edit also cuts pauses and filler words, cleans up the voice, evens the loudness and adds B-roll.'}
         </p>
         {error && <p role="alert" className="text-xs text-error">{error}</p>}
       </div>
-    </details>
+    </div>
   );
 }

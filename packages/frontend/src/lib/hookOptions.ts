@@ -11,5 +11,9 @@ export function hookOptionsFrom(exp: Partial<ExportSettings> | null | undefined)
     yPct: exp.hook_y ?? 24,
     radiusPct: exp.hook_radius ?? 10,
     bg: exp.hook_bg ?? '#000000',
+    growSec: exp.hook_grow ?? 0.6,
+    ease: exp.hook_ease ?? 'smooth',
+    titleExit: exp.hook_title_exit ?? 'slide',
+    captionPct: exp.hook_caption_y ?? 86,
   };
 }

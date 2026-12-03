@@ -159,8 +159,9 @@ export async function renderThumb(template: PodcastTemplate, sample: SampleFrame
     const st = sub.subtitleStyleFromConfig(scale.scaleSubtitleConfig(s.subtitle, W, H), W, H);
     if (s.export.hook_card && layout === 'standard') {
       const { hookOptionsFrom } = await import('@/lib/hookOptions');
-      const r = hookMod.hookRectAt(0, 4, W, H, hookOptionsFrom(s.export)!)!.rect;
-      st.visualCenterY = hookMod.hookCaptionCenter(r, 0, 0);
+      const ho = hookOptionsFrom(s.export)!;
+      const r = hookMod.hookRectAt(0, 4, W, H, ho)!.rect;
+      st.visualCenterY = hookMod.hookCaptionCenter(r, 0, 0, ho);
     }
     overlays.drawSubtitleOverlay(ctx, [{ start: '00:00:00', end: '00:00:03', text: caption }], 1.2, 0, st, W, H);
   }

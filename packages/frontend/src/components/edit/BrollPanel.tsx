@@ -171,7 +171,7 @@ export function BrollPanel({ project, clip, getPlayhead, openSlot, onSlotOpened,
       ?? (opts.atMoment ? list.find((b) => Math.abs(b.startSec - item.startSec) < 0.3)?.id ?? null : null);
     const old = swapId ? list.find((b) => b.id === swapId) : undefined;
     if (old) {
-      onChange(list.map((b) => (b.id === old.id ? { ...old, fileId: item.fileId, kind: item.kind, label: item.label, crop: null, scene: item.scene, bigWord: undefined } : b)));
+      onChange(list.map((b) => (b.id === old.id ? { ...old, fileId: item.fileId, kind: item.kind, label: item.label, crop: null, cropAuto: undefined, scene: item.scene, bigWord: undefined } : b)));
       onSelect(old.id);
       setReplacing(null);
       setStatus(`Replaced “${old.label || 'B-roll'}”. Timing, transition and position kept.`);
@@ -627,13 +627,13 @@ function BrollItemEditor({ item, list, clipStart, clipEnd, onPatch, onRemove, on
       </div>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" onClick={onReplace} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-black"><RefreshCw className="h-3.5 w-3.5" /> Replace</button>
-        {item.kind !== 'scene' && <button type="button" onClick={() => setCropOpen(true)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><CropIcon className="h-3.5 w-3.5" /> {item.crop ? 'Change crop' : 'Crop'}</button>}
+        {item.kind !== 'scene' && <button type="button" onClick={() => setCropOpen(true)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><CropIcon className="h-3.5 w-3.5" /> {item.cropAuto && item.cropAuto !== 'hand' ? 'Crop: automatic' : item.crop ? 'Change crop' : 'Crop'}</button>}
         <button type="button" onClick={() => onSeek(item.startSec)} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-text ring-1 ring-white/15 hover:bg-white/5"><Play className="h-3.5 w-3.5" /> Go to it</button>
         <button type="button" onClick={onRemove} className="ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs text-text-dim hover:bg-error/15 hover:text-error"><Trash2 className="h-3.5 w-3.5" /> Remove</button>
         {cropOpen && (
           <BrollCropModal fileId={item.fileId} kind={item.kind === 'image' ? 'image' : 'video'} crop={item.crop}
             frameAspect={item.placement ? (item.placement.w / item.placement.h) * outAspect : outAspect}
-            onApply={(c) => onPatch({ crop: c })} onClose={() => setCropOpen(false)} />
+            onApply={(c) => onPatch({ crop: c, cropAuto: 'hand' })} onAuto={() => onPatch({ crop: null, cropAuto: undefined })} onClose={() => setCropOpen(false)} />
         )}
       </div>
 

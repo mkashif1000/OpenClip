@@ -14,7 +14,7 @@ import { libraryHint } from '@/services/brollLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import {
-  Copy, Check, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle, ChevronUp, ChevronDown, Bookmark, X, MousePointerClick, Search, Film,
+  Copy, Check, ArrowRight, ExternalLink, Loader2, ClipboardPaste, AlertTriangle, ChevronUp, ChevronDown, Bookmark, X, MousePointerClick, KeyRound, Search, Film,
 } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
@@ -30,7 +30,8 @@ import {
   loadTaste, tasteNote, recordTaste, clearTaste, type Topic,
 } from '@/lib/clipAssist';
 import type { ChatMessage } from '@/services/openRouter';
-import { TopicsPicker, TasteToggle, RetryPanel } from './ClipAssistPanels';
+import { TopicsPicker, TopicsBody, TasteToggle, RetryPanel } from './ClipAssistPanels';
+import { Switch } from '@/components/ui/choice';
 import { sanitizeAndParseClipsJson } from '@/lib/clipJsonParse';
 
 const NL = String.fromCharCode(10);
@@ -85,6 +86,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const openrouterKey = useSettingsStore((s) => s.openrouterKey);
   const auto = !!openrouterKey;
   const [manual, setManual] = useState(false);
+  const [topicsWanted, setTopicsWanted] = useState(false);
   const clips = useClipStore((s) => s.clips);
   const [runError, setRunError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -335,6 +337,157 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   }
 
   const tooLong = words > 14000;
+
+  // Setup page: the same look as the clip choices above it (labels + chips), flat groups, no boxes in boxes.
+  if (externalRun) {
+    const keyMode = auto && !manual;
+    const topicsOn = topicsWanted || picked.length > 0;
+    const setTopicsOn = setTopicsWanted;
+    const label = 'clip-choices-label';
+    const group = 'grid gap-2.5 border-t border-white/[0.06] pt-6';
+    const field = 'w-full rounded-[10px] border border-[#eceef21c] bg-[#eceef203] px-3 py-2.5 text-[13px] text-text placeholder:text-text-dim focus:border-accent focus:outline-none';
+    const stepNo = 'grid h-5 w-5 shrink-0 place-items-center rounded-full bg-white/10 text-[11px] font-semibold tabular-nums text-text';
+    return (
+      <div className="grid gap-6">
+        {/* What the AI should know: your own instructions and titles. */}
+        <div className="grid gap-2.5">
+          <div className="clip-choices-head">
+            <label htmlFor="ai-extra" className={label}>Anything else for the AI <span className="font-normal text-text-dim">(optional)</span></label>
+            <button type="button" onClick={() => setNaming((v) => !v)} disabled={!extra.trim()}
+              className="flex items-center gap-1 text-xs text-text-muted hover:text-text disabled:opacity-40" title="Save these instructions to reuse on other videos">
+              <Bookmark className="h-3.5 w-3.5" aria-hidden="true" /> Save
+            </button>
+          </div>
+          <textarea id="ai-extra" value={extra} onChange={(e) => setExtra(e.target.value)} rows={2}
+            placeholder="Example: skip the sponsor read, write the titles in Spanish" className={field + ' resize-y'} />
+          {naming && (
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); savePrompt(); }}>
+              <input autoFocus value={promptName} onChange={(e) => setPromptName(e.target.value)} placeholder="Name, e.g. My podcast" aria-label="Prompt name" className={field + ' min-w-0 flex-1 py-2'} />
+              <button disabled={!promptName.trim()} className="clip-choice">Save</button>
+            </form>
+          )}
+          {savedPrompts.length > 0 && (
+            <div className="flex flex-wrap gap-1.5" aria-label="Your saved instructions">
+              {savedPrompts.map((p) => (
+                <span key={p.id} className="inline-flex items-center overflow-hidden rounded-full bg-white/[0.06] text-xs ring-1 ring-white/10">
+                  <button type="button" onClick={() => setExtra(p.text)} title={p.text} className="py-1.5 pl-3 pr-1.5 text-text hover:text-accent">{p.name}</button>
+                  <button type="button" onClick={() => removePrompt(p.id)} aria-label={`Delete saved instructions ${p.name}`} className="py-1.5 pl-1 pr-2 text-text-dim hover:text-error"><X className="h-3 w-3" /></button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="mt-1 flex items-center justify-between gap-4">
+            <span className="min-w-0">
+              <span className="block text-[13px] text-text">Write a title for each clip</span>
+              <span className="block text-xs text-text-dim">Used as the clip name and the opening text.</span>
+            </span>
+            <Switch label="Write a title for each clip" on={wantTitles} onChange={setWantTitles} />
+          </div>
+          <div className="[&>div]:mt-1 [&>div]:bg-transparent [&>div]:p-0 [&>div]:ring-0">
+            <TasteToggle note={taste} on={useTaste} onChange={setUseTaste} onForget={() => { clearTaste(); setTaste(''); }} />
+          </div>
+        </div>
+
+        {/* How: one click with a free key, or copy and paste. */}
+        <div className={group}>
+          <span className={label}>How to find them</span>
+          {/* A quiet two-way switch, like the other choices on this page. Copy and paste works for everyone; one click needs a free key. */}
+          <div role="radiogroup" aria-label="How to find clips" className="grid grid-cols-2 gap-1 rounded-xl bg-white/[0.04] p-1 ring-1 ring-white/[0.08] sm:max-w-[420px]">
+            {([
+              { on: !keyMode, icon: Copy, title: 'Copy and paste', pick: () => { setManual(true); setTopicsWanted(false); setPicked([]); } },
+              { on: keyMode, icon: KeyRound, title: auto ? 'One click' : 'One click (free key)', pick: () => (auto ? setManual(false) : useSettingsStore.getState().openSettings('ai')) },
+            ]).map((o) => (
+              <button key={o.title} type="button" role="radio" aria-checked={o.on} onClick={o.pick}
+                className={'inline-flex h-10 min-w-0 items-center justify-center gap-2 rounded-[9px] px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent '
+                  + (o.on ? 'bg-white/[0.11] text-text shadow-[0_1px_2px_rgba(0,0,0,0.4)]' : 'text-text-muted hover:bg-white/[0.04] hover:text-text')}>
+                <o.icon className={'h-4 w-4 shrink-0 ' + (o.on ? 'text-accent' : '')} aria-hidden="true" />
+                <span className="truncate">{o.title}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-xs leading-5 text-text-dim">
+            {keyMode ? 'A free AI model reads the transcript and picks the clips when you press Get clips.'
+              : auto ? 'Copy one prompt into any chatbot, then paste its reply below.'
+                : <>Copy one prompt into any chatbot, then paste its reply below. For one click instead, get a free key at{' '}
+                  <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noreferrer noopener" className="text-text underline underline-offset-2">openrouter.ai</a> (no card) and paste it in{' '}
+                  <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="text-text underline underline-offset-2">Settings</button>.</>}
+          </p>
+        </div>
+
+        {keyMode ? (
+          <div className="grid gap-2">
+            <span className={label}>AI model</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <QuickModelPicker disabled={busy} />
+              <button type="button" onClick={() => useSettingsStore.getState().openSettings('ai')} className="text-xs text-text-muted underline underline-offset-2 hover:text-text">Compare models</button>
+              {busy && <button type="button" onClick={() => abortRef.current?.abort()} className="text-xs text-text-muted underline underline-offset-2">Stop</button>}
+            </div>
+            {busy && <p className="text-xs text-text-dim" aria-live="polite">Free models can take up to a minute on long videos.</p>}
+            <div className="mt-3 flex items-center justify-between gap-4">
+              <span className="min-w-0">
+                <span className="block text-[13px] text-text">Only search some topics</span>
+                <span className="block text-xs text-text-dim">For long videos: list the topics first, tick the ones you want.</span>
+              </span>
+              <Switch label="Only search some topics" on={topicsOn} onChange={(v) => { setTopicsOn(v); if (!v) setPicked([]); }} />
+            </div>
+            {topicsOn && (
+              <div className="rounded-xl border border-white/[0.07] p-3.5">
+                <TopicsBody auto={keyMode} prompt={topicsPrompt} topics={topics} picked={picked} onPicked={setPicked}
+                  onRun={() => void findTopics()} onPasted={useTopicsReply} busy={topicsBusy} error={topicsError} disabled={!transcript} />
+              </div>
+            )}
+            {tooLong && !ranges.length && <p className="flex items-start gap-1.5 text-[13px] text-warning"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Long transcript (~{words.toLocaleString()} words). Pick topics first, or choose a model that reads more.</p>}
+            {runError && <p role="alert" className="flex items-start gap-1.5 text-[13px] text-error"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {runError}</p>}
+            {error && <p className="flex items-start gap-1.5 text-[13px] text-error"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {error}</p>}
+            {success && <p className="flex items-center gap-1 text-xs font-medium text-success"><Check className="h-3.5 w-3.5" /> {success}</p>}
+          </div>
+        ) : (
+          <div className="grid gap-5">
+            <div className="grid gap-2.5">
+              <span className={label + ' flex items-center gap-2'}><span className={stepNo}>1</span> Copy the prompt into a chatbot</span>
+              {parts.length > 0 && (
+                <div className="clip-choice-row" role="radiogroup" aria-label="Transcript part">
+                  {parts.map((p, i) => (
+                    <button key={i} type="button" role="radio" aria-checked={partIdx === i} onClick={() => setPartIdx(i)}
+                      className={'clip-choice' + (partIdx === i ? ' clip-choice--on' : '')}>
+                      Part {i + 1} · {Math.floor(p.start / 60)}–{Math.ceil(p.end / 60)} min{partReplies.current[i] ? <Check className="ml-1 inline h-3 w-3" aria-label="done" /> : null}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => void copyPrompt()} disabled={loadingTranscript || !transcript}
+                  className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white px-4 text-[13px] font-semibold text-black hover:bg-white/90 disabled:opacity-50">
+                  {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+                  {loadingTranscript ? 'Preparing…' : copied ? 'Copied' : 'Copy prompt'}
+                </button>
+                {CHATBOTS.map((b) => (
+                  <a key={b.name} href={b.url} target="_blank" rel="noopener noreferrer" className="clip-choice inline-flex items-center gap-1">
+                    {b.name} <ExternalLink className="h-3 w-3 opacity-60" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+              <p className="text-xs leading-5 text-text-dim">
+                {parts.length ? `Long video: ${parts.length} parts. Copy each part, paste its reply, then the next. ` : ''}
+                The prompt includes your transcript, so pasting it shares that text with the chatbot you pick.
+              </p>
+              {tooLong && <p className="flex items-start gap-1.5 text-[13px] text-warning"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Long transcript (~{words.toLocaleString()} words). Some free chatbots cut it short; if the clips look thin, try another chatbot.</p>}
+            </div>
+            <div className="grid gap-2.5">
+              <span className={label + ' flex items-center gap-2'}><span className={stepNo}>2</span> Paste the reply</span>
+              <textarea aria-label="AI clip reply" value={pasted} onChange={(e) => { setPasted(e.target.value); setError(null); setSuccess(null); }} rows={4}
+                placeholder="Paste the chatbot’s whole reply here. Extra text around it is fine."
+                className={field + ' resize-y font-mono text-xs placeholder:font-sans placeholder:text-[13px]'} />
+              {error && <p className="flex items-start gap-1.5 text-[13px] text-error"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {error}</p>}
+              {success && <p className="flex items-center gap-1 text-xs font-medium text-success"><Check className="h-3.5 w-3.5" /> {success}</p>}
+            </div>
+          </div>
+        )}
+
+        {clips.length > 0 && <div className="setup-retry"><RetryPanel clips={clips} auto={keyMode} busy={busy} followUp={followUp} onRun={retry} /></div>}
+      </div>
+    );
+  }
 
   return (
     <div className={appearance === 'quick' ? 'quick-ai-flow' : 'w-full space-y-3'}>

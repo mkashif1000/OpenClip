@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { savedTemplates } from '@/lib/applyTemplate';
 import { applyBrandKit, saveBrandKit } from '@/lib/brandKit';
-import { AutoEditsPanel, AutoLayoutTiles, IntroOutroPanel, KitStatus, LayoutLookPanel, MusicChoice, SizeTiles } from '@/components/brandkit/KitPanels';
+import { AutoEditsPanel, AutoLayoutTiles, IntroOutroPanel, KitStatus, LayoutLookPanel, MusicChoice, SizeTiles, ExportHistory } from '@/components/brandkit/KitPanels';
 import { SettingGroup } from '@/components/ui/choice';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
@@ -299,6 +299,7 @@ export function StyleTab() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:px-6 sm:py-5">
+              <ExportHistory.Provider value={history.record}>
               <SectionBody
                 section={section}
                 history={history}
@@ -309,6 +310,7 @@ export function StyleTab() {
                 onPicked={() => { setCreating(false); setSection('captions'); }}
                 onNew={startNew}
               />
+              </ExportHistory.Provider>
             </div>
           </div>
         </section>
@@ -411,7 +413,7 @@ function SectionBody({
     case 'layout':
       return (
         <div className="max-w-[640px] space-y-8">
-          <SettingGroup title="Sizes" hint="Every clip is made in each size you pick.">
+          <SettingGroup title="Size" hint="The shape of every clip. The preview shows it.">
             <SizeTiles />
           </SettingGroup>
           <LayoutPanel history={history} clip={clip} part="video" fallbackLayout={previewLayout} onLayoutPick={onLayoutPick}

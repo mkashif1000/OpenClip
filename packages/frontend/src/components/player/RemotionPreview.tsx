@@ -10,7 +10,7 @@ import { scaleSubtitleConfig, scaleTitleConfig } from '@viral-clipper/shared/ren
 import { captionEntries, entrySpeakers, isTranslated } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
 import { onCardImageLoaded } from '@/lib/cardImages';
-import { isStitchedPlayback, remapCaptionsToSegments, resolvePlaybackSegments } from '@/lib/clipSegments';
+import { isStitchedPlayback, remapCaptionsToSegments, remapSpansToSegments, resolvePlaybackSegments } from '@/lib/clipSegments';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { cameraFrom, zoomOn } from '@/lib/camera';
 import { hookEndSec } from '@viral-clipper/shared/rendering/hook';
@@ -196,7 +196,8 @@ export function RemotionPreview({
     extras: buildClipExtras(clip ? { ...clip, start_time: effectiveClipStart, end_time: effectiveClipStart + duration, duration } : clip, exp),
     ...(stitchedSegments?.length ? { stitchedSegments } : (keeps && keeps.length > 1 ? { keeps } : {})),
     ...(hookOpts && !boxed && !splitLayout && !overridePip ? { hook: hookOpts, hookEndSec: hookEndSec(effectiveEntries, effectiveClipStart, hookOpts) } : {}),
-    ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: effectiveEntries, zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus) } : {}),
+    ...((captionExtras?.autoZoom ?? zoomOn(exp)) ? { autoZoom: true, zoomEntries: effectiveEntries, zoomKeywords: clip?.keywords, camera: cameraFrom(exp, !!frameFocus),
+      zoomWindows: clip?.edits?.zooms ? (stitchedSegments?.length ? remapSpansToSegments(clip.edits.zooms, stitchedSegments) : clip.edits.zooms) : null } : {}),
     clipStartSec: effectiveClipStart,
     // Title style
     titleStyle: titleStyleFromConfig(scaleTitleConfig({ ...title, ...(clip?.edits?.titleShow ? { enabled: true } : {}), font_name: titleFontName ?? clip?.edits?.titleFont ?? title.font_name }, compWidth, compHeight), compWidth, compHeight, titleWordColors ?? clip?.edits?.titleColors),

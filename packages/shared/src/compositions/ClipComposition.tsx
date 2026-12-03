@@ -14,7 +14,7 @@ import { getBoxRect, layoutSegmentAt, fillFocusAt, type LayoutSegment } from '..
 import { CroppedVideoRegion } from './CroppedVideoRegion';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '../rendering/frames';
 import { CanvasOverlay } from './CanvasOverlay';
-import { hookCaptionCenter, hookRectAt, type HookOptions } from '../rendering/hook';
+import { hookCaptionCenter, hookRectAt, hookTitleMotion, type HookOptions } from '../rendering/hook';
 import { resolveSubtitleStyle } from '../rendering/overlays';
 
 import { BrollLayer, type BrollInsert } from './BrollLayer';
@@ -107,6 +107,8 @@ export interface ClipCompositionProps {
   zoomEntries?: SubtitleEntry[];
   zoomKeywords?: string[];
   camera?: import('../rendering/captionExtras').CameraStyle;
+  /** The clip's own punch-ins (same time base as zoomEntries); replace the automatic plan. */
+  zoomWindows?: import('../rendering/captionExtras').ZoomWindow[] | null;
   /**
    * Kept parts of the clip (absolute source seconds) when cuts are previewed:
    * each part gets its own pre-loaded video, so jumping over a cut is instant
@@ -166,7 +168,7 @@ export function ClipComposition(props: ClipCompositionProps) {
   const srcSec = stitchedSrcAt(stitchedSegments, outSec) ?? (clipStartSec + outSec);
   const zoomSrc = props.zoomEntries ?? props.entries;
   const zoom = props.autoZoom && !props.boxed
-    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + outSec, 1, props.camera) : 1;
+    ? autoZoomAt(zoomSrc, keywordSet(props.zoomKeywords, zoomSrc), clipStartSec + outSec, 1, props.camera, props.zoomWindows) : 1;
   // Zoom about the framed subject (like the export zooms about the face), not the frame centre.
   const zoomOrigin = props.zoomOrigin ? `${props.zoomOrigin.x * 100}% ${props.zoomOrigin.y * 100}%` : 'center';
   const hk = props.hook && !props.boxed ? hookRectAt(outSec, props.hookEndSec ?? 4, width, height, props.hook) : null;
@@ -185,9 +187,11 @@ export function ClipComposition(props: ClipCompositionProps) {
   // One person: the box found for this stretch (or moved by hand) keeps the face in frame.
   const segFocus = segNow ? fillFocusAt(segNow, srcSec) : null;
   const segPosition = segFocus && props.sourceAspect ? coverFocusPosition(segFocus, props.sourceAspect, width / height) : null;
-  const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35) } as RenderSubtitleStyle
+  const hookSubtitle = hk && sub ? { ...props.subtitleStyle, visualCenterY: hookCaptionCenter(r!, p, height - sub.marginV - sub.fontSize * 0.35, props.hook) } as RenderSubtitleStyle
     : seam != null ? { ...props.subtitleStyle, visualCenterY: seam * height } as RenderSubtitleStyle : props.subtitleStyle;
-  const hookTitle = hk ? { ...props.titleStyle, offsetY: -p * height * 0.3, alpha: 1 - p } as RenderTitleStyle : props.titleStyle;
+  const hookTitle = hk ? { ...props.titleStyle, ...hookTitleMotion(p, height, props.hook) } as RenderTitleStyle : props.titleStyle;
+  // "Stay": the headline keeps its normal timing after the card fills the frame.
+  const titleStays = props.hook?.titleExit === 'stay';
   const videoBox: React.CSSProperties = r
     ? { position: 'absolute', left: r.x, top: r.y, width: r.w, height: r.h, borderRadius: r.radius, overflow: 'hidden', backgroundColor: '#000' }
     : split ? { position: 'absolute', left: 0, top: split.y * height, width, height: split.h * height, overflow: 'hidden', backgroundColor: '#000' }
@@ -237,7 +241,7 @@ export function ClipComposition(props: ClipCompositionProps) {
     <CompositionOverlays {...props} subtitleStyle={hookSubtitle} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
       titleShowSeconds={hk ? undefined : props.titleShowSeconds}
       titleRange={hk ? undefined : props.titleRange}
-      titleEnabled={post ? false : props.hook ? !!hk && props.titleEnabled !== false : props.titleEnabled} />
+      titleEnabled={post ? false : props.hook && !titleStays ? !!hk && props.titleEnabled !== false : props.titleEnabled} />
   </AbsoluteFill>;
 }
 

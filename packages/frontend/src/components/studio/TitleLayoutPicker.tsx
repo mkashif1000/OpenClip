@@ -23,7 +23,7 @@ const still = (name: string) => {
 };
 
 /** One live tile: the real title renderer with this layout and the current colours and font, over a podcast shot. */
-function Tile({ t, layout, index, aspect }: { t: TitleStyle; layout: TitleLayout; index: number; aspect?: number }) {
+export function TitleTile({ t, layout, index, aspect }: { t: TitleStyle; layout: TitleLayout; index: number; aspect?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [W, H] = tileSize(aspect);
   useEffect(() => {
@@ -48,8 +48,14 @@ function Tile({ t, layout, index, aspect }: { t: TitleStyle; layout: TitleLayout
       drawTitleOverlay(ctx, SAMPLE, style, W, H);
     };
     const name = STILLS[index % STILLS.length];
-    void Promise.all([still(name), document.fonts.ready]).then(([img]) => draw(img));
-    return () => { live = false; };
+    // Draw only once the tile is on screen: long lists stay light on slow laptops.
+    const io = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      io.disconnect();
+      void Promise.all([still(name), document.fonts.ready]).then(([img]) => draw(img));
+    }, { rootMargin: '200px' });
+    io.observe(c);
+    return () => { live = false; io.disconnect(); };
   }, [t, layout, index, W, H]);
   return <canvas ref={ref} style={{ width: '100%', aspectRatio: `${W} / ${H}` }} className="block bg-black" aria-hidden="true" />;
 }
@@ -73,7 +79,7 @@ export function TitleLayoutPicker({ t, onPick, aspect, pinFirst }: {
           onClick={() => onPick(l.id === 'block' ? undefined : l.id)}
           className="group min-w-0 text-left focus-visible:outline-none">
           <span data-strip-anchor className={cn('block overflow-hidden rounded-xl ring-1 transition group-focus-visible:ring-2 group-focus-visible:ring-accent', cur === l.id ? 'ring-2 ring-accent' : 'ring-white/[0.08] group-hover:ring-white/30')}>
-            <Tile t={t} layout={l.id} index={i} aspect={aspect} />
+            <TitleTile t={t} layout={l.id} index={i} aspect={aspect} />
           </span>
           <span className={cn('mt-2 block truncate text-xs font-medium', cur === l.id ? 'text-text' : 'text-text-muted')}>{l.label}</span>
         </button>

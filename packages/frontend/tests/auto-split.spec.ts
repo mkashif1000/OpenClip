@@ -7,50 +7,48 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('layout choices persist, enable centred captions and lock during processing', async ({ page }) => {
-  await page.getByText('Framing', { exact: true }).click();
-  const layouts = page.getByRole('group', { name: 'Layouts in your videos' });
+  await page.getByText('Layouts in your videos', { exact: true }).click();
+  const layouts = page.getByRole('group', { name: 'Layouts your videos have' });
   const two = layouts.getByRole('button', { name: /2 people/ });
-  const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
-  const tracking = page.getByRole('checkbox', { name: /Auto-center speaker/ });
+  // The same switches as the brand kit: captions-in-the-middle shows once a split layout is on.
+  const captions = page.getByRole('switch', { name: 'Captions in the middle while split' });
+  const tracking = page.getByRole('switch', { name: /Follow the speaker/ });
   await expect(two).toHaveAttribute('aria-pressed', 'false');
-  await expect(captions).not.toBeChecked();
-  await expect(captions).toBeDisabled();
+  await expect(captions).toHaveCount(0);
   await expect(tracking).not.toBeChecked();
   await two.click();
   await expect(two).toHaveAttribute('aria-pressed', 'true');
-  await expect(captions).toBeEnabled();
-  await captions.check();
+  await captions.click();
+  await expect(captions).toHaveAttribute('aria-checked', 'true');
   await expect(tracking).not.toBeChecked();
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_center_captions)).toBe(true);
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_layouts)).toEqual(['split-2h']);
   await two.click();
-  await expect(captions).toBeDisabled();
-  await expect(captions).toBeChecked();
+  await expect(captions).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_center_captions)).toBe(true);
   await two.click();
   await page.evaluate(() => (window as any).splitFixture.processing(true));
-  await expect(two).toBeDisabled();
-  await expect(captions).toBeDisabled();
+  await expect(page.locator('[aria-disabled="true"]').filter({ has: layouts })).toHaveCount(1);
 });
 
 test('screen share is its own choice and also enables the shared caption switch', async ({ page }) => {
-  await page.getByText('Framing', { exact: true }).click();
-  const layouts = page.getByRole('group', { name: 'Layouts in your videos' });
+  await page.getByText('Layouts in your videos', { exact: true }).click();
+  const layouts = page.getByRole('group', { name: 'Layouts your videos have' });
   const screen = layouts.getByRole('button', { name: /Screen share/ });
   const two = layouts.getByRole('button', { name: /2 people/ });
-  const captions = page.getByRole('checkbox', { name: /Center captions while split/ });
+  const captions = page.getByRole('switch', { name: 'Captions in the middle while split' });
   await expect(screen).toHaveAttribute('aria-pressed', 'false');
   await screen.click();
   await expect(two).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('checkbox', { name: /Auto-center speaker/ })).not.toBeChecked();
-  await expect(captions).toBeEnabled();
-  await captions.check();
+  await expect(page.getByRole('switch', { name: /Follow the speaker/ })).not.toBeChecked();
+  await captions.click();
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_screen_share)).toBe(true);
   await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_layouts)).toEqual(['screen']);
   await two.click(); await screen.click();
-  await expect(captions).toBeEnabled();
+  await expect(captions).toBeVisible();
   await two.click();
-  await expect(captions).toBeDisabled();
-  await expect(captions).toBeChecked();
+  await expect(captions).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async () => (await (window as any).splitFixture.saved()).auto_split_center_captions)).toBe(true);
 });
 
 test('optional real screen-share reference detects inset and full document', async ({ page }, testInfo) => {

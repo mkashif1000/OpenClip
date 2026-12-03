@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { cameraMode, cameraPatch } from '@/lib/camera';
 import { createPortal } from 'react-dom';
 import { X, CheckCircle2, AlertTriangle, Circle, Loader2 } from 'lucide-react';
 import { useStyleStore } from '@/stores/styleStore';
@@ -163,8 +164,8 @@ function QuickSettings() {
         <p className="text-xs font-semibold uppercase tracking-wide text-text-dim">Camera and opening</p>
         <div className={row}>
           {([['off', 'Still'], ['subtle', 'Gentle zooms'], ['punch', 'Punch-ins']] as const).map(([id, label]) => {
-            const cur = e.camera_style === 'punch' ? 'punch' : e.auto_zoom ? 'subtle' : 'off';
-            return <button key={id} type="button" className={chip(cur === id)} onClick={() => set(id === 'off' ? { auto_zoom: false, camera_style: undefined } : id === 'subtle' ? { auto_zoom: true, camera_style: 'subtle' } : { camera_style: 'punch' })}>{label}</button>;
+            const cur = cameraMode(e);
+            return <button key={id} type="button" className={chip(cur === id)} onClick={() => set(cameraPatch(id, e))}>{label}</button>;
           })}
         </div>
         <label className="flex items-center justify-between text-xs text-text-muted">Opening card that grows to full screen

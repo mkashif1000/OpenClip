@@ -122,21 +122,23 @@ export function kitStyles(id: string | undefined, saved: Template[]): StyleConfi
 
 /** Friendly names for the settings people notice. Anything else is grouped. */
 const NAMES: Record<string, string> = {
-  format: 'Aspect ratio', extra_formats: 'Extra sizes', export_res: 'Resolution', video_quality: 'Video quality',
-  clean_audio: 'Enhance audio', clean_noise: 'Enhance audio', clean_voice: 'Enhance audio', normalize_audio: 'Audio level', loudness: 'Audio loudness',
-  broll: 'Auto B-roll', broll_sfx: 'Sound on B-roll cuts', sfx_auto: 'Auto sound effects', sfx_broll: 'Sound on B-roll cuts', sound_effects: 'Sound effects',
-  fade_transitions: 'Auto transitions', broll_transition: 'B-roll transition', broll_transition_out: 'B-roll transition',
-  auto_zoom: 'Auto zoom', camera_style: 'Zoom style', punch_amount: 'Zoom style', push_in: 'Auto zoom',
-  video_filter: 'Colour filter', video_filter_strength: 'Filter strength', video_adjust: 'Colour adjustments', auto_translate: 'Caption translation',
-  auto_layouts: 'Layouts', auto_split_faces: 'Layouts', auto_split_people: 'Layouts', auto_split_screen_share: 'Layouts', auto_split_center_captions: 'Layouts',
+  // The same words as the controls (Auto edits rows, Layout, Music & Sound).
+  format: 'Size', extra_formats: 'Also export as', export_res: 'Resolution', video_quality: 'Encoding', frame_rate: 'Frame rate',
+  clean_audio: 'Clean up the voice', clean_noise: 'Clean up the voice', clean_voice: 'Clean up the voice', normalize_audio: 'Even out loudness', loudness: 'Even out loudness',
+  broll: 'Add B-roll', broll_density: 'Add B-roll', broll_autocrop: 'Frame B-roll on its subject', broll_sfx: 'Sound effects', sfx_auto: 'Sound effects', sfx_broll: 'Sound effects', sound_effects: 'Sound effects',
+  fade_transitions: 'Fade to black', broll_transition: 'B-roll effects', broll_transition_out: 'B-roll effects',
+  auto_zoom: 'Zoom in on moments', camera_style: 'Zoom in on moments', punch_amount: 'Zoom in on moments', push_in: 'Zoom in on moments', reaction_shots: 'Reaction shots',
+  video_filter: 'Colour filter', video_filter_strength: 'Colour filter', video_adjust: 'Colour adjustments', auto_translate: 'Translate',
+  auto_layouts: 'Layouts', auto_split_faces: 'Layouts', auto_split_people: 'Layouts', auto_split_screen_share: 'Layouts', auto_split_center_captions: 'Captions in the middle while split',
   gameplay_cam: 'Gameplay camera', screen_cam: 'Screen share host', cam_box: 'Floating camera box', screen_cam_share: 'Host size', layout_divider: 'Layout divider',
   intro_card: 'Intro', outro_card: 'Outro', intro_text: 'Intro text', intro_seconds: 'Intro length', outro_text: 'Outro text', outro_handle: 'Outro handle', outro_seconds: 'Outro length',
-  frame: 'Background', frame_bg: 'Background colour', music_bed: 'Music bed', music_pick: 'Music choice',
-  remove_silences: 'Remove pauses', silence_level: 'Remove pauses', remove_filler_phrases: 'Remove filler words', pacing: 'Pacing',
-  keyword_highlight: 'Highlighted words', auto_emoji: 'Emoji', censor_captions: 'Censor captions', censor_bleep: 'Bleep swears',
+  frame: 'Layout', frame_bg: 'Frame colour', music_bed: 'Built-in music', music_duck: 'Lower the music while someone talks', music_pick: 'Music choice',
+  remove_silences: 'Speech cleanup', silence_level: 'Speech cleanup', remove_filler_phrases: 'Speech cleanup', pacing: 'No gaps at all',
+  keyword_highlight: 'Highlight key words', auto_emoji: 'Emojis', censor_captions: 'Censor swear words', censor_bleep: 'Censor swear words',
   text_labels: 'Text on the video', caption_watermark: 'Watermark',
-  hook_card: 'Opening card', face_tracking: 'Camera tracking', face_tracking_mode: 'Camera tracking', subject_tracking: 'Subject tracking',
-  auto_hook: 'Auto hook', narrative_clip: 'Multi-section clips',
+  hook_card: 'Opening card', hook_grow: 'Opening card', hook_ease: 'Opening card', hook_title_exit: 'Opening card', hook_caption_y: 'Opening card', hook_seconds: 'Opening card', hook_width: 'Opening card', hook_height: 'Opening card', hook_y: 'Opening card', hook_radius: 'Opening card', hook_bg: 'Opening card',
+  face_tracking: 'Follow the speaker', face_tracking_mode: 'Follow the speaker', subject_tracking: 'Follow things that aren’t faces',
+  auto_hook: 'Auto hook', narrative_clip: 'Join the best parts',
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

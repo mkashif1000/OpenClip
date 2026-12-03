@@ -7,7 +7,7 @@ async function openStudio(page: Page, query = '') {
 
 async function openSection(page: Page, label: string) {
   if (label === 'Templates') {
-    await page.getByRole('button', { name: 'All kits with previews' }).click();
+    await page.getByRole('button', { name: 'All kits with previews' }).first().click();
     return;
   }
   await page.getByRole('navigation', { name: 'Brand kit sections' }).getByRole('button', { name: label, exact: true }).click();
@@ -56,7 +56,7 @@ test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custo
   await expect.poll(async () => (await state(page)).styles.subtitle.font_size).toBe(90);
 
   // KitStatus strip stays visible and shows the project is no longer using kit defaults.
-  await expect(page.getByText(/not the kit’s default settings/)).toBeVisible();
+  await expect(page.getByText(/changed in \d+ place/).first()).toBeVisible();
 
   // Back to presets and save a caption style; it shows under Yours.
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -67,8 +67,8 @@ test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custo
 
   // Title style.
   await openSection(page, 'Text');
-  await page.getByRole('button', { name: /^2\. Style/ }).click();
-  await page.getByRole('button', { name: 'Use title style Neon Pink', exact: true }).click();
+  // Ready-made looks come first, drawn on real shots like the shapes under them.
+  await page.getByRole('radio', { name: 'Use the look Neon Pink', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#EC4899', font_name: 'Russo One' });
 
   // Layout applies to every clip.
@@ -79,12 +79,12 @@ test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custo
 
   // Color & Filters tab replaces old Background label.
   await openSection(page, 'Color & Filters');
-  await expect(page.getByRole('heading', { name: 'Color & Filters' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Filter', exact: true })).toBeVisible();
 
   // Auto edits grouped dropdowns.
   await openSection(page, 'Auto edits');
-  await expect(page.getByText('Hook & story')).toBeVisible();
-  await expect(page.getByText('Camera & visuals')).toBeVisible();
+  await expect(page.getByText('Story', { exact: true })).toBeVisible();
+  await expect(page.getByText('Camera and look', { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('studio-auto-edits.png') });
 
   // Save the whole brand kit, switch to another, then bring it back.

@@ -9,6 +9,7 @@ import { Upload, Loader2, Moon, Sun, Clapperboard, FileCode2, Share2, Palette, T
 import { useProjectStore } from '@/stores/projectStore';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import './landing.css';
+import { shortName } from '@/lib/shortName';
 
 const LandingFeatures = lazy(() => import('./LandingFeatures').then((m) => ({ default: m.LandingFeatures })));
 
@@ -91,7 +92,7 @@ export function LandingPage({ onOpenWorkspace }: Props) {
     setError(null);
     setUploading(true);
     try {
-      await createProject(file.name.replace(/\.[^/.]+$/, '').slice(0, 40) || 'My video');
+      await createProject(shortName(file.name.replace(/\.[^/.]+$/, ''), 60) || 'My video');
       await setFile('video', file);
       onOpenWorkspace();
     } catch (err) {

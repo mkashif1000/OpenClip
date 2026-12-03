@@ -234,6 +234,25 @@ export function remapCaptionsToSegments(
   };
 }
 
+/** Source-time spans (punch-ins) onto the stitched output timeline, like remapCaptionsToSegments. */
+export function remapSpansToSegments<T extends { start: number; end: number }>(
+  spans: T[],
+  segments: Array<{ start: number; end: number }>,
+): T[] {
+  const out: T[] = [];
+  let cursor = 0;
+  for (const seg of segments) {
+    const segDur = Math.max(0, seg.end - seg.start);
+    if (segDur <= 0.01) continue;
+    for (const sp of spans) {
+      const a = Math.max(sp.start, seg.start), b = Math.min(sp.end, seg.end);
+      if (b - a > 0.05) out.push({ ...sp, start: cursor + (a - seg.start), end: cursor + (b - seg.start) });
+    }
+    cursor += segDur;
+  }
+  return out;
+}
+
 export interface MonotonicRun {
   /** Inclusive output frame index. */
   startIdx: number;

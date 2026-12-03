@@ -28,11 +28,14 @@ import { ClipCheckup } from '@/components/edit/ClipCheckup';
 import { BrollPanel } from '@/components/edit/BrollPanel';
 import { SfxPanel, SfxPreviewPlayer, SoundDrop } from '@/components/edit/SfxPanel';
 import { VoiceOverTool } from '@/components/edit/VoiceOverTool';
+import { PunchInsCard } from '@/components/edit/PunchInsCard';
+import { liveSfx } from '@/lib/smartSfx';
 import { TextsTool } from '@/components/edit/TextsTool';
 import { useImageRatio } from '@/lib/useImageRatio';
 import { LowerThirdsTool } from '@/components/edit/LowerThirdsTool';
 import { AutoLayoutSegments, LayoutGlyph } from '@/components/edit/AutoLayoutPanel';
-import { LayoutLookPanel } from '@/components/brandkit/KitPanels';
+import { AutoEditsPanel, ExportHistory, LayoutLookPanel } from '@/components/brandkit/KitPanels';
+import { BrollLookSettings } from '@/components/studio/LayoutPanel';
 import { FollowPicker } from '@/components/edit/FollowPicker';
 import { LayoutEditorModal, type EditableLayout, type Rect01 } from '@/components/edit/LayoutEditorModal';
 import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
@@ -78,7 +81,7 @@ import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { FORMAT_PRESETS, formatAspect, type ClipBroll, type ClipData, type ClipEdits, type ExportSettings, type Template } from '@/types';
 import { cn } from '@/lib/cn';
-import { Switch } from '@/components/ui/choice';
+import { shortName } from '@/lib/shortName';
 
 /** A side column's width (wide screens), kept between visits. */
 function usePanelWidth(key: string, initial: number, min: number, max: number) {
@@ -617,6 +620,47 @@ export function OpusEditorPage() {
     return updateClipEdits(clip.clip_id, patch).catch(console.error);
   }, [clip, updateClipEdits]);
 
+  // Automatic sound effects (brand kit switch): placed once per clip, then they are ordinary sounds you can edit.
+  useEffect(() => {
+    if (!clip || !exportStyles.sfx_auto || clip.edits?.sfxFilled || !clip.entries?.length) return;
+    void import('@/lib/smartSfx').then(({ withSmartSfx }) => updateEdits(withSmartSfx(clip, exportStyles)));
+  }, [clip?.clip_id, exportStyles.sfx_auto, clip?.edits?.sfxFilled]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Automatic B-roll crop: each piece is framed around its subject for the shape it shows in.
+  // Runs again when a piece is replaced or its box changes shape; hand crops are never touched.
+  const brollCropKey = clip?.edits?.brolls?.map((b) => `${b.id}:${b.fileId}:${b.cropAuto ?? ''}:${b.crop ? 1 : 0}:${b.placement ? `${b.placement.w}x${b.placement.h}` : 'full'}`).join('|') ?? '';
+  useEffect(() => {
+    if (!clip?.edits?.brolls?.length || !project?.video_file) return;
+    if (exportStyles.broll_autocrop === false) {
+      // Switched off in the brand kit: take the automatic crops off, keep hand crops.
+      void import('@/lib/smartCrop').then(({ withoutAutoCrops }) => {
+        const off = withoutAutoCrops(clip.edits?.brolls ?? []);
+        if (off) void updateClipEdits(clip.clip_id, { brolls: off });
+      });
+      return;
+    }
+    const dims = computeOutputDims(exportStyles, project.video_file.width, project.video_file.height);
+    const outAspect = dims.width / dims.height;
+    let live = true;
+    void (async () => {
+      const { needsSmartCrop, withSmartCrops } = await import('@/lib/smartCrop');
+      if (!clip.edits!.brolls!.some((b) => needsSmartCrop(b, outAspect))) return;
+      const { opfsReadFile } = await import('@/services/opfs');
+      const done = await withSmartCrops(clip.edits!.brolls!, outAspect, opfsReadFile);
+      if (!live || !done) return;
+      // Merge onto the latest list: only pieces still the same file and still waiting for a crop.
+      const fresh = useClipStore.getState().clips.find((c) => c.clip_id === clip.clip_id)?.edits?.brolls ?? [];
+      const byId = new Map(done.map((b) => [b.id, b]));
+      const next = fresh.map((b) => {
+        const d = byId.get(b.id);
+        return d && d.fileId === b.fileId && needsSmartCrop(b, outAspect) && JSON.stringify(b.placement ?? null) === JSON.stringify(d.placement ?? null)
+          ? { ...b, crop: d.crop, cropAuto: d.cropAuto } : b;
+      });
+      if (next.some((b, i) => b !== fresh[i])) await updateClipEdits(clip.clip_id, { brolls: next });
+    })();
+    return () => { live = false; };
+  }, [clip?.clip_id, brollCropKey, exportStyles.format, exportStyles.width, exportStyles.height, exportStyles.broll_autocrop]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const togglePlay = () => {
     if (!player) return;
     if (isPlaying) player.pause(); else player.play();
@@ -717,7 +761,7 @@ export function OpusEditorPage() {
     if (!file.type.startsWith('video/') && !/\.(mp4|mkv|mov|avi|webm|m4v)$/i.test(file.name)) return;
     setEmptyBusy('Importing video…');
     try {
-      const name = file.name.replace(/\.[^/.]+$/, '').slice(0, 48) || 'Untitled video';
+      const name = shortName(file.name.replace(/\.[^/.]+$/, ''), 60) || 'Untitled video';
       await createProject(name);
       await setFile('video', file, (pct) => setEmptyBusy(`Importing ${Math.round(pct)}%…`));
       const dur = useProjectStore.getState().currentProject?.video_file?.duration ?? 30;
@@ -1550,7 +1594,7 @@ export function OpusEditorPage() {
               </div>
             )}
           </div>
-          <SfxPreviewPlayer sfx={laneClip.edits?.sfx} playhead={playhead} />
+          <SfxPreviewPlayer sfx={liveSfx(laneClip, exportStyles)} playhead={playhead} />
         </section>
 
         {/* Right Active Tool Panel (310px) + Exact 68px 10-Icon OpusClip Tool Rail */}
@@ -1577,24 +1621,20 @@ export function OpusEditorPage() {
                 </button>
               </div>
               <div className="@container min-h-0 flex-1 overflow-y-auto p-3.5">
+                <ExportHistory.Provider value={studioHistory.record}>
                 {railTool === 'ai' && (
                   <div className="space-y-4">
-                    <QuickSwitch
-                      label="Auto hook"
-                      desc="If the opening is slow, the best line is moved to the start."
-                      checked={!!exportStyles.auto_hook}
-                      onChange={(v) => {
-                        setExportSettings({ auto_hook: v || undefined });
+                    <AutoEditsPanel editor={{
+                      onAutoHook: (v) => {
                         if (v && !clip.edits?.hookSegment && !clip.edits?.hookDisabled) {
                           void import('@/lib/clipSegments').then(({ detectAutoHook }) => {
                             const found = detectAutoHook(clip);
                             if (found) void updateEdits({ hookSegment: found });
                           });
                         }
-                      }}
-                    />
-                    {exportStyles.auto_hook && (
-                      <div className="rounded-xl border border-border bg-panel p-2.5 text-xs">
+                      },
+                      hook: (
+                        <div className="rounded-xl border border-border bg-panel p-2.5 text-xs">
                         {clip.edits?.hookSegment && !clip.edits.hookDisabled ? (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-2">
@@ -1632,7 +1672,9 @@ export function OpusEditorPage() {
                           </div>
                         )}
                       </div>
-                    )}
+                      ),
+                      zoom: <PunchInsCard clip={clip} exp={exportStyles} getPlayhead={playhead.get} onSeek={seekToSrcSec} updateEdits={updateEdits} />,
+                    }} />
                     {clip.segments && clip.segments.length > 1 && (
                       <div className="rounded-xl border border-border bg-panel p-2.5 text-xs">
                         <p className="mb-1.5 font-semibold text-text">Stitched narrative ({clip.segments.length} sections)</p>
@@ -1646,11 +1688,6 @@ export function OpusEditorPage() {
                         </ul>
                       </div>
                     )}
-                    <QuickSwitch label="Cut pauses and filler words" desc="Removes silences, “um”, “uh” and stutters." checked={!!exportStyles.remove_silences} onChange={(v) => setExportSettings({ remove_silences: v })} />
-                    <QuickSwitch label="Clean up the voice" desc="Less background noise, a steadier voice." checked={!!exportStyles.clean_audio} onChange={(v) => setExportSettings({ clean_audio: v })} />
-                    <QuickSwitch label="Zoom in on moments" desc="Gentle zooms on key moments." checked={!!exportStyles.auto_zoom} onChange={(v) => setExportSettings({ auto_zoom: v })} />
-                    <QuickSwitch label="Highlight key words" desc="Colours the important words in the captions." checked={!!exportStyles.keyword_highlight} onChange={(v) => setExportSettings({ keyword_highlight: v })} />
-                    <QuickSwitch label="Emojis" desc="An emoji pops above the captions on matching words." checked={!!exportStyles.auto_emoji} onChange={(v) => setExportSettings({ auto_emoji: v })} />
                     <div className="border-t border-white/[0.06] pt-4">
                       <p className="mb-2 text-[13px] font-semibold text-text">Translate or dub the captions</p>
                       <TranslatePanel disabled={isProcessing} />
@@ -1715,25 +1752,8 @@ export function OpusEditorPage() {
 
                 {railTool === 'transitions' && (
                   <div className="space-y-4">
-                    <QuickSwitch label="Fade to black" desc="At the start and end, and a short dip around B-roll." checked={!!exportStyles.fade_transitions} onChange={(v) => setExportSettings({ fade_transitions: v })} />
-                    <div>
-                      <p className="mb-2 text-xs font-medium text-text-muted">Default B-roll transition</p>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {(['cut', 'fade', 'slide', 'zoom', 'wipe', 'pop', 'ink', 'whip', 'flash'] as const).map((tr) => (
-                          <button
-                            key={tr}
-                            type="button"
-                            onClick={() => setExportSettings({ broll_transition: tr })}
-                            className={cn(
-                              'rounded-lg border py-1.5 text-xs font-medium capitalize',
-                              (exportStyles.broll_transition ?? 'fade') === tr ? 'border-accent bg-accent-soft text-text' : 'border-border bg-panel text-text-muted',
-                            )}
-                          >
-                            {tr}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <p className="text-xs leading-5 text-text-dim">For every clip, the same as the brand kit’s B-roll section. A single piece can have its own in the B-roll tool.</p>
+                    <BrollLookSettings history={studioHistory} />
                   </div>
                 )}
 
@@ -1743,7 +1763,7 @@ export function OpusEditorPage() {
                       <ClipTitleEditor key={clip.clip_id} clip={clip} updateEdits={updateEdits} />
                     </ToolSection>
                     <ToolSection id="title-style" title="Title style" hint="Font, colours, size and position · every clip">
-                      <TitlePanel history={studioHistory} clip={clip} />
+                      <TitlePanel history={studioHistory} clip={clip} narrow />
                     </ToolSection>
                     <ToolSection id="texts" title="Texts" hint="Labels, callouts, stats: add as many as you like, each with its own time on screen" defaultOpen>
                       <TextsTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} />
@@ -1781,6 +1801,7 @@ export function OpusEditorPage() {
                     extra={<SoundDrop title="Voice-over"><VoiceOverTool clip={clip} getPlayhead={playhead.get} updateEdits={updateEdits} /></SoundDrop>}
                   />
                 )}
+                </ExportHistory.Provider>
               </div>
             </section>
           )}
@@ -2089,18 +2110,6 @@ const EditPreview = memo(function EditPreview({
     />
   );
 });
-
-function QuickSwitch({ label, desc, checked, onChange }: { label: string; desc: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <span className="block text-[13px] font-medium text-text">{label}</span>
-        <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>
-      </div>
-      <Switch label={label} on={checked} onChange={onChange} />
-    </div>
-  );
-}
 
 function InlineMyLibrary({ onAddAtPlayhead, onOpenFullLibrary }: { onAddAtPlayhead: (item: LibraryItem) => Promise<void>; onOpenFullLibrary: () => void }) {
   const [items, setItems] = useState<LibraryItem[]>([]);

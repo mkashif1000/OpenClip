@@ -7,7 +7,7 @@ import { entrySpeakers } from '@/lib/captionEntries';
 import { buildClipExtras } from '@/lib/clipExtras';
 import { hookOptionsFrom } from '@/lib/hookOptions';
 import { cameraFrom, zoomOn } from '@/lib/camera';
-import { hookCaptionCenter, hookEndSec, hookRectAt } from '@viral-clipper/shared/rendering/hook';
+import { hookCaptionCenter, hookEndSec, hookRectAt, hookTitleMotion } from '@viral-clipper/shared/rendering/hook';
 import { drawClipExtras, hasClipExtras } from '@viral-clipper/shared/rendering/cards';
 import { drawPostFrame, drawPostMediaBorder, frameBackground, isPostFrame, type FrameOptions } from '@viral-clipper/shared/rendering/frames';
 
@@ -142,7 +142,7 @@ export function renderFrame(job: FrameRenderJob): void {
     ctx.fillRect(0, 0, width, height);
     const r = hk.rect;
     const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
-      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter), clip.edits?.zooms) : 1;
     ctx.save();
     ctx.beginPath();
     roundRect(ctx, r.x, r.y, r.w, r.h, r.radius);
@@ -223,7 +223,7 @@ export function renderFrame(job: FrameRenderJob): void {
     // Auto zoom applies to the speaker footage only — B-roll frames pass
     // their own bgZoom (Ken Burns) and are left alone.
     const punch = zoomOn(styleConfig.export) && job.bgZoom === undefined
-      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter)) : 1;
+      ? autoZoomAt(clip.entries || [], keywordSet(clip.keywords, clip.entries || []), ovT, 1, cameraFrom(styleConfig.export, !!faceCenter), clip.edits?.zooms) : 1;
     if (job.videoBand) {
       // Split screen: the speaker fills its band, cropped around the face (no punch-in).
       const by = Math.round(job.videoBand.y * height), bh = Math.round(job.videoBand.h * height);
@@ -284,12 +284,12 @@ export function renderFrame(job: FrameRenderJob): void {
   // On a post card the title is the post text (drawn with the frame).
   // With a hook card the title belongs to the card: it shows with it and slides away as it grows.
   const titleRange = clip.edits?.titleRange;
-  const titleTimeOk = hookOpts && layoutType === 'standard' ? !!hk
+  const titleTimeOk = hookOpts && layoutType === 'standard' && (hk || hookOpts.titleExit !== 'stay') ? !!hk
     : titleRange ? ovT >= titleRange.start && ovT < titleRange.end
     : !titleStyle.show_seconds || relativeTime < titleStyle.show_seconds;
   if (clip.title && titleTimeOk && !(layoutType === 'boxed' && isPostFrame(styleConfig.export?.frame))) {
     const ts = titleStyleFromConfig(scaleTitleConfig(titleStyle, width, height), width, height, clip.edits?.titleColors);
-    if (hk) { ts.offsetY = -hk.p * height * 0.3; ts.alpha = 1 - hk.p; }
+    if (hk) Object.assign(ts, hookTitleMotion(hk.p, height, hookOpts));
     drawTitleOverlay(ctx, styleConfig.export?.censor_captions ? censorText(clip.title) : clip.title, ts, width, height);
   }
 
@@ -319,7 +319,7 @@ export function renderFrame(job: FrameRenderJob): void {
       captionStyle.positionX = 50;
       captionStyle.textAlign = 'center';
     }
-    if (hk) captionStyle.visualCenterY = hookCaptionCenter(hk.rect, hk.p, height - captionStyle.marginV - captionStyle.fontSize * 0.35);
+    if (hk) captionStyle.visualCenterY = hookCaptionCenter(hk.rect, hk.p, height - captionStyle.marginV - captionStyle.fontSize * 0.35, hookOpts);
     drawSubtitleOverlay(ctx, entries, ovT, ovStart, captionStyle, width, height);
   }
 

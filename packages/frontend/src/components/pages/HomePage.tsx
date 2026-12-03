@@ -8,9 +8,10 @@ import { rememberHandle } from '@/services/opfs';
 import { ProjectGrid, byNewest } from './ProjectCard';
 import { cn } from '@/lib/cn';
 import '@/components/import/advanced-import-source.css';
+import { shortName } from '@/lib/shortName';
 
 const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|mkv|mov|avi|webm)$/i.test(f.name);
-const nameOf = (f: File) => f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'New project';
+const nameOf = (f: File) => shortName(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '), 80) || 'New project';
 
 /** A project for this video: the open one if it has no video yet, else a new one. */
 async function projectFor(file: File) {

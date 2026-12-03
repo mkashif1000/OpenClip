@@ -2,11 +2,13 @@ import { sfxDurSec } from '@/lib/sfxSounds';
 import { MusicPanel } from '@/components/music/MusicPanel';
 import { ClipMusicSettings } from '@/components/music/ClipMusicSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search, RefreshCw } from 'lucide-react';
+import { AudioLines, ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search, RefreshCw } from 'lucide-react';
 import type { ClipData, ClipEdits } from '@/types';
 import type { Playhead } from '@/lib/playhead';
 import { QUICK_PICKS, warmSfx, addUserSfx, loadSfxCatalog, playSfx, removeUserSfx, sfxLabel, sfxSyncSec, userSfx, type SfxCatalog, type UserSfx } from '@/lib/sfxSounds';
 import { cn } from '@/lib/cn';
+import { useStyleStore } from '@/stores/styleStore';
+import { withSmartSfx } from '@/lib/smartSfx';
 
 type Placed = NonNullable<ClipEdits['sfx']>[number];
 
@@ -62,6 +64,8 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
     return catalog.sounds.filter((e) => e.cat === cat);
   }, [catalog, cat, query]);
   const placed = [...(clip.edits?.sfx ?? [])].sort((a, b) => a.at - b.at);
+  const exp = useStyleStore((s) => s.styles.export);
+  const autoCount = placed.filter((p) => p.auto).length;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -141,6 +145,21 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
         </div>
       )}
       <SoundDrop title={`In this clip (${placed.length})`} open>
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-white/[.03] px-2.5 py-2 text-xs ring-1 ring-white/[.07]">
+          <span className="min-w-0 text-text-muted">
+            {clip.edits?.sfxFilled ? `${autoCount} picked to fit what’s said` : 'Sounds that fit what’s said: money, a win, a mistake, a big number, zooms.'}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            {autoCount > 0 && (
+              <button type="button" onClick={() => { const own = (clip.edits?.sfx ?? []).filter((x) => !x.auto); void updateEdits({ sfx: own.length ? own : undefined, sfxFilled: true }); }}
+                className="rounded-md px-2 py-1 text-[11px] text-text-muted hover:bg-white/10 hover:text-text">Remove them</button>
+            )}
+            <button type="button" onClick={() => void updateEdits(withSmartSfx(clip, exp))}
+              className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-text hover:bg-white/15">
+              <AudioLines className="h-3 w-3" aria-hidden="true" /> {clip.edits?.sfxFilled ? 'Pick again' : 'Add automatically'}
+            </button>
+          </div>
+        </div>
         {!placed.length ? (
           <p className="text-xs leading-5 text-text-dim">Move the playhead to the moment a sound should hit, then tap Add: its hit lands right there. Sounds play in the preview and go into the export, set a little under the voice. The original audio is untouched.</p>
         ) : (
@@ -153,7 +172,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
                 className={cn('rounded-lg px-2.5 py-2 ring-1', on ? 'bg-amber-500/10 ring-accent/60' : 'bg-white/[.04] ring-white/[.08]')}>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => { onSelect?.(on ? null : p.id); onSeek(p.at); }} className="min-w-0 flex-1 text-left" title="Select and jump here">
-                    <span className="block truncate text-xs font-medium text-text">{sfxLabel(p.sound)}{p.brollId && <span className="ml-1.5 rounded bg-white/10 px-1 text-[10px] font-normal text-text-muted">B-roll {p.edge === 'out' ? 'out' : 'in'}</span>}</span>
+                    <span className="block truncate text-xs font-medium text-text">{sfxLabel(p.sound)}{p.brollId && <span className="ml-1.5 rounded bg-white/10 px-1 text-[10px] font-normal text-text-muted">B-roll {p.edge === 'out' ? 'out' : 'in'}</span>}{p.auto && <span className="ml-1.5 rounded bg-white/10 px-1 text-[10px] font-normal text-text-muted">Automatic</span>}</span>
                     <span className="font-mono text-xs text-text-dim">{fmt(p.at - clip.start_time)}</span>
                   </button>
                   <button type="button" onClick={() => void playSfx(p.sound, p.volume ?? 1, 0, p.fadeIn ?? 0, p.fadeOut ?? 0)} aria-label={`Hear ${sfxLabel(p.sound)}`} className="rounded-md p-1.5 text-text-muted hover:bg-white/10 hover:text-text"><Play className="h-3.5 w-3.5" /></button>

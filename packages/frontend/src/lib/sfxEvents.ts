@@ -1,5 +1,7 @@
 import type { ClipData, StyleConfig } from '@/types';
-import { autoZoomAt, keywordSet, normWord } from '@viral-clipper/shared/rendering/captionExtras';
+import { normWord } from '@viral-clipper/shared/rendering/captionExtras';
+import { zoomOn } from '@/lib/camera';
+import { punchIns } from '@/lib/punchIns';
 import { timeToSeconds } from '@viral-clipper/shared/utils';
 
 /**
@@ -32,15 +34,13 @@ export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ sta
       }
     }
   }
-  if (exp.auto_zoom) {
-    const keys = keywordSet(clip.keywords, clip.entries);
-    let prev = 1;
-    for (const e of clip.entries) {
-      const t = timeToSeconds(e.start) + 0.2;
-      const z = autoZoomAt(clip.entries, keys, t);
-      // The punch-in eases out over 0.12 s: its fastest point is right at the start.
-      if (z > prev + 0.05) { const o = toOut(timeToSeconds(e.start) + 0.03); if (o != null) out.push({ t: o, kind: 'zoom' }); }
-      prev = z;
+  if (zoomOn(exp)) {
+    // A whoosh where the camera moves in: the same punch-ins the picture uses (edited or automatic).
+    const wins = punchIns(clip, exp);
+    for (let i = 0; i < wins.length; i++) {
+      const w = wins[i], before = wins[i - 1];
+      const prev = before && w.start - before.end < 0.05 ? before.amount : 1;
+      if (w.amount > prev + 0.05) { const o = toOut(w.start + 0.03); if (o != null) out.push({ t: o, kind: 'zoom' }); }
     }
   }
   return out.sort((x, y) => x.t - y.t);
