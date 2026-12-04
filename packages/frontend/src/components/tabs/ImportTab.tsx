@@ -252,7 +252,10 @@ function Summary({ t }: { t: Transcription }) {
     ['Captions', styles.subtitle?.enabled === false ? 'Off' : 'On', 'setup-captions'],
     ['Text on screen', styles.title?.enabled === false ? 'Off' : 'On', 'setup-text'],
     ['Auto edits', autoEdits ? `${autoEdits} on` : 'None', 'setup-auto'],
-    ['Transcript', t.engine === 'assemblyai' ? 'AssemblyAI' : `${t.speechModel.name}, here`, 'setup-transcript'],
+    // No word timeline means the transcript came from subtitles (the video's own or an uploaded SRT), not from transcribing.
+    ['Transcript', project?.srt_file && !project.whisper_words
+      ? (project.srt_file.filename?.startsWith('Video subtitles') ? 'The video’s subtitles' : 'Uploaded subtitles')
+      : t.engine === 'assemblyai' ? 'AssemblyAI' : `${t.speechModel.name}, here`, 'setup-transcript'],
   ];
   return (
     <dl className="-mx-2 mb-5 mt-3">

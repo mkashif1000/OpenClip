@@ -64,3 +64,29 @@ export async function transcribeProject(project: Project, opts: {
   await dbUpdateProject(pid, updates);
   return updates;
 }
+
+/**
+ * Use a video's own subtitles (from YouTube etc., via OpenClip Helper) as the project's transcript, so
+ * transcription is skipped. There are no word times: features that need them spread each line over its words.
+ */
+export async function attachSubtitleTranscript(projectId: string, cues: Array<{ start: number; end: number; text: string }>, info: { lang: string; automatic: boolean }): Promise<Partial<Project>> {
+  const two = (n: number, w = 2) => String(n).padStart(w, '0');
+  const time = (sec: number) => {
+    const ms = Math.max(0, Math.round(sec * 1000));
+    return `${two(Math.floor(ms / 3600000))}:${two(Math.floor((ms % 3600000) / 60000))}:${two(Math.floor((ms % 60000) / 1000))},${two(ms % 1000, 3)}`;
+  };
+  const srtText = cues.filter((c) => c.text.trim()).map((c, k) => `${k + 1}\n${time(c.start)} --> ${time(c.end)}\n${c.text.trim()}\n`).join('\n');
+  if (!srtText) throw new Error('The subtitles were empty.');
+  const label = `Video subtitles (${info.lang}${info.automatic ? ', automatic' : ''}).srt`;
+  const bytes = new TextEncoder().encode(srtText);
+  const { opfsWriteBytes } = await import('./opfs');
+  const { dbRegisterFile, dbUpdateProject } = await import('./db');
+  const srtId = `${projectId}_srt_whisper`;
+  await opfsWriteBytes(srtId, bytes);
+  (await import('./wordTimeline')).clearWordTimelineCache();
+  await dbRegisterFile({ file_id: srtId, filename: label, file_type: 'srt', size_bytes: bytes.length, opfs_id: srtId, project_id: projectId });
+  // No word file: an older one would otherwise win over these subtitles.
+  const updates: Partial<Project> = { srt_file: { file_id: srtId, filename: label, file_type: 'srt', size_bytes: bytes.length, path: srtId }, whisper_words: null };
+  await dbUpdateProject(projectId, updates);
+  return updates;
+}

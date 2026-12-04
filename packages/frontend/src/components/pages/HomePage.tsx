@@ -114,6 +114,7 @@ export function HomePage() {
               : <Link2 className="home-bar-icon" aria-hidden />}
             placeholder={dragging ? 'Drop to start a project' : 'Paste a link or drop a video'}
             submitLabel="Get video"
+            progressTarget="home-link-progress"
             idleAction={(
               <button id="home-upload" type="button" onClick={choose} disabled={busy} className="home-bar-action" aria-label="Upload video">
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Upload className="h-4 w-4" strokeWidth={2.2} aria-hidden />}
@@ -137,6 +138,8 @@ export function HomePage() {
             </div>
           )}
         </div>
+        {/* The link download shows here, in its own box under the bar. */}
+        <div id="home-link-progress" className="w-full" />
 
         <ClipStrip />
 
