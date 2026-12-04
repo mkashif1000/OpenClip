@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import { musicLabel, useResolvedMusic } from '@/lib/music';
 import {
   ArrowLeft, Undo2, Redo2, ImageDown, Save, Download, ChevronDown, Settings,
   Play, Pause, SkipBack, SkipForward, Eye, EyeOff, Upload, HardDrive,
@@ -7,7 +8,10 @@ import {
   CheckCircle2, FileCode2, LayoutGrid, PanelBottomClose, PanelBottomOpen,
   Pencil, RotateCcw, Copy, CopyPlus, SlidersHorizontal,
   Crosshair, Scissors,
+  Gauge,
 } from 'lucide-react';
+import { SpeedPanel } from '@/components/edit/SpeedPanel';
+import { speedFn } from '@/lib/clipSpeed';
 import { useUIStore } from '@/stores/uiStore';
 import { LibraryManager } from '@/components/broll/BrollLibrary';
 import { useProjectStore } from '@/stores/projectStore';
@@ -68,7 +72,6 @@ import { musicRangeOf, titleRangeOf } from '@/lib/musicPlan';
 import { setLibraryAdder } from '@/lib/libraryAdd';
 import { onNav, takeNav } from '@/lib/navigate';
 import { savedTemplates } from '@/lib/applyTemplate';
-import { MUSIC_BEDS, musicBedUrl } from '@/data/musicBeds';
 import { TITLE_LOOKS } from '@/data/titleLooks';
 import { FACE_MODEL } from '@/services/modelManager';
 import { loadLibrary, onLibraryChange, type LibraryItem } from '@/services/brollLibrary';
@@ -167,6 +170,7 @@ type RailToolId =
   | 'brand'
   | 'broll'
   | 'transitions'
+  | 'speed'
   | 'text'
   | 'graphics'
   | 'audio';
@@ -178,6 +182,7 @@ const RIGHT_RAIL: Array<{ id: RailToolId; label: string; icon: React.ElementType
   { id: 'brand', label: 'Brand kit', icon: Palette },
   { id: 'broll', label: 'B-roll', icon: Film },
   { id: 'transitions', label: 'Transitions', icon: Shuffle },
+  { id: 'speed', label: 'Speed', icon: Gauge },
   { id: 'text', label: 'Text', icon: Type },
   { id: 'graphics', label: 'Graphics', icon: SunMedium },
   { id: 'audio', label: 'Audio', icon: Volume2 },
@@ -353,10 +358,8 @@ export function OpusEditorPage() {
 
   // Clip media URLs
   const clipMusic = clip?.edits?.musicTrack;
-  const selectedTrack = clipMusic === 'none'
-    ? null
-    : ((clipMusic ? (project?.music_tracks ?? []).find((t) => t.path === clipMusic) : undefined)
-      ?? (project?.music_tracks ?? []).find((t) => t.selected) ?? null);
+  const resolvedMusic = useResolvedMusic(exportStyles, project?.music_tracks, clipMusic, clip?.clip_id);
+  const selectedTrack = resolvedMusic.kind === 'track' ? resolvedMusic.track : null;
   const musicBlobUrl = useOpfsUrl(selectedTrack?.path ?? null);
   const logoBlobUrl = useOpfsUrl(project?.logo_config?.file_id ?? null);
   const logoRatio = useImageRatio(logoBlobUrl);
@@ -536,6 +539,11 @@ export function OpusEditorPage() {
     return out;
   }, [clip?.start_time, clip?.end_time, JSON.stringify(activeCuts)]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Speed: the preview plays at the clip's speed at the playhead (the sound keeps its pitch).
+  const speedRef = useRef<((s: number) => number) | null>(null);
+  speedRef.current = clip ? speedFn(clip) : null;
+  const [previewRate, setPreviewRate] = useState(1);
+  const rateRef = useRef(1);
   const cutsRef = useRef(cutInfo.ranges);
   cutsRef.current = previewCutsOn ? cutInfo.ranges : (clip?.edits?.cutRanges ?? []);
 
@@ -543,6 +551,8 @@ export function OpusEditorPage() {
     if (!player || !clip) return;
     const onFrame = (e: { detail: { frame: number } }) => {
       const srcSec = clip.start_time + e.detail.frame / PREVIEW_FPS;
+      const want = speedRef.current ? Math.round(speedRef.current(srcSec) * 20) / 20 : 1;
+      if (want !== rateRef.current) { rateRef.current = want; setPreviewRate(want); }
       if (stopAtRef.current != null && srcSec >= stopAtRef.current) {
         stopAtRef.current = null;
         player.pause();
@@ -623,7 +633,7 @@ export function OpusEditorPage() {
   // Automatic sound effects (brand kit switch): placed once per clip, then they are ordinary sounds you can edit.
   useEffect(() => {
     if (!clip || !exportStyles.sfx_auto || clip.edits?.sfxFilled || !clip.entries?.length) return;
-    void import('@/lib/smartSfx').then(({ withSmartSfx }) => updateEdits(withSmartSfx(clip, exportStyles)));
+    void import('@/lib/smartSfx').then(({ withSmartSfx }) => updateEdits(withSmartSfx(clip, exportStyles, { title: useStyleStore.getState().styles.title.enabled !== false && !!clip.title })));
   }, [clip?.clip_id, exportStyles.sfx_auto, clip?.edits?.sfxFilled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Automatic B-roll crop: each piece is framed around its subject for the shape it shows in.
@@ -1536,8 +1546,8 @@ export function OpusEditorPage() {
                   videoUrl={videoUrl}
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
-                  musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (clip.edits?.musicTrack === 'none' ? null : musicBedUrl(exportStyles.music_bed))}
-                  musicVolume={selectedTrack?.volume ?? (exportStyles.music_bed ? exportStyles.music_bed_volume ?? 0.14 : undefined)}
+                  musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (resolvedMusic.kind === 'builtin' ? resolvedMusic.url : null)}
+                  musicVolume={resolvedMusic.kind === 'none' ? undefined : resolvedMusic.volume}
                   logoSrc={logoBlobUrl}
                   logo={project.logo_config}
                   brollUrls={brollUrls}
@@ -1545,6 +1555,7 @@ export function OpusEditorPage() {
                   sourceAspect={project.video_file.width && project.video_file.height ? project.video_file.width / project.video_file.height : undefined}
                   onPlayer={setPlayer}
                   wordTimes={captionWordTimes}
+                  playbackRate={previewRate}
                 />
                 {!isPlaying && (
                   <LivePlayhead playhead={playhead}>
@@ -1774,6 +1785,10 @@ export function OpusEditorPage() {
                   </div>
                 )}
 
+                {railTool === 'speed' && (
+                  <SpeedPanel clip={clip} updateEdits={updateEdits} getPlayhead={playhead.get} />
+                )}
+
                 {railTool === 'graphics' && (
                   <div className="space-y-4">
                     <ColorPanel history={studioHistory} />
@@ -1953,7 +1968,7 @@ export function OpusEditorPage() {
                   },
                 })}
                 onOpenMusic={() => { setRailTool('audio'); setReplaceReq({ kind: 'music-open', n: Date.now() }); }}
-                musicLabel={selectedTrack?.filename ?? (exportStyles.music_bed && clip.edits?.musicTrack !== 'none' ? `${MUSIC_BEDS.find((b) => b.id === exportStyles.music_bed)?.name ?? 'Music'} (template)` : null)}
+                musicLabel={musicLabel(resolvedMusic)}
                 logoLabel={project.logo_config?.filename ?? null}
                 transcriptWords={words}
                 brollUrls={brollUrls}
@@ -2025,8 +2040,9 @@ export function OpusEditorPage() {
 
 // ─── Memoized Remotion Preview (zero re-renders on playhead ticks) ──────────
 const EditPreview = memo(function EditPreview({
-  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, sourceAspect, onPlayer, wordTimes, keeps, videoOffsetSec,
+  clip, videoUrl, width, height, musicSrc, musicVolume, logoSrc, logo, brollUrls, box, sourceAspect, onPlayer, wordTimes, keeps, videoOffsetSec, playbackRate,
 }: {
+  playbackRate?: number;
   videoOffsetSec?: number;
   keeps?: Array<{ start: number; end: number }> | null;
   wordTimes?: Array<Array<[number, number]> | null>;
@@ -2074,6 +2090,7 @@ const EditPreview = memo(function EditPreview({
   return (
     <RemotionPreview
       playerRef={onPlayer}
+      playbackRate={playbackRate}
       overrideLook={look}
       wordTimes={wordTimes}
       keeps={keeps}

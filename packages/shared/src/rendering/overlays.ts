@@ -1,5 +1,5 @@
 import { recordDrawn } from './drawnBounds';
-import { drawLookCaption, type CaptionActive, type CaptionEntrance } from './captionLook';
+import { drawLookCaption, type CaptionActive, type CaptionEntrance, type CaptionEmphasis, type EmphasisLook } from './captionLook';
 import type { SubtitleEntry } from '../types/index';
 import { fontStack, heavyWeight, isSingleWeightFont } from './fonts';
 import { roundRect } from './geometry';
@@ -448,6 +448,13 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   wordBg?: boolean;
   spokenColor?: string;
   tilt?: number;
+  emphasis?: CaptionEmphasis;
+  emphasisScale?: number;
+  emphasisLooks?: EmphasisLook[];
+  /** Over full-screen B-roll: the same captions, or small plain subtitles. */
+  brollCaptions?: 'same' | 'plain';
+  /** Full-screen B-roll on the clip's timeline (seconds from the clip start), attached at render time. */
+  brollRanges?: Array<{ start: number; end: number }>;
   /** A fixed name under the captions ("JULIAN DOREY"), shown the whole clip. */
   tagText?: string;
   tagColor?: string;
@@ -478,6 +485,16 @@ function drawCaptionTag(ctx: CanvasRenderingContext2D | OffscreenCanvasRendering
   ctx.fillStyle = style.tagColor ?? '#D4D4D4';
   ctx.fillText(text, width * ((style.positionX ?? 50) / 100), baseline + size * 0.35 + size);
   ctx.restore();
+}
+
+/** Small plain subtitles: the whole line at once, sentence case, no emphasis or word effects. */
+export function plainCaptionStyle(style: SubtitleStyle): SubtitleStyle {
+  return {
+    ...style,
+    emphasis: 'none', wordsPerPage: 0, reveal: 'page', entrance: 'fade', activeStyle: 'none', activeScale: 1,
+    textCase: 'original', fontSize: style.fontSize * 0.78, maxWidthPct: Math.min(style.maxWidthPct ?? 80, 72),
+    bgOpacity: 0, wordBg: false, tilt: 0, upcomingOpacity: undefined, spokenColor: undefined,
+  };
 }
 
 export function drawSubtitleOverlay(
@@ -535,10 +552,17 @@ export function drawSubtitleOverlay(
   }
 
   if (style.preset === 'look') {
+    // Over full-screen B-roll, a line can switch to small plain subtitles. It is
+    // decided once per line (by when it starts), so a line never changes style midway.
+    if (style.brollCaptions === 'plain' && style.brollRanges?.some((r) => entryStart >= r.start - 0.05 && entryStart < r.end)) {
+      style = plainCaptionStyle(style);
+    }
     const keysL = style.keywordHighlight ? keywordSet(style.keywords, entries) : null;
+    const keysE = style.emphasis === 'keyword' ? keywordSet(style.keywords, entries) : null;
     drawLookCaption(ctx, {
       words: style.censor ? words.map(censorWord) : words,
       isKeyword: keysL ? (i) => keysL.has(normWord(words[i])) : undefined,
+      isEmphasisKeyword: keysE ? (i) => keysE.has(normWord(words[i])) : undefined,
       slots: wordSlots, relTime, entryEnd, style, width, height: _height,
       afterDraw: (cx, topY) => drawCaptionEmoji(ctx, words, wordSlots, relTime, style, cx, topY),
     });

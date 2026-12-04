@@ -60,8 +60,10 @@ export async function saveBrandKit(name: string, existingId?: string): Promise<T
     try { logo = { ...activeLogo, file_id: await copyForKit(activeLogo.file_id, kitId, 'logo') }; }
     catch { logo = prev?.kit?.logo ?? null; }
   }
+  // With a playlist the kit points at it (live from the library); otherwise it keeps copies of the tracks.
+  const usesPlaylist = !!styles.export.music_playlist;
   const music: MusicTrack[] = [];
-  for (const [i, t] of activeMusic.entries()) {
+  if (!usesPlaylist) for (const [i, t] of activeMusic.entries()) {
     try { music.push({ ...t, path: await copyForKit(t.path, kitId, `music${i}`) }); } catch { /* file gone */ }
   }
 
@@ -74,15 +76,15 @@ export async function saveBrandKit(name: string, existingId?: string): Promise<T
     region_crops: first?.regionCrops,
     layout_range: first?.layoutRange ?? null,
     ...(first?.pipConfig ? { pip_config: first.pipConfig } : {}),
-    kit: { logo, music },
+    kit: { logo, ...(usesPlaylist ? {} : { music }) },
   };
   await dbSaveTemplate(t);
   useStyleStore.getState().setExportSettings({ applied_template: `saved:${kitId}` });
   // Keep active project/draft media aligned with the kit's stored copies so KitStatus matches immediately.
   useStyleStore.getState().setDraftLogo(logo);
-  useStyleStore.getState().setDraftMusic(music);
+  if (!usesPlaylist) useStyleStore.getState().setDraftMusic(music);
   if (project) {
-    await useProjectStore.getState().updateCurrentProject({ logo_config: logo ?? undefined, music_tracks: music });
+    await useProjectStore.getState().updateCurrentProject({ logo_config: logo ?? undefined, ...(usesPlaylist ? {} : { music_tracks: music }) });
   }
   rememberTemplate(`saved:${kitId}`);
   window.dispatchEvent(new Event('openclip:templates-changed'));
@@ -132,11 +134,11 @@ const NAMES: Record<string, string> = {
   auto_layouts: 'Layouts', auto_split_faces: 'Layouts', auto_split_people: 'Layouts', auto_split_screen_share: 'Layouts', auto_split_center_captions: 'Captions in the middle while split',
   gameplay_cam: 'Gameplay camera', screen_cam: 'Screen share host', cam_box: 'Floating camera box', screen_cam_share: 'Host size', layout_divider: 'Layout divider',
   intro_card: 'Intro', outro_card: 'Outro', intro_text: 'Intro text', intro_seconds: 'Intro length', outro_text: 'Outro text', outro_handle: 'Outro handle', outro_seconds: 'Outro length',
-  frame: 'Layout', frame_bg: 'Frame colour', music_bed: 'Built-in music', music_duck: 'Lower the music while someone talks', music_pick: 'Music choice',
+  frame: 'Video in a frame', frame_bg: 'Video in a frame', music_bed: 'Music', music_beds: 'Music', music_bed_volume: 'Music', music_off: 'Music', music_source: 'Music', music_playlist: 'Music', music_duck: 'Lower the music while someone talks', music_pick: 'Music choice',
   remove_silences: 'Speech cleanup', silence_level: 'Speech cleanup', remove_filler_phrases: 'Speech cleanup', pacing: 'No gaps at all',
   keyword_highlight: 'Highlight key words', auto_emoji: 'Emojis', censor_captions: 'Censor swear words', censor_bleep: 'Censor swear words',
   text_labels: 'Text on the video', caption_watermark: 'Watermark',
-  hook_card: 'Opening card', hook_grow: 'Opening card', hook_ease: 'Opening card', hook_title_exit: 'Opening card', hook_caption_y: 'Opening card', hook_seconds: 'Opening card', hook_width: 'Opening card', hook_height: 'Opening card', hook_y: 'Opening card', hook_radius: 'Opening card', hook_bg: 'Opening card',
+  hook_card: 'Video in a frame', hook_grow: 'Video in a frame', hook_ease: 'Video in a frame', hook_title_exit: 'Video in a frame', hook_caption_y: 'Video in a frame', hook_seconds: 'Video in a frame', hook_width: 'Video in a frame', hook_height: 'Video in a frame', hook_y: 'Video in a frame', hook_radius: 'Video in a frame', hook_bg: 'Video in a frame',
   face_tracking: 'Follow the speaker', face_tracking_mode: 'Follow the speaker', subject_tracking: 'Follow things that aren’t faces',
   auto_hook: 'Auto hook', narrative_clip: 'Join the best parts',
 };
@@ -171,11 +173,12 @@ export function kitChanges(current: StyleConfig, kit: StyleConfig, full: boolean
     if (k === 'width' || k === 'height') continue;
     const a = k === 'frame' ? exp[k] ?? 'none' : exp[k];
     const b = k === 'frame' ? kexp[k] ?? 'none' : kexp[k];
-    if (!same(a, b)) out.add(NAMES[k] ?? (k.startsWith('box_') || k.startsWith('hook_') ? 'Video frame' : k.startsWith('card_') ? 'Intro and outro' : 'Other settings'));
+    if (!same(a, b)) out.add(NAMES[k] ?? (k.startsWith('box_') || k.startsWith('hook_') ? 'Video in a frame' : k.startsWith('card_') ? 'Intro and outro' : 'Other settings'));
   }
   if (full && media) {
     if (!same(media.currentLogo ?? null, media.kitLogo ?? null)) out.add('Logo');
-    if (!same(media.currentMusic ?? [], media.kitMusic ?? [])) out.add('Background music');
+    // A kit that uses a playlist keeps no tracks of its own: the playlist is compared as a setting.
+    if (!current.export.music_playlist && !kit.export.music_playlist && !same(media.currentMusic ?? [], media.kitMusic ?? [])) out.add('Background music');
   }
   return [...out];
 }

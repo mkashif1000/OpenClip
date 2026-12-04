@@ -5,7 +5,7 @@
  * big Brand kit button with the kits as small cards, and the clipping card.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Upload, Loader2, Palette, Plus, Ban } from 'lucide-react';
 import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
@@ -21,11 +21,12 @@ import { ImportFileButton, ImportFeedback, useFileImport, VIDEO_ACCEPT } from '@
 import { applyBrandKit } from '@/lib/brandKit';
 import { savedTemplates, appliedTemplateInfo } from '@/lib/applyTemplate';
 import { AUTO_LAYOUT_OPTIONS, autoLayoutChoices, autoLayoutPatch } from '@/lib/autoLayouts';
-import { GENRES, useClipFindPrefs } from '@/lib/clipFindPrefs';
+import { useClipFindPrefs } from '@/lib/clipFindPrefs';
 import { ClipChoices } from '@/components/import/ClipChoices';
 import { goTo } from '@/lib/navigate';
 import { FORMAT_PRESETS, formatAspect, type ExportSettings, type Template } from '@/types';
 import { cn } from '@/lib/cn';
+import { LayoutTile, Tick, PIC } from '@/components/layout/LayoutTile';
 
 const fmt = (s: number) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
@@ -117,8 +118,6 @@ export function VideoBox({ language, onLanguage, disabled, showSrt, transcriptOn
   transcriptOnly?: boolean;
 }) {
   const file = useProjectStore((s) => s.currentProject?.video_file);
-  const genre = useClipFindPrefs((s) => s.genre);
-  const setGenre = useClipFindPrefs((s) => s.setGenre);
   const state = useFileImport(VIDEO_ACCEPT, 'video', async () => { /* useFileImport stores it */ });
   const [dragging, setDragging] = useState(false);
   const dur = file?.duration ?? 0;
@@ -146,7 +145,6 @@ export function VideoBox({ language, onLanguage, disabled, showSrt, transcriptOn
         </button>
         <div className="absolute inset-x-1.5 bottom-1 flex min-w-0 items-center gap-1">
           <MenuButton tone="video" label="Language" value={language} onChange={onLanguage} disabled={disabled} options={SPEECH_LANGUAGES} />
-          {!transcriptOnly && <MenuButton tone="video" label="Genre" value={genre} onChange={setGenre} disabled={disabled} options={GENRES.map((g) => ({ value: g.id, label: g.label }))} />}
         </div>
        </div>
         <p className="mt-2 truncate px-0.5 text-xs text-text-dim" title={file.filename}>{file.filename}</p>
@@ -347,53 +345,6 @@ function LayoutButton() {
         </div>
       )}
     </div>
-  );
-}
-
-function Tick() {
-  return (
-    <span aria-hidden className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[#1a1408] shadow">
-      <Check className="h-3 w-3" strokeWidth={3} />
-    </span>
-  );
-}
-
-const PIC = (name: string) => `/layouts/${name}.webp`;
-
-/** A layout, drawn with stills from real podcasts (see public/layouts/CREDITS.md). */
-function LayoutTile({ id, label, hint, on, onClick, radio }: {
-  id: string; label: string; hint?: string; on: boolean; onClick: () => void; radio?: boolean;
-}) {
-  const img = (name: string, pos = '50% 30%', contain = false) => (
-    <img src={PIC(name)} alt="" loading="lazy" draggable={false} className={cn('h-full w-full', contain ? 'object-contain' : 'object-cover')} style={{ objectPosition: pos }} />
-  );
-  const pane = (name: string, pos?: string) => <div className="min-h-0 min-w-0 overflow-hidden">{img(name, pos)}</div>;
-  let pic: ReactNode;
-  switch (id) {
-    case 'fill': pic = img('host-a'); break;
-    case 'fit': pic = (
-      <div className="relative h-full w-full">
-        <div className="absolute inset-0 scale-125 opacity-70 blur-[3px]">{img('wide', '50% 50%')}</div>
-        <div className="absolute inset-x-0 top-1/2 aspect-video -translate-y-1/2">{img('wide', '50% 50%')}</div>
-      </div>
-    ); break;
-    case 'split-2h': pic = <div className="grid h-full grid-rows-2 gap-px bg-black">{pane('host-a')}{pane('host-b')}</div>; break;
-    case 'split-3': pic = <div className="grid h-full grid-rows-2 gap-px bg-black">{pane('host-a')}<div className="grid min-h-0 grid-cols-2 gap-px">{pane('host-b')}{pane('host-c')}</div></div>; break;
-    case 'split-4': pic = <div className="grid h-full grid-cols-2 grid-rows-2 gap-px bg-black">{pane('host-a')}{pane('host-b')}{pane('host-c')}{pane('host-d')}</div>; break;
-    case 'screen': pic = <div className="grid h-full grid-rows-[45%_1fr] gap-px bg-black"><div className="flex min-h-0 items-center bg-[#0d0f13]">{img('screen', '50% 50%', true)}</div>{pane('host-c')}</div>; break;
-    case 'gameplay': pic = <div className="grid h-full grid-rows-[38%_1fr] gap-px bg-black">{pane('host-c')}{pane('game', '50% 50%')}</div>; break;
-    default: pic = img('host-a');
-  }
-  return (
-    <button type="button" role={radio ? 'radio' : undefined} aria-checked={radio ? on : undefined} aria-pressed={radio ? undefined : on} title={hint} onClick={onClick}
-      className="group flex min-w-0 flex-col items-center gap-1.5 focus-visible:outline-none">
-      <span className={cn('relative block aspect-[9/16] w-full overflow-hidden rounded-lg bg-input transition',
-        on ? 'ring-2 ring-accent' : 'opacity-75 ring-1 ring-white/[0.1] group-hover:opacity-100', 'group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-accent')}>
-        {pic}
-        {on && <Tick />}
-      </span>
-      <span className={cn('w-full truncate text-center text-[11px] font-medium', on ? 'text-text' : 'text-text-muted')}>{label}</span>
-    </button>
   );
 }
 

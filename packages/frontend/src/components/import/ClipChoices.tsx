@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/cn';
 import { useProjectStore } from '@/stores/projectStore';
 import { COUNT_PRESETS, LENGTH_PRESETS, autoClipCount, useClipFindPrefs } from '@/lib/clipFindPrefs';
+import { ContentTypeChoice } from './ContentTypeChoice';
 
 /** A row of choices; one is picked. Large enough to tap on a phone. */
 function ChoiceRow<T extends string | number>({ label, value, options, onPick }: {
@@ -73,6 +74,7 @@ export function ClipChoices({ disabled }: { disabled?: boolean }) {
 
   return (
     <fieldset className="clip-choices" disabled={disabled}>
+      <ContentTypeChoice disabled={disabled} />
       <div className="clip-choices-group">
         <div className="clip-choices-head">
           <span className="clip-choices-label">How many clips</span>

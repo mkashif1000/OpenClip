@@ -7,8 +7,9 @@ import { timeToSeconds } from '@viral-clipper/shared/utils';
  * times are spread across each caption line by length, the same way the
  * captions highlight words, then mapped through the silence-cut list.
  */
-export function swearRangesOut(clip: ClipData, keeps: Array<{ start: number; end: number }> | null): Array<{ start: number; end: number }> {
+export function swearRangesOut(clip: ClipData, keeps: Array<{ start: number; end: number }> | null, map?: { outAtClamped(t: number): number } | null): Array<{ start: number; end: number }> {
   const srcToOut = (t: number): number | null => {
+    if (map) return map.outAtClamped(t);
     if (!keeps) return t - clip.start_time;
     let acc = 0;
     for (const k of keeps) {

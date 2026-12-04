@@ -100,6 +100,8 @@ export interface FrameRenderJob {
    * applies; outside it the frame is drawn standard/full-frame. Null = whole clip.
    */
   layoutRange?: { start: number; end: number } | null;
+  /** Full-screen B-roll on the overlay timeline (seconds from the overlay clip start), for B-roll captions. */
+  brollRanges?: Array<{ start: number; end: number }>;
 }
 
 export interface VideoLook { grade?: BrollGrade | null; fit?: BrollFit | null; hud?: boolean; t?: number }
@@ -304,6 +306,7 @@ export function renderFrame(job: FrameRenderJob): void {
     const wm = styleConfig.export?.caption_watermark;
     if (wm?.text?.trim()) Object.assign(captionStyle, { tagText: wm.text, tagColor: wm.color, tagOpacity: wm.opacity, tagScale: wm.scale, tagFont: wm.font });
     if (clip.edits?.speakerTurns?.length) captionStyle.entrySpeakers = entrySpeakers(entries, clip.edits.speakerTurns);
+    if (job.brollRanges?.length) captionStyle.brollRanges = job.brollRanges;
     if (!isTranslated(styleConfig.export?.caption_language, clip)) {
       captionStyle.keywords = clip.keywords;
       captionStyle.emojis = clip.emojis;

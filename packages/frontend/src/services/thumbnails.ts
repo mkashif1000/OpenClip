@@ -105,9 +105,11 @@ export async function getClipThumbnail(
   fileId: string,
   timeSec: number,
   maxWidth = getPerformanceProfile().thumbnailWidth,
+  opts: { quality?: number; original?: boolean } = {},
 ): Promise<string> {
-  const sourceId = previewSources.get(fileId) ?? fileId;
-  const key = `${sourceId}:${Math.round(timeSec)}:${maxWidth}`;
+  const sourceId = opts.original ? fileId : (previewSources.get(fileId) ?? fileId);
+  const quality = opts.quality ?? 0.7;
+  const key = `${sourceId}:${Math.round(timeSec)}:${maxWidth}:${quality}`;
   const cached = cache.get(key);
   if (cached) return cached;
   const inflight = pending.get(key);
@@ -130,7 +132,7 @@ export async function getClipThumbnail(
     if (!ctx) throw new Error('no 2d context');
     ctx.drawImage(video, 0, 0, w, h);
 
-    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.7));
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', quality));
     if (!blob) throw new Error('thumbnail encode failed');
     const url = URL.createObjectURL(blob);
     cacheThumbnail(key, url);

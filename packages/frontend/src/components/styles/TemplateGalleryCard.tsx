@@ -5,6 +5,7 @@ import { getProjectFrame, getSampleFrame, SAMPLE_CAPTION, SAMPLE_TITLE, type Sam
 import { autoTitleColors } from '@/lib/titleColors';
 import { Check, Settings2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { emphasisFonts } from '@viral-clipper/shared/rendering/subtitleConfig';
 import type { PodcastTemplate } from '@/data/premadeTemplates';
 
 /** Shared gallery presentation for the Advanced and Quick workspaces. */
@@ -102,7 +103,7 @@ export async function renderThumb(template: PodcastTemplate, sample: SampleFrame
   const key = `${template.id}:${sample?.key ?? 'none'}:${JSON.stringify(s)}`;
   const cached = thumbCache.get(key);
   if (cached) return cached;
-  await fonts.ensureFontsLoaded([s.subtitle.font_name, s.subtitle.accent_font_name, s.title.font_name, 'Inter']).catch(() => {});
+  await fonts.ensureFontsLoaded([s.subtitle.font_name, s.subtitle.accent_font_name, ...emphasisFonts(s.subtitle), s.title.font_name, 'Inter']).catch(() => {});
   const canvas = document.createElement('canvas');
   canvas.width = THUMB_W;
   canvas.height = THUMB_H;

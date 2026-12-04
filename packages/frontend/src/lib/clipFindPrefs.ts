@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { findType, OLD_GENRES } from '@/lib/contentTypes';
 
 /**
  * What the clip finder is asked for: how many clips and how long. Chosen on the
@@ -17,28 +18,23 @@ export const LENGTH_PRESETS = [
 
 export const COUNT_PRESETS = [3, 5, 10, 15, 20] as const;
 
-/** What kind of video it is. Picks what the clip finder looks for (a goal in clipPrompt). Remembered. */
-export const GENRES: Array<{ id: string; label: string; goal: string }> = [
-  { id: 'auto', label: 'Auto', goal: 'viral' },
-  { id: 'qa', label: 'Q&A and interviews', goal: 'qa' },
-  { id: 'commentary', label: 'Commentary', goal: 'hot-takes' },
-  { id: 'comedy', label: 'Comedy', goal: 'funny' },
-  { id: 'education', label: 'Education and tutorials', goal: 'tips' },
-  { id: 'webinar', label: 'Webinar', goal: 'tips' },
-  { id: 'marketing', label: 'Marketing', goal: 'product' },
-  { id: 'motivation', label: 'Motivational speech', goal: 'quotes' },
-  { id: 'stories', label: 'Storytime', goal: 'stories' },
-  { id: 'emotional', label: 'Personal and emotional', goal: 'emotional' },
-  { id: 'gaming', label: 'Gaming', goal: 'gaming' },
-];
-export const genreGoal = (id: string | undefined) => GENRES.find((g) => g.id === id)?.goal ?? 'viral';
+/**
+ * What kind of video it is (a CONTENT_TYPES id, one of yours, 'auto' = the AI
+ * decides, only with a key, or '' = not picked yet). Remembered.
+ */
+export function migrateType(v: unknown): string {
+  const id = typeof v === 'string' ? v : '';
+  if (id === 'auto') return 'auto';
+  if (OLD_GENRES[id]) return OLD_GENRES[id];
+  return findType(id) ? id : '';
+}
 
 interface ClipFindPrefs {
   count: ClipCount;
   minLen: number;
   maxLen: number;
   titles: boolean;
-  /** Kind of video (GENRES id). */
+  /** Kind of video (content type id, 'auto' or '' = not picked). */
   genre: string;
   /** Moments to include, in the user's words (this video only, not remembered). */
   moments: string;
@@ -51,14 +47,14 @@ interface ClipFindPrefs {
 
 const KEY = 'openclip_find_prefs';
 const load = (): Pick<ClipFindPrefs, 'count' | 'minLen' | 'maxLen' | 'titles' | 'genre'> => {
-  const fallback = { count: 'auto' as ClipCount, minLen: 20, maxLen: 90, titles: true, genre: 'auto' };
+  const fallback = { count: 'auto' as ClipCount, minLen: 20, maxLen: 90, titles: true, genre: '' };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (!v) return fallback;
     const count = v.count === 'auto' || (Number.isFinite(v.count) && v.count >= 1) ? v.count : 'auto';
     const minLen = Number.isFinite(v.minLen) ? v.minLen : 20;
     const maxLen = Number.isFinite(v.maxLen) && v.maxLen >= minLen ? v.maxLen : Math.max(minLen, 90);
-    const genre = GENRES.some((g) => g.id === v.genre) ? v.genre as string : 'auto';
+    const genre = migrateType(v.genre);
     return { count, minLen, maxLen, titles: v.titles !== false, genre };
   } catch { return fallback; }
 };

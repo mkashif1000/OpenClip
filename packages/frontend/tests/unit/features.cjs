@@ -145,15 +145,17 @@ test('voice track maps source time through silence cuts and mixes speech in', ()
   assert.equal(track[Math.floor(1.2 * 44100) * 2], 0, 'stops at maxSec');
 });
 
-test('clip goals add a focus section but keep the JSON format rules', () => {
-  const { buildClipPrompt } = loadTs(path.join(front, 'lib/clipPrompt.ts'));
+test('a content type leads the prompt but the JSON format rules stay', () => {
+  global.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  const types = loadTs(path.join(front, 'lib/contentTypes.ts'), { react: { useEffect() {}, useState: (v) => [v, () => {}] } });
+  const { buildClipPrompt } = loadTs(path.join(front, 'lib/clipPrompt.ts'), { '@/lib/contentTypes': types });
   const base = { transcript: '[00:01] hello', numClips: 3, wantTitles: true, minLen: 20, maxLen: 60 };
   const plain = buildClipPrompt(base);
-  const qa = buildClipPrompt({ ...base, goal: 'qa', extra: 'Skip the sponsor read.' });
-  assert.ok(!plain.includes('What to look for'));
-  assert.ok(qa.includes('What to look for:') && qa.includes('question being asked AND the full answer'));
+  const qa = buildClipPrompt({ ...base, typeId: 'interview', extra: 'Skip the sponsor read.' });
+  assert.ok(!plain.includes('This video is:'));
+  assert.ok(qa.includes('This video is: Interview') && qa.includes('starts AT the question'));
   assert.ok(qa.includes('Skip the sponsor read.'));
-  assert.ok(qa.indexOf('What to look for') < qa.indexOf('Output format'), 'focus comes before the format rules');
+  assert.ok(qa.indexOf('This video is') < qa.indexOf('Output format'), 'type rules come before the format rules');
   assert.ok(qa.includes('Reply with ONLY a raw JSON array'));
 });
 

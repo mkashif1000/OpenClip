@@ -30,33 +30,38 @@ import { cn } from '@/lib/cn';
 import { cameraMode, cameraPatch, nearestZoomSize, ZOOM_SIZES, type CameraMode } from '@/lib/camera';
 
 /** A switch with a name and one line on what it does. Big enough to tap. */
-export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon, control }: {
+export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon, control, disabled }: {
   label: string; desc?: string; checked: boolean; onChange: (v: boolean) => void; children?: ReactNode;
   icon?: React.ElementType;
-  /** A dropdown next to the switch, always shown. Picking an option should turn the feature on. */
+  /** Greyed out while the setting it depends on is off (desc says which). */
+  disabled?: boolean;
+  /** The feature's options next to the switch: shown always, usable once the switch is on. */
   control?: ReactNode;
 }) {
   const id = useId();
   const narrow = useContext(NarrowRows);
+  const ctl = control && (
+    <fieldset disabled={!checked || disabled} aria-label={`${label} options`} className={cn('m-0 min-w-0 border-0 p-0 transition-opacity', !checked && !disabled && 'pointer-events-none opacity-40', disabled && 'pointer-events-none')}>{control}</fieldset>
+  );
   return (
-    <div className="@container border-b border-white/[0.06] py-3.5 last:border-0">
+    <div className={cn('@container border-b border-white/[0.06] py-3.5 transition-opacity last:border-0', disabled && 'opacity-40')}>
       <div className="flex items-center gap-3">
-        <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+        <label htmlFor={id} className={cn('flex min-w-0 flex-1 items-center gap-3', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
           {Icon && <Icon aria-hidden className="h-[18px] w-[18px] shrink-0 text-text-muted" strokeWidth={1.8} />}
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-text">{label}</span>
             {desc && <span className="mt-0.5 block text-xs leading-5 text-text-dim">{desc}</span>}
           </span>
         </label>
-        {control && !narrow && <div className="hidden shrink-0 @lg:block">{control}</div>}
-        <label className="relative shrink-0 cursor-pointer">
-          <input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+        {ctl && !narrow && <div className="hidden shrink-0 @lg:block">{ctl}</div>}
+        <label className={cn('relative shrink-0', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
+          <input id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
           <span aria-hidden className={cn('relative block h-6 w-11 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent', checked ? 'bg-accent' : 'bg-white/15')}>
             <span className={cn('absolute left-0 top-0.5 h-5 w-5 rounded-full shadow transition-transform', checked ? 'translate-x-[22px] bg-[#16181d]' : 'translate-x-0.5 bg-white')} />
           </span>
         </label>
       </div>
-      {control && <div className={cn('mt-3', !narrow && '@lg:hidden', Icon && 'pl-[30px]')}>{control}</div>}
+      {ctl && <div className={cn('mt-3', !narrow && '@lg:hidden', Icon && 'pl-[30px]')}>{ctl}</div>}
       {checked && children && <div className={cn('mt-3', Icon && 'pl-[30px]')}>{children}</div>}
     </div>
   );
@@ -65,7 +70,7 @@ export function SwitchRow({ label, desc, checked, onChange, children, icon: Icon
 /** Where a change is recorded for Undo (the brand kit and the editor pass their history). */
 export const ExportHistory = createContext<((key: string) => void) | null>(null);
 
-function useExport(): [ExportSettings, (p: Partial<ExportSettings>) => void] {
+export function useExport(): [ExportSettings, (p: Partial<ExportSettings>) => void] {
   const exp = useStyleStore((s) => s.styles.export);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
   const record = useContext(ExportHistory);
@@ -172,7 +177,10 @@ export function BrollRow() {
 
 export function BrollFitRow() {
   const [exp, set] = useExport();
-  return <SwitchRow icon={Crop} label="Frame B-roll on its subject" desc="When a picture or video is a different shape, it is cropped around the face or the detail. Crops you make by hand stay." checked={exp.broll_autocrop !== false} onChange={(v) => set({ broll_autocrop: v ? undefined : false })} />;
+  const off = !exp.broll;
+  return <SwitchRow icon={Crop} label="Frame B-roll on its subject" disabled={off}
+    desc={off ? 'Turn on Add B-roll to use this. When a picture or video is a different shape, it is cropped around the face or the detail.' : 'When a picture or video is a different shape, it is cropped around the face or the detail. Crops you make by hand stay.'}
+    checked={exp.broll_autocrop !== false} onChange={(v) => set({ broll_autocrop: v ? undefined : false })} />;
 }
 
 export function FadeRow() {
@@ -697,19 +705,6 @@ function CardBlock({ which, title, desc, exp, set }: {
           onChange={(v) => set(which === 'intro' ? { intro_seconds: v } : { outro_seconds: v })} />
       </>}
     </section>
-  );
-}
-
-/** With more than one music track: one for all, or the AI picks per clip. */
-export function MusicChoice() {
-  const [exp, set] = useExport();
-  const project = useProjectStore((s) => s.currentProject);
-  const draftMusic = useStyleStore((s) => s.draftMusic);
-  const tracks = project ? (project.music_tracks ?? []) : draftMusic;
-  if (tracks.length < 2) return null;
-  return (
-    <Pills label="Which music each clip gets" value={exp.music_pick === 'one' ? 'one' : 'ai'} onChange={(v) => set({ music_pick: v === 'one' ? 'one' : undefined })}
-      options={[{ value: 'ai', label: 'AI picks for each clip' }, { value: 'one', label: 'Same track on every clip' }]} />
   );
 }
 

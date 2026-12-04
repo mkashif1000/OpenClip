@@ -154,6 +154,13 @@ function stitchedSrcAt(segs: Array<{ start: number; end: number }> | null | unde
   return last.end;
 }
 
+/** Captions can switch to small subtitles over full-screen B-roll: give them where it shows (seconds from the clip start). */
+function withBrollRanges<T extends { brollCaptions?: string } | undefined>(style: T, brolls: BrollInsert[] | undefined, fps: number): T {
+  if (!style || style.brollCaptions !== 'plain' || !brolls?.length) return style;
+  const brollRanges = brolls.filter((b) => !b.placement).map((b) => ({ start: b.startFrame / fps, end: (b.startFrame + b.durationInFrames) / fps }));
+  return { ...style, brollRanges };
+}
+
 export function ClipComposition(props: ClipCompositionProps) {
   const { videoSrc, clipStartSec, musicSrc, musicVolume, brolls, stitchedSegments } = props;
   const { width, height } = useVideoConfig();
@@ -238,7 +245,7 @@ export function ClipComposition(props: ClipCompositionProps) {
     </div>
     {split && props.splitLineColor && <div style={{ position: 'absolute', left: 0, width, top: seamY - seamW / 2, height: seamW, background: props.splitLineColor, boxShadow: '0 0 0 1px rgba(0,0,0,0.35)' }} />}
     {/* On a post card the title is the post text, so the title overlay stays off. */}
-    <CompositionOverlays {...props} subtitleStyle={hookSubtitle} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
+    <CompositionOverlays {...props} subtitleStyle={withBrollRanges(hookSubtitle, brolls, fps)} titleStyle={hookTitle} logoSrc={post ? undefined : props.logoSrc}
       titleShowSeconds={hk ? undefined : props.titleShowSeconds}
       titleRange={hk ? undefined : props.titleRange}
       titleEnabled={post ? false : props.hook && !titleStays ? !!hk && props.titleEnabled !== false : props.titleEnabled} />

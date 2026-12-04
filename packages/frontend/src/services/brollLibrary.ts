@@ -153,12 +153,25 @@ export async function addToLibrary(files: File[], opts: { source?: LibraryItem['
 export async function updateItem(id: string, patch: Partial<LibraryItem>): Promise<void> {
   const items = (await loadLibrary()).map((x) => (x.id === id ? { ...x, ...patch } : x));
   await save(items);
+  // A track turned into a sound effect leaves the music playlists.
+  if (patch.role === 'sfx') {
+    const item = items.find((x) => x.id === id);
+    if (item) await (await import('./playlists')).pruneTracks([item.fileId]);
+  }
+  // A sound turned into music leaves your sound packs.
+  if (patch.role === 'music') {
+    const item = items.find((x) => x.id === id);
+    if (item) (await import('@/lib/sfxPacks')).prunePackSounds([item.fileId]);
+  }
 }
 
 export async function removeFromLibrary(ids: string[]): Promise<void> {
   const items = await loadLibrary();
   for (const id of ids) { try { await opfsDeleteFile(id); } catch { /* gone */ } }
   await save(items.filter((x) => !ids.includes(x.id)));
+  const gone = items.filter((x) => ids.includes(x.id)).map((x) => x.fileId);
+  await (await import('./playlists')).pruneTracks(gone);
+  (await import('@/lib/sfxPacks')).prunePackSounds(gone);
 }
 
 /**
@@ -382,6 +395,7 @@ export async function fileIdsInUse(): Promise<Set<string>> {
   const ids = new Set<string>();
   for (const c of useClipStore.getState().clips) for (const b of c.edits?.brolls ?? []) ids.add(b.fileId);
   for (const t of useProjectStore.getState().currentProject?.music_tracks ?? []) ids.add(t.path);
+  for (const c of useClipStore.getState().clips) if (c.edits?.musicTrack) ids.add(c.edits.musicTrack);
   return ids;
 }
 

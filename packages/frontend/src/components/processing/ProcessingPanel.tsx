@@ -1,4 +1,6 @@
 import { AutoEditsPanel, AutoLayoutTiles, IntroOutroPanel, LayoutLookPanel, MusicDuckRow, SizeTiles } from '@/components/brandkit/KitPanels';
+import { kitMusicTracks, musicLabel, resolveMusic } from '@/lib/music';
+import { usePlaylists } from '@/services/playlists';
 import { TemplateGalleryModal, useCurrentTemplateName, useClipTemplateName } from '@/components/templates/TemplateGallery';
 import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
 import { useState, useEffect } from 'react';
@@ -80,7 +82,10 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
     useClipStore.getState().selectClip(clipId);
     useUIStore.getState().setActiveTab('edit');
   };
-  const musicTracks = project?.music_tracks ?? [];
+  const playlists = usePlaylists();
+  const kitMusicDefault = musicLabel(resolveMusic(exp, project?.music_tracks ?? [], undefined, { playlists })) ?? 'No music';
+  const musicTracks = [...kitMusicTracks(exp, project?.music_tracks ?? [], playlists), ...(project?.music_tracks ?? [])]
+    .filter((t, i, all) => all.findIndex((x) => x.path === t.path) === i);
 
   const toggleClipSelected = (clipId: string) => {
     setSelectedClips((prev) => {
@@ -311,7 +316,7 @@ export function ProcessingPanel({ compact = false }: { compact?: boolean }) {
                               value={clip.edits?.musicTrack ?? ''}
                               onChange={(v) => void useClipStore.getState().updateClipEdits(clip.clip_id, { musicTrack: v || undefined })}
                               options={[
-                                { value: '', label: 'Project music', hint: musicTracks.find((t) => t.selected)?.filename ?? 'None selected' },
+                                { value: '', label: 'Brand kit music', hint: kitMusicDefault },
                                 { value: 'none', label: 'No music' },
                                 ...musicTracks.map((t) => ({ value: t.path, label: t.filename, group: 'Your music' })),
                               ]} />

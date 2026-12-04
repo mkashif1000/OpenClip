@@ -1036,8 +1036,10 @@ export function extractConcatAudioAac(
   normalize = false,
   cleanAudio = false,
   onFrac?: (f: number) => void,
+  /** Clip speed at a source time: each part is stretched to it, pitch kept (lib/clipSpeed). */
+  speedAt?: ((src: number) => number) | null,
 ): Promise<Uint8Array> {
-  return withFF(() => extractConcatAudioAacImpl(fileId, segments, music, sfx, normalize, cleanAudio, onFrac));
+  return withFF(() => extractConcatAudioAacImpl(fileId, segments, music, sfx, normalize, cleanAudio, onFrac, speedAt));
 }
 
 async function extractConcatAudioAacImpl(
@@ -1048,17 +1050,24 @@ async function extractConcatAudioAacImpl(
   normalize = false,
   cleanAudio = false,
   onFrac?: (f: number) => void,
+  speedAt?: ((src: number) => number) | null,
 ): Promise<Uint8Array> {
   const SR = 44100;
   const parts: Uint8Array[] = [];
   let total = 0;
-  const totalDur = segments.reduce((a, g) => a + Math.max(g.end - g.start, 0.01), 0);
+  const srcDur = segments.reduce((a, g) => a + Math.max(g.end - g.start, 0.01), 0);
+  const stretch = speedAt ? (await import('./timeStretch')).stretchStereo : null;
   let doneDur = 0;
   for (const seg of segments) {
     const dur = Math.max(seg.end - seg.start, 0.01);
     const base = doneDur;
-    const pcm = await extractPcm(fileId, seg.start, dur, SR, 2, (f) => onFrac?.(0.75 * (base + f * dur) / totalDur));
+    let pcm = await extractPcm(fileId, seg.start, dur, SR, 2, (f) => onFrac?.(0.75 * (base + f * dur) / srcDur));
     doneDur += dur;
+    if (stretch && speedAt) {
+      const f32 = new Float32Array(pcm.slice().buffer);
+      const st = stretch(f32, SR, seg.start, speedAt);
+      pcm = new Uint8Array(st.buffer, st.byteOffset, st.byteLength);
+    }
     // A hard butt-splice of two waveforms clicks audibly. A ~8 ms fade at
     // each join is inaudible as a dip but removes the click entirely.
     if (segments.length > 1) applyEdgeFades(pcm, SR, 2, 0.008);
@@ -1068,6 +1077,8 @@ async function extractConcatAudioAacImpl(
   const joined = new Uint8Array(total);
   let off = 0;
   for (const p of parts) { joined.set(p, off); off += p.length; }
+  // The length that plays (after any speed change).
+  const totalDur = total / (SR * 2 * 4);
 
   const ff = await ensureFFmpegLoaded();
   await ff.writeFile('concat.pcm', joined);

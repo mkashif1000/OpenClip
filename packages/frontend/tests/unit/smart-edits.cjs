@@ -26,8 +26,12 @@ const camera = loadTs(path.join(front, 'lib/camera.ts'));
 const punch = loadTs(path.join(front, 'lib/punchIns.ts'), {
   '@viral-clipper/shared/rendering/captionExtras': extras, '@viral-clipper/shared/utils': srt, '@/lib/camera': camera,
 });
+const hookOpts = loadTs(path.join(front, 'lib/hookOptions.ts'));
+const hook = loadTs(path.join(shared, 'rendering/hook.ts'));
+const packs = loadTs(path.join(front, 'lib/sfxPacks.ts'), { react: { useEffect() {}, useState: (v) => [v, () => {}] } });
 const sfx = loadTs(path.join(front, 'lib/smartSfx.ts'), {
   '@viral-clipper/shared/rendering/captionExtras': extras, '@viral-clipper/shared/utils': srt, '@/lib/camera': camera, '@/lib/punchIns': punch,
+  '@/lib/hookOptions': hookOpts, '@viral-clipper/shared/rendering/hook': hook, '@/lib/sfxPacks': packs,
 });
 const crop = loadTs(path.join(front, 'lib/smartCrop.ts'));
 const names = loadTs(path.join(front, 'lib/shortName.ts'));

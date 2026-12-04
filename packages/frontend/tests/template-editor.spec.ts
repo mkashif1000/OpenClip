@@ -71,10 +71,16 @@ test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custo
   await page.getByRole('radio', { name: 'Use the look Neon Pink', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.title).toMatchObject({ shadow_color: '#EC4899', font_name: 'Russo One' });
 
-  // Layout applies to every clip.
+  // Layout: one section of layouts with real pictures; a frame for the whole video applies to every clip.
   await openSection(page, 'Layout');
-  await page.getByRole('radio', { name: /Stacked/ }).click();
-  await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['split-2h', 'split-2h']);
+  const frame = page.getByRole('switch', { name: 'Video in a frame' });
+  if (await frame.isChecked()) await frame.click();
+  await page.getByRole('button', { name: /2 people/ }).click();
+  await expect.poll(async () => (await state(page)).styles.export.auto_layouts).toContain('split-2h');
+  await frame.click();
+  await page.getByRole('radio', { name: 'The whole video' }).click();
+  await expect.poll(async () => (await state(page)).clips.map((c: any) => c.edits?.layout)).toEqual(['boxed', 'boxed']);
+  await expect(page.getByRole('group', { name: 'Layouts' })).toHaveAttribute('disabled', '');
   await page.screenshot({ path: info.outputPath('studio-layout.png') });
 
   // Color & Filters tab replaces old Background label.
@@ -99,12 +105,12 @@ test('brand kits, caption looks, undo/redo, title, layout, auto edits, and custo
   await openSection(page, 'Templates');
   await page.getByRole('button', { name: 'Use Comic Studio', exact: true }).click();
   await expect.poll(async () => (await state(page)).styles.subtitle).toMatchObject({ look_id: 'comic', words_per_page: 1 });
-  await expect.poll(async () => (await state(page)).clips[1].edits.layout).toBe('split-2h');
+  await expect.poll(async () => (await state(page)).clips[1].edits.layout).toBe('boxed');
 
   // Persisted to IndexedDB without a separate apply step.
   await expect.poll(async () => (await saved(page)).styles.subtitle.look_id).toBe('comic');
   const db = await saved(page);
-  expect(db.templates.some((t: any) => t.name === 'Comic Studio' && t.layout === 'split-2h')).toBe(true);
+  expect(db.templates.some((t: any) => t.name === 'Comic Studio' && t.layout === 'boxed')).toBe(true);
   expect(errors).toEqual([]);
 });
 

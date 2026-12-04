@@ -138,7 +138,7 @@ export function tasteNote(t: TasteStats): string {
   if (t.deleted >= 3 && t.deleted > t.kept) lines.push('They delete many suggestions, so be pickier and prefer fewer, stronger clips.');
   if (t.deletedEarly >= 2) lines.push('They often delete clips from the start of videos (intros and small talk), so avoid those.');
   const fav = Object.entries(t.goals).sort((a, b) => b[1] - a[1])[0];
-  if (fav && fav[1] >= 3 && fav[0] !== 'viral') lines.push(`They most often look for: ${fav[0].replace('-', ' ')}.`);
+  if (fav && fav[1] >= 3 && fav[0] !== 'viral' && fav[0] !== 'auto' && !fav[0].startsWith('own_')) lines.push(`They most often clip: ${fav[0].replace('-', ' ')} videos.`);
   return lines.join(' ');
 }
 

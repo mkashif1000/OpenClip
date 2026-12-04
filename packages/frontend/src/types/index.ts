@@ -152,6 +152,8 @@ export interface ClipEdits {
   /** Free text on screen for a time range (source seconds). */
   /** Texts on screen (the old opening hook is one of these too, id 'hook'). */
   textOverlays?: import('@viral-clipper/shared/rendering/cards').TextOverlayItem[];
+  /** Playback speed: one number, or a curve over the clip (lib/clipSpeed). */
+  speed?: import('@/lib/clipSpeed').ClipSpeed;
   /** Music for this clip: a track path from the project's music, 'none', or unset for the project's pick. */
   musicTrack?: string;
   /** When the title is on screen (absolute source seconds). Unset = the template's timing. */
@@ -174,9 +176,15 @@ export interface ClipEdits {
   autoFocus?: { x: number; y: number } | null;
   /** Source second to take this clip's thumbnail from (set in Edit). */
   thumbAt?: number;
+  /** Source second for the thumbnail's picture box (panel layout). */
+  thumbInsetAt?: number;
+  /** Your own picture for the thumbnail's picture box (a small JPEG data URL). */
+  thumbInsetImage?: string;
+  /** Your own words for this clip's thumbnail (new lines kept); unset = the title. */
+  thumbText?: string;
   /** Sound effects placed on the timeline: a built-in sound id or "file:<fileId>", at absolute source seconds. */
   /** Sound effects: `at` is the hit moment (source s); fades in seconds; brollId/edge link a template sound to a B-roll piece. */
-  sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out'; auto?: boolean | 'word' | 'zoom' | 'emoji' }>;
+  sfx?: Array<{ id: string; sound: string; at: number; volume?: number; fadeIn?: number; fadeOut?: number; brollId?: string; edge?: 'in' | 'out'; auto?: boolean | 'word' | 'zoom' | 'emoji' | 'frame' | 'text' }>;
   /** The automatic sound effects were placed on this clip (so they are not added again at export). */
   sfxFilled?: boolean;
   /** Punch-ins edited by hand (source seconds; amount 1.05–2.4). Unset = the automatic plan. */
@@ -243,6 +251,8 @@ export interface ClipData {
   signals?: ClipSignals;
   /** Length the AI first suggested (to learn whether you trim longer or shorter). */
   ai_duration?: number;
+  /** The AI's own overall score, before OpenClip's checks (score is the final one). */
+  ai_score?: number;
   /** A short on-screen text hook suggested by the AI for the first seconds. */
   hook_text?: string;
   /** Non-contiguous source spans stitched together into one narrative clip (fluff removed). */
@@ -301,6 +311,14 @@ export interface SubtitleStyle extends DuoCaptionConfig {
   word_bg?: boolean;
   spoken_color?: string;
   tilt?: number;
+  /** Stand-out words: chosen words of each caption get a bigger look of their own, on their own row. */
+  emphasis?: 'none' | 'keyword' | 'last' | 'longest';
+  /** Stand-out size × the caption size (when a look has no size of its own). */
+  emphasis_scale?: number;
+  /** Looks for stand-out words; with several, each caption uses one of them. */
+  emphasis_looks?: import('@viral-clipper/shared/rendering/subtitleConfig').EmphasisLookConfig[];
+  /** Over full-screen B-roll: the same captions, or small plain subtitles. */
+  broll_captions?: 'same' | 'plain';
   /** Fixed name under the captions ("JULIAN DOREY"), the whole clip. */
   tag_text?: string;
   tag_color?: string;
@@ -486,13 +504,27 @@ export interface ExportSettings {
   video_adjust?: import('@viral-clipper/shared/rendering/videoGrade').VideoAdjust;
   /** Built-in music bed under every clip (data/musicBeds.ts), when the project has no music of its own. */
   music_bed?: string;
+  /** Built-in moods to shuffle between, one per clip (music_bed is the first). */
+  music_beds?: string[];
   music_bed_volume?: number;
+  /** No background music on any clip (a clip's own pick in the editor still plays). */
+  music_off?: boolean;
+  /** Where the music comes from: a playlist from your library, or a built-in mood. Unset = older kits (tracks if on, else the mood). */
+  music_source?: 'playlist' | 'builtin';
+  /** The playlist (services/playlists) the kit uses. */
+  music_playlist?: string;
   /** Lower the music while someone speaks. */
   /** Lower the music while someone talks: true = medium. */
   music_duck?: boolean | 'light' | 'medium' | 'strong';
   /** Template sound effects: the sound on every B-roll cut (SFX library id), and pops/whooshes on emoji and zooms. */
   sfx_broll?: string;
   sfx_auto?: boolean;
+  /** Sound pack: a built-in id or one of yours ("pack_…"); see lib/sfxPacks. */
+  sfx_pack?: string;
+  /** Per moment: another sound, or false to leave that moment silent. */
+  sfx_moments?: Partial<Record<import('@/lib/sfxPacks').SfxMoment, string | false>>;
+  /** How often sounds play (default: some). */
+  sfx_amount?: 'light' | 'normal' | 'dense';
   /** Template pacing: 'gapless' removes every pause (forces silence removal while the template is on). */
   pacing?: 'gapless';
   /** 'shorts': compressed and loud (−14 LUFS) like social shorts; otherwise −16 LUFS when normalising. */
@@ -501,6 +533,12 @@ export interface ExportSettings {
   caption_watermark?: { text: string; color?: string; opacity?: number; scale?: number; font?: string };
   /** Brand: text placed anywhere on every clip ("Episode #498", a handle), optionally for part of it. */
   text_labels?: import('@viral-clipper/shared/rendering/cards').TextLabel[];
+  /** The brand kit's thumbnail design (services/thumbnailStyle); unset = your last used look. */
+  thumbnail?: import('@/services/thumbnailStyle').ThumbnailStyle;
+  /** Make a thumbnail for every clip and put it in the downloads. */
+  thumbnail_auto?: boolean;
+  /** Caption text files in the downloads: one per clip, and/or one for all clips. */
+  caption_files?: { each?: boolean; batch?: boolean };
   intro_card?: boolean;
   /** End card over the last 2 s. */
   outro_card?: boolean;
@@ -540,7 +578,7 @@ export interface ExportSettings {
   /** Brand kit: translate the captions of new clips into this language automatically (code from TRANSLATE_TARGETS). */
   auto_translate?: string;
   /** Brand kit: with several music tracks, let the AI pick one per clip ('ai'), or use the selected one ('one'). */
-  music_pick?: 'ai' | 'one';
+  music_pick?: 'ai' | 'one' | 'shuffle';
   /** Automatic layouts (brand kit): gameplay face cam across the top or floating over the game. */
   gameplay_cam?: 'top' | 'float';
   /** Screen share: the host underneath or floating over the screen. */
@@ -777,13 +815,14 @@ export const KIT_EXPORT_KEYS = [
   'auto_translate', 'music_pick',
   'gameplay_cam', 'screen_cam', 'cam_box', 'screen_cam_share', 'layout_divider',
   'auto_hook', 'narrative_clip',
+  'thumbnail', 'thumbnail_auto', 'caption_files',
 ] as const;
 
 /** Export fields that belong to a template's LOOK (geometry + frame), as
  *  opposed to the user's encode/quality choices. Templates carry only these. */
 export const LOOK_EXPORT_KEYS = [
   'box_width', 'box_height', 'box_y', 'box_radius',
-  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'split_line_width', 'broll_transition_mix', 'broll_transitions_in', 'broll_transitions_out', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_bed_volume', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'camera_style', 'punch_amount', 'push_in',
+  'reaction_shots', 'frame_rate', 'broll_transition', 'broll_transition_out', 'fade_transitions', 'broll_layout', 'split_line_color', 'split_line_width', 'broll_transition_mix', 'broll_transitions_in', 'broll_transitions_out', 'broll_grade', 'broll_density', 'video_filter', 'video_filter_strength', 'video_adjust', 'music_bed', 'music_beds', 'music_bed_volume', 'music_off', 'music_source', 'music_playlist', 'music_duck', 'loudness', 'pacing', 'sfx_broll', 'sfx_auto', 'sfx_pack', 'sfx_moments', 'sfx_amount', 'camera_style', 'punch_amount', 'push_in',
   'hook_card', 'hook_seconds', 'hook_width', 'hook_height', 'hook_y', 'hook_radius', 'hook_bg', 'hook_grow', 'hook_ease', 'hook_title_exit', 'hook_caption_y',
   'frame', 'frame_name', 'frame_handle', 'frame_verified', 'frame_bg',
 ] as const;

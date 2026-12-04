@@ -15,11 +15,12 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import {
   Captions, Type, AudioLines, Save, AlertTriangle, Loader2, ListChecks, Undo2, Redo2,
   Image as ImageIcon, Film, CaseSensitive, LayoutTemplate, Plus, LayoutGrid, Palette,
-  SlidersHorizontal, Smartphone, Square, Monitor, ChevronsUpDown, Clapperboard,
+  SlidersHorizontal, Smartphone, Square, Monitor, ChevronsUpDown, Clapperboard, ImageDown,
 } from 'lucide-react';
 import { savedTemplates } from '@/lib/applyTemplate';
 import { applyBrandKit, saveBrandKit } from '@/lib/brandKit';
-import { AutoEditsPanel, AutoLayoutTiles, IntroOutroPanel, KitStatus, LayoutLookPanel, MusicChoice, SizeTiles, ExportHistory } from '@/components/brandkit/KitPanels';
+import { AutoEditsPanel, IntroOutroPanel, KitStatus, SizeTiles, ExportHistory } from '@/components/brandkit/KitPanels';
+import { ThumbnailKitPanel } from '@/components/brandkit/ThumbnailKitPanel';
 import { SettingGroup } from '@/components/ui/choice';
 import { checkNeeds } from '@/components/templates/TemplateDetails';
 import { useStyleStore } from '@/stores/styleStore';
@@ -27,7 +28,6 @@ import { useClipStore } from '@/stores/clipStore';
 import { cn } from '@/lib/cn';
 import { ColorPanel } from '@/components/studio/ColorPanel';
 import { LogoPanel } from '@/components/logo/LogoPanel';
-import { MusicPanel } from '@/components/music/MusicPanel';
 import { BrandKitPanel } from '@/components/styles/BrandKitPanel';
 import { FontsPanel } from '@/components/styles/FontsPanel';
 import { BrandTextPanel } from '@/components/styles/BrandTextPanel';
@@ -41,7 +41,7 @@ import { onNav, takeNav } from '@/lib/navigate';
 import { PODCAST_TEMPLATES } from '@/data/premadeTemplates';
 import type { ClipData, ClipEdits, Template } from '@/types';
 
-type SectionId = 'captions' | 'text' | 'intro' | 'logo' | 'background' | 'layout' | 'broll' | 'sound' | 'auto' | 'fonts' | 'kits';
+type SectionId = 'captions' | 'text' | 'intro' | 'logo' | 'background' | 'layout' | 'broll' | 'sound' | 'auto' | 'fonts' | 'thumbnail' | 'kits';
 
 /** Links from search, Command Palette, and "Edit style" map directly to a Brand Kit section. */
 const SECTION_OF: Record<string, SectionId> = {
@@ -66,6 +66,9 @@ const SECTION_OF: Record<string, SectionId> = {
   auto: 'auto',
   settings: 'auto',
   fonts: 'fonts',
+  thumbnail: 'thumbnail',
+  thumbnails: 'thumbnail',
+  cover: 'thumbnail',
 };
 
 interface CategoryItem {
@@ -84,6 +87,7 @@ const CATEGORIES: CategoryItem[] = [
   { id: 'broll', label: 'B-roll', icon: Clapperboard },
   { id: 'sound', label: 'Music & Sound', icon: AudioLines },
   { id: 'auto', label: 'Auto edits', icon: SlidersHorizontal },
+  { id: 'thumbnail', label: 'Thumbnail', icon: ImageDown },
   { id: 'fonts', label: 'Fonts', icon: CaseSensitive },
 ];
 
@@ -392,12 +396,14 @@ function SectionBody({
     case 'text':
       return (
         <div className="max-w-[640px] space-y-10">
-          <TitlePanel history={history} clip={clip} />
+          <TitlePanel history={history} clip={clip} layout={previewLayout} onLayoutPick={onLayoutPick} />
           <div className="border-t border-white/[0.1] pt-8">
             <BrandTextPanel />
           </div>
         </div>
       );
+    case 'thumbnail':
+      return <ThumbnailKitPanel clip={clip} />;
     case 'intro':
       return (
         <IntroOutroPanel />
@@ -416,13 +422,7 @@ function SectionBody({
           <SettingGroup title="Size" hint="The shape of every clip. The preview shows it.">
             <SizeTiles />
           </SettingGroup>
-          <LayoutPanel history={history} clip={clip} part="video" fallbackLayout={previewLayout} onLayoutPick={onLayoutPick}
-            autoLayouts={(
-              <SettingGroup title="When more people or a screen appear" hint="Turn on the ones your videos have. Each clip switches to them by itself, even mid-clip.">
-                <AutoLayoutTiles />
-                <LayoutLookPanel />
-              </SettingGroup>
-            )} />
+          <LayoutPanel history={history} clip={clip} part="video" fallbackLayout={previewLayout} onLayoutPick={onLayoutPick} />
         </div>
       );
     case 'broll':
@@ -434,10 +434,6 @@ function SectionBody({
     case 'sound':
       return (
         <div className="max-w-[640px] space-y-8">
-          <SettingGroup title="Your music" hint="Turn on the tracks to use. With more than one, choose below how they’re shared out.">
-            <MusicPanel bare onTrackSelect={() => {}} />
-            <MusicChoice />
-          </SettingGroup>
           <LayoutPanel history={history} clip={clip} part="sound" />
         </div>
       );

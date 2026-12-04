@@ -1,7 +1,9 @@
-import { timeToSeconds } from '@viral-clipper/shared/utils';
 import { useProjectStore } from '@/stores/projectStore';
+import { useStyleStore } from '@/stores/styleStore';
+import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
+import { BundleChecks } from '@/components/export/BundleChecks';
 import { useState, useEffect } from 'react';
-import { Download, Film, Play, X, ChevronLeft, ChevronRight, FolderArchive, Loader2, Share2, Copy, Check, FileCode2 } from 'lucide-react';
+import { Download, Film, Play, X, ChevronLeft, ChevronRight, ChevronDown, FolderArchive, Loader2, Share2, Copy, Check, FileCode2, ImageDown } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
 import { useProcessingStore } from '@/stores/processingStore';
 import { downloadBlob, getClipFilename } from '@/services/renderService';
@@ -25,10 +27,11 @@ function useBlobUrl(blob: Blob | undefined): string | undefined {
 }
 
 function OutputClipCard({
-  clip, blob, idx, onPlay,
+  clip, blob, idx, onPlay, onThumbnail,
 }: {
-  clip: ClipData; blob: Blob | undefined; idx: number; onPlay: () => void;
+  clip: ClipData; blob: Blob | undefined; idx: number; onPlay: () => void; onThumbnail?: () => void;
 }) {
+  const download = useProcessingStore((s) => s.downloadClip);
   const url = useBlobUrl(blob);
   const extras = useProcessingStore((s) => s.extraOutputs[clip.clip_id]) ?? [];
   return (
@@ -70,13 +73,18 @@ function OutputClipCard({
           <span className="text-xs text-text-dim font-mono">
             {clip.duration.toFixed(0)}s · {blob ? (blob.size / (1024 * 1024)).toFixed(1) + ' MB' : ''}
           </span>
-          <button
-            onClick={(e) => { e.stopPropagation(); blob && downloadBlob(blob, getClipFilename(clip, clip.index)); }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-text-muted hover:text-text hover:bg-white/8"
-            title="Download"
-          >
-            <Download className="w-3 h-3" />
-          </button>
+          <span className="flex items-center gap-0.5">
+            {onThumbnail && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); onThumbnail(); }} aria-label="Edit this clip’s thumbnail" title="Thumbnail"
+                className="flex h-7 w-7 items-center justify-center rounded text-text-muted hover:bg-white/8 hover:text-text">
+                <ImageDown className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button type="button" onClick={(e) => { e.stopPropagation(); if (blob) download(clip.clip_id); }} aria-label="Download" title="Download"
+              className="flex h-7 w-7 items-center justify-center rounded text-text-muted hover:bg-white/8 hover:text-text">
+              <Download className="h-3.5 w-3.5" />
+            </button>
+          </span>
         </div>
         {extras.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
@@ -99,6 +107,8 @@ export function OutputGallery() {
   const hydrateOutputs = useProcessingStore((s) => s.hydrateOutputs);
   const completed = clips.filter((c) => c.status === 'completed' && outputBlobs[c.clip_id]);
   const [playingClip, setPlayingClip] = useState<ClipData | null>(null);
+  const [thumbFor, setThumbFor] = useState<string | null>(null);
+  const videoId = useProjectStore((st) => st.currentProject?.video_file?.path);
 
   // Restore persisted outputs (OPFS) after a refresh or project switch.
   useEffect(() => {
@@ -142,10 +152,14 @@ export function OutputGallery() {
             blob={outputBlobs[clip.clip_id]}
             idx={idx}
             onPlay={() => setPlayingClip(clip)}
+            onThumbnail={videoId ? () => setThumbFor(clip.clip_id) : undefined}
           />
         ))}
       </div>
 
+      {thumbFor && videoId && (
+        <ThumbnailStudio open onClose={() => setThumbFor(null)} videoId={videoId} clips={completed} focusClipId={thumbFor} />
+      )}
       {playingClip && (
         <VideoPlayerModal
           clip={playingClip}
@@ -161,63 +175,33 @@ export function OutputGallery() {
   );
 }
 
-/** What goes in the zip (remembered). */
-interface ZipOptions { videos: boolean; thumbnails: boolean; text: boolean; timestamps: boolean }
-const ZIP_KEY = 'openclip_zip_options';
-const readZipOpts = (): ZipOptions => { try { return { videos: true, thumbnails: true, text: true, timestamps: true, ...JSON.parse(localStorage.getItem(ZIP_KEY) || '{}') }; } catch { return { videos: true, thumbnails: true, text: true, timestamps: true }; } };
-
-const mmss = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
-
-/** A readable text file: every clip's title, post caption, hashtags and its captions. */
-function captionsText(clips: ClipData[], timestamps: boolean): string {
-  const nl = String.fromCharCode(10);
-  const out: string[] = [`OpenClip export: ${clips.length} clip${clips.length === 1 ? '' : 's'}`, `Made ${new Date().toLocaleString()}`, ''];
-  clips.forEach((c, k) => {
-    const title = c.edits?.customTitle || c.title || `Clip ${k + 1}`;
-    out.push('='.repeat(60), `${k + 1}. ${title}`, '='.repeat(60));
-    out.push(`File: ${getClipFilename(c, c.index)}`, `Length: ${mmss(c.duration)}`, '');
-    if (c.description) out.push('Post caption:', c.description, '');
-    if (c.hashtags?.length) out.push(`Hashtags: ${c.hashtags.join(' ')}`, '');
-    if (c.comment_questions?.length) out.push(`Comment question: ${c.comment_questions[0]}`, '');
-    out.push('Captions:');
-    for (const e of c.entries ?? []) {
-      const t = timeToSeconds(e.start) - c.start_time;
-      out.push(timestamps ? `[${mmss(t)}] ${e.text}` : e.text);
-    }
-    out.push('');
-  });
-  return out.join(nl);
-}
+/** Whether the zip holds the videos (remembered); thumbnails and caption files come from the export settings. */
+const ZIP_KEY = 'openclip_zip_videos';
+const readZipVideos = (): boolean => { try { return localStorage.getItem(ZIP_KEY) !== '0'; } catch { return true; } };
 
 function DownloadAllButton({ clips, blobs }: { clips: ClipData[]; blobs: Record<string, Blob> }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [opts, setOpts] = useState<ZipOptions>(readZipOpts);
-  const setOpt = (k: keyof ZipOptions, v: boolean) => { const n = { ...opts, [k]: v }; setOpts(n); try { localStorage.setItem(ZIP_KEY, JSON.stringify(n)); } catch { /* ignore */ } };
-  const videoId = useProjectStore((st) => st.currentProject?.video_file?.path);
+  const [videos, setVideos] = useState<boolean>(readZipVideos);
+  const [open, setOpen] = useState(false);
+  const exp = useStyleStore((s) => s.styles.export);
+  const project = useProjectStore((st) => st.currentProject);
+  const setVideosOpt = (v: boolean) => { setVideos(v); try { localStorage.setItem(ZIP_KEY, v ? '1' : '0'); } catch { /* ignore */ } };
+  const choicesOn = !!exp.thumbnail_auto || !!exp.caption_files?.each || !!exp.caption_files?.batch;
 
   const handleDownloadAll = async () => {
     setBusy('Packing…');
     try {
-      const { createZip } = await import('@/services/zip');
+      const [{ createZip }, bundle] = await Promise.all([import('@/services/zip'), import('@/lib/exportBundle')]);
       const entries: Array<{ name: string; data: Uint8Array }> = [];
       const done = clips.filter((c) => blobs[c.clip_id]);
       const extras = useProcessingStore.getState().extraOutputs;
-      if (opts.videos) for (const clip of done) {
+      if (videos) for (const clip of done) {
         entries.push({ name: `videos/${getClipFilename(clip, clip.index)}`, data: new Uint8Array(await blobs[clip.clip_id].arrayBuffer()) });
         for (const x of extras[clip.clip_id] ?? []) entries.push({ name: `videos/${x.filename}`, data: new Uint8Array(await x.blob.arrayBuffer()) });
       }
-      if (opts.thumbnails && videoId) {
-        const [{ renderThumbnail, savedThumbStyle }] = await Promise.all([import('@/services/thumbnailStyle')]);
-        const style = savedThumbStyle();
-        for (let i = 0; i < done.length; i++) {
-          setBusy(`Thumbnail ${i + 1} of ${done.length}…`);
-          try {
-            const jpg = await renderThumbnail(videoId, done[i], style);
-            entries.push({ name: `thumbnails/${getClipFilename(done[i], done[i].index).replace(/\.mp4$/i, '_thumbnail.jpg')}`, data: new Uint8Array(await jpg.arrayBuffer()) });
-          } catch (err) { console.warn('Thumbnail skipped:', err); }
-        }
-      }
-      if (opts.text) entries.push({ name: 'captions.txt', data: new TextEncoder().encode(captionsText(done, opts.timestamps)) });
+      entries.push(...await bundle.extraEntries(done, {
+        choices: bundle.bundleChoices(exp), exp, videoId: project?.video_file?.path, projectName: project?.name, folders: true, onStep: setBusy,
+      }));
       if (entries.length) downloadBlob(createZip(entries), 'openclip_clips.zip');
     } catch (err) {
       console.error('ZIP download failed:', err);
@@ -225,29 +209,29 @@ function DownloadAllButton({ clips, blobs }: { clips: ClipData[]; blobs: Record<
     setBusy(null);
   };
 
-  const box = (k: keyof ZipOptions, label: string) => (
-    <label className="flex items-center gap-2 py-0.5 text-xs text-text-muted"><input type="checkbox" checked={opts[k]} onChange={(e) => setOpt(k, e.target.checked)} className="accent-[var(--color-accent)]" />{label}</label>
-  );
   return (
-    <div className="flex items-center gap-1">
+    <div className="relative flex items-center">
       <button
         onClick={() => void handleDownloadAll()}
-        disabled={!!busy || (!opts.videos && !opts.thumbnails && !opts.text)}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-l-lg bg-white/8 hover:bg-white/15 text-text border border-white/12 text-xs font-medium disabled:opacity-50"
+        disabled={!!busy || (!videos && !choicesOn)}
+        className="flex h-[30px] items-center gap-1.5 rounded-l-lg border border-white/12 bg-white/8 px-3 text-xs font-medium text-text hover:bg-white/15 disabled:opacity-50"
       >
-        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderArchive className="w-3.5 h-3.5" />}
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderArchive className="h-3.5 w-3.5" />}
         {busy ?? 'Download all (.zip)'}
       </button>
-      <details className="relative">
-        <summary className="flex h-[30px] cursor-pointer list-none items-center rounded-r-lg border border-white/12 bg-white/8 px-2 text-xs text-text-muted hover:bg-white/15 [&::-webkit-details-marker]:hidden" title="What goes in the zip">▾</summary>
-        <div className="absolute right-0 z-30 mt-1 w-60 rounded-xl bg-panel p-3 shadow-xl ring-1 ring-white/10">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="What goes in the zip"
+        className="flex h-[30px] items-center rounded-r-lg border border-l-0 border-white/12 bg-white/8 px-2 text-text-muted hover:bg-white/15">
+        <ChevronDown className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full z-30 mt-1 w-64 rounded-xl bg-panel p-3 shadow-xl ring-1 ring-white/10">
           <p className="mb-1 text-xs font-semibold text-text">In the zip</p>
-          {box('videos', 'Rendered videos')}
-          {box('thumbnails', 'Thumbnails (your thumbnail style)')}
-          {box('text', 'captions.txt: titles, post captions, hashtags and captions')}
-          {opts.text && <div className="pl-5">{box('timestamps', 'Timestamps on caption lines')}</div>}
+          <label className="flex min-h-8 cursor-pointer items-center gap-2 text-[13px] text-text-muted hover:text-text">
+            <input type="checkbox" checked={videos} onChange={(e) => setVideosOpt(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" /> Rendered videos
+          </label>
+          <BundleChecks stacked label={null} />
         </div>
-      </details>
+      )}
     </div>
   );
 }

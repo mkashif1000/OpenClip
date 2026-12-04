@@ -6,7 +6,7 @@
 
 import { v4 as uuid } from 'uuid';
 import type { ClipData, SubtitleEntry } from '@/types';
-import { parseSrt, findViralClips, loadClipsFromJson, timeToSeconds } from '@viral-clipper/shared/utils';
+import { parseSrt, findViralClips, loadClipsFromJson, parseBrollCues, timeToSeconds } from '@viral-clipper/shared/utils';
 import { opfsReadFile } from './opfs';
 
 export interface DetectParams {
@@ -79,40 +79,10 @@ export async function detectClipsFromSrt(
 export async function loadClipsFromJsonFile(
   jsonFileId: string,
   srtFileId: string,
+  opts: { typeId?: string; keep?: number } = {},
 ): Promise<ClipData[]> {
-  const [jsonData, allEntries] = await Promise.all([
-    readJsonFromOpfs(jsonFileId),
-    readSrtEntries(srtFileId),
-  ]);
-
-  const rawClips = loadClipsFromJson(jsonData as any, allEntries);
-
-  return rawClips.map((c, i) => ({
-    clip_id: uuid().slice(0, 8),
-    index: i + 1,
-    title: c.title,
-    start_time: c.start,
-    end_time: c.end,
-    duration: c.duration,
-    score: c.score,
-    preview_text: c.preview,
-    entries: c.entries as SubtitleEntry[],
-    status: 'pending' as const,
-    output_file: null,
-    ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
-    ...(c.broll.length ? { brollCues: c.broll } : {}),
-    ...(c.keywords.length ? { keywords: c.keywords } : {}),
-    ...(c.emojis.length ? { emojis: c.emojis } : {}),
-    ...(c.scores ? { scores: c.scores } : {}),
-    ...(c.description ? { description: c.description } : {}),
-    ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
-    ...(c.hook ? { hook_text: c.hook } : {}),
-    ...(c.questions.length ? { comment_questions: c.questions } : {}),
-    ...(c.music ? { ai_music: c.music } : {}),
-    ...(c.segments?.length ? { segments: c.segments } : {}),
-    ...(c.hookClip ? { edits: { hookSegment: c.hookClip } } : {}),
-    ai_duration: c.duration,
-  }));
+  // An uploaded list gets the same edges and score as a pasted one.
+  return loadClipsFromJsonData(await readJsonFromOpfs(jsonFileId), srtFileId, opts);
 }
 
 /**
@@ -123,26 +93,52 @@ export async function loadClipsFromJsonFile(
 export async function loadClipsFromJsonData(
   jsonData: unknown,
   srtFileId: string,
+  opts: { typeId?: string; keep?: number } = {},
 ): Promise<ClipData[]> {
   const allEntries = await readSrtEntries(srtFileId);
   const rawClips = loadClipsFromJson(jsonData as any, allEntries);
-  return rawClips.map((c, i) => ({
+  const { snapBounds, scoreClip, isPunctuated, keepBest } = await import('@/lib/clipScore');
+  const { findType } = await import('@/lib/contentTypes');
+  const type = findType(opts.typeId);
+  const punctuated = isPunctuated(allEntries);
+  // Whole sentences at the edges, then one score for every route.
+  for (const c of rawClips) {
+    if (!c.segments?.length) {
+      const b = snapBounds(allEntries, c.start, c.end, { punctuated, payoff: c.payoff });
+      if (b.end - b.start >= 3 || (c.end <= c.start && b.end > b.start)) {
+        c.start = b.start; c.end = b.end; c.duration = b.end - b.start;
+        // B-roll times were checked against the AI's edges; check them again against the new ones.
+        c.broll = parseBrollCues(c.brollRaw, b.start, b.end);
+        c.entries = allEntries.filter((e) => timeToSeconds(e.start) >= b.start - 0.5 && timeToSeconds(e.end) <= b.end + 0.5);
+      }
+    }
+  }
+  const usable = rawClips.filter((c) => c.end - c.start > 0.5);
+  const made: ClipData[] = usable.map((c, i) => {
+    const r = scoreClip({ lines: allEntries, start: c.start, end: c.end, ai: c.score, scores: c.scores, payoff: c.payoff, type, punctuated });
+    return toClipData(c, i, r);
+  });
+  const kept = opts.keep && opts.keep > 0 ? keepBest(made, opts.keep) : made;
+  return kept.map((c, i) => ({ ...c, index: i + 1 }));
+}
+
+type RawClip = ReturnType<typeof loadClipsFromJson>[number];
+function toClipData(c: RawClip, i: number, r: { score: number; scores: ClipData['scores']; notes: string[] }): ClipData {
+  return {
     clip_id: uuid().slice(0, 8),
     index: i + 1,
     title: c.title,
     start_time: c.start,
     end_time: c.end,
     duration: c.duration,
-    score: c.score,
     preview_text: c.preview,
     entries: c.entries as SubtitleEntry[],
     status: 'pending' as const,
     output_file: null,
-    ...(c.reason ? { reason: c.reason, scoreReasons: [c.reason] } : {}),
+    ...(c.reason ? { reason: c.reason } : {}),
     ...(c.broll.length ? { brollCues: c.broll } : {}),
     ...(c.keywords.length ? { keywords: c.keywords } : {}),
     ...(c.emojis.length ? { emojis: c.emojis } : {}),
-    ...(c.scores ? { scores: c.scores } : {}),
     ...(c.description ? { description: c.description } : {}),
     ...(c.hashtags.length ? { hashtags: c.hashtags } : {}),
     ...(c.hook ? { hook_text: c.hook } : {}),
@@ -151,7 +147,11 @@ export async function loadClipsFromJsonData(
     ...(c.segments?.length ? { segments: c.segments } : {}),
     ...(c.hookClip ? { edits: { hookSegment: c.hookClip } } : {}),
     ai_duration: c.duration,
-  }));
+    ...(c.score ? { ai_score: c.score } : {}),
+    score: r.score,
+    scores: r.scores,
+    scoreReasons: [c.reason, ...r.notes].filter(Boolean),
+  };
 }
 
 /**

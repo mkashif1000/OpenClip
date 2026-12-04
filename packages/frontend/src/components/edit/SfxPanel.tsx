@@ -1,5 +1,5 @@
 import { sfxDurSec } from '@/lib/sfxSounds';
-import { MusicPanel } from '@/components/music/MusicPanel';
+import { ClipMusicChoice } from '@/components/music/KitMusic';
 import { ClipMusicSettings } from '@/components/music/ClipMusicSettings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, ChevronDown, Play, Plus, Trash2, Upload, Loader2, Search, RefreshCw } from 'lucide-react';
@@ -154,7 +154,7 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
               <button type="button" onClick={() => { const own = (clip.edits?.sfx ?? []).filter((x) => !x.auto); void updateEdits({ sfx: own.length ? own : undefined, sfxFilled: true }); }}
                 className="rounded-md px-2 py-1 text-[11px] text-text-muted hover:bg-white/10 hover:text-text">Remove them</button>
             )}
-            <button type="button" onClick={() => void updateEdits(withSmartSfx(clip, exp))}
+            <button type="button" onClick={() => void updateEdits(withSmartSfx(clip, exp, { title: useStyleStore.getState().styles.title.enabled !== false && !!clip.title }))}
               className="flex items-center gap-1 rounded-md bg-white/10 px-2 py-1 text-[11px] font-medium text-text hover:bg-white/15">
               <AudioLines className="h-3 w-3" aria-hidden="true" /> {clip.edits?.sfxFilled ? 'Pick again' : 'Add automatically'}
             </button>
@@ -249,12 +249,8 @@ export function SfxPanel({ clip, getPlayhead, onSeek, updateEdits, selectedId, o
             <button type="button" onClick={() => setReplacingMusic(false)} className="shrink-0 text-xs text-text-muted hover:text-text">Cancel</button>
           </div>
         )}
-        <MusicPanel onTrackSelect={() => {}} replaceFor={replacingMusic ? {
-          clipTrack: clip.edits?.musicTrack,
-          onPick: (path) => { void updateEdits({ musicTrack: path }); setReplacingMusic(false); },
-        } : undefined} />
+        <ClipMusicChoice clip={clip} updateEdits={updateEdits} replacing={replacingMusic} onReplaced={() => setReplacingMusic(false)} />
         <ClipMusicSettings clip={clip} updateEdits={updateEdits} />
-        <p className="text-[11px] text-text-dim">Built-in music beds are in Templates → Layout → Sound.</p>
       </SoundDrop>
 
       {extra}

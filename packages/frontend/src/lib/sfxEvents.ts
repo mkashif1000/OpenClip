@@ -8,8 +8,9 @@ import { timeToSeconds } from '@viral-clipper/shared/utils';
  * When the automatic sound effects fire, on the output timeline:
  * a pop when an emoji appears, a quick whoosh when auto zoom punches in.
  */
-export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ start: number; end: number }> | null): Array<{ t: number; kind: 'zoom' | 'pop' }> {
+export function sfxEvents(clip: ClipData, style: StyleConfig, keeps: Array<{ start: number; end: number }> | null, map?: { outAt(t: number): number | null } | null): Array<{ t: number; kind: 'zoom' | 'pop' }> {
   const toOut = (t: number): number | null => {
+    if (map) return map.outAt(t);
     if (!keeps) return t - clip.start_time;
     let acc = 0;
     for (const k of keeps) {

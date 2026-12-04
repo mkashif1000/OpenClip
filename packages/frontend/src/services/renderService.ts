@@ -25,6 +25,7 @@ import {
   type BrollSegment,
 } from './encodeCore';
 import { ensureFontsLoaded } from './fontLoader';
+import { emphasisFonts } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { getPerformanceProfile, yieldToBrowser } from './performanceProfile';
 import type { AutoSplitFrame } from './autoSplitPolicy';
 
@@ -78,6 +79,8 @@ export interface RenderJob {
   fps: number;
   /** Source segments to keep (silence/filler removal). Omit for the full clip. */
   keepSegments?: Array<{ start: number; end: number }> | null;
+  /** Clip speed at a source time (lib/clipSpeed); null = normal speed. */
+  speedAt?: ((src: number) => number) | null;
   /** Smoothed face track for auto-centering the speaker. */
   faceTrack?: { at(t: number): { x: number; y: number } | null; listenerAt?(t: number): { x: number; y: number } | null } | null;
   /** Planned B-roll inserts (source-time spans + downloaded clip files). */
@@ -124,8 +127,11 @@ export async function renderClip(
 
   // Silence/filler cuts: output frames map through a piecewise timeline so
   // video and audio share the exact same cut list.
-  const keeps = job.keepSegments?.length ? job.keepSegments : null;
-  const timeMap = keeps ? (await import('./silenceCuts')).makeTimeMap(keeps) : null;
+  // Speed: the whole clip is one kept part played at its speed.
+  const speedAt = job.speedAt ?? null;
+  const keeps = job.keepSegments?.length ? job.keepSegments
+    : speedAt ? [{ start: clip.start_time, end: clip.start_time + clip.duration }] : null;
+  const timeMap = keeps ? (await import('@/lib/clipSpeed')).makeOutMap(keeps, speedAt) : null;
   const effectiveDuration = timeMap ? timeMap.duration : clip.duration;
   const totalFrames = Math.ceil(effectiveDuration * fps);
   const frameSrcTime = (i: number): number =>
@@ -246,6 +252,7 @@ export async function renderClip(
   await ensureFontsLoaded([
     styleConfig?.subtitle?.font_name || 'Arial',
     styleConfig?.subtitle?.accent_font_name,
+    ...emphasisFonts(styleConfig?.subtitle),
     clip.edits?.titleFont || styleConfig?.title?.font_name || 'Inter',
   ]).catch(() => {});
 
@@ -392,16 +399,7 @@ export async function renderClip(
   const musicPlace = await (async () => {
     const { musicRangeOf, musicDuckOf } = await import('@/lib/musicPlan');
     const r = musicRangeOf(clip);
-    const toOut = (t: number): number => {
-      if (!keeps) return t - clip.start_time;
-      let acc = 0;
-      for (const k of keeps) {
-        if (t < k.start) return acc;
-        if (t <= k.end) return acc + (t - k.start);
-        acc += k.end - k.start;
-      }
-      return acc;
-    };
+    const toOut = (t: number): number => (timeMap ? timeMap.outAtClamped(t) : t - clip.start_time);
     const m = clip.edits?.music;
     return {
       startSec: toOut(r.start), endSec: toOut(r.end), fadeIn: m?.fadeIn ?? 0, fadeOut: m?.fadeOut ?? 0,
@@ -424,7 +422,7 @@ export async function renderClip(
     // Clips whose automatic sounds were placed on the timeline already carry them (edited or not).
     if ((styleConfig.export?.sound_effects || styleConfig.export?.sfx_auto) && !clip.edits?.sfxFilled) {
       const { sfxEvents } = await import('@/lib/sfxEvents');
-      events.push(...sfxEvents(clip, styleConfig, keeps));
+      events.push(...sfxEvents(clip, styleConfig, keeps, timeMap));
     }
     let track: Float32Array | null = null;
     if (events.length) {
@@ -444,7 +442,7 @@ export async function renderClip(
     const dubLines = dubVoice && dubLang ? clip.translations?.[dubLang] : undefined;
     if (voiceovers.length || dubLines) {
       const { makeSrcToOut, placeSpeech } = await import('@/lib/voiceTrack');
-      const toOut = makeSrcToOut(clip, keeps);
+      const toOut = makeSrcToOut(clip, keeps, timeMap);
       track ??= new Float32Array(Math.ceil(effectiveDuration * SFX_SR) * 2);
       for (const vo of voiceovers) {
         try {
@@ -480,7 +478,7 @@ export async function renderClip(
     const placed = clip.edits?.sfx ?? [];
     if (placed.length) {
       const [{ makeSrcToOut }, { sfxSamples, sfxSyncSec, mixInto }] = await Promise.all([import('@/lib/voiceTrack'), import('@/lib/sfxSounds')]);
-      const toOut = makeSrcToOut(clip, keeps);
+      const toOut = makeSrcToOut(clip, keeps, timeMap);
       track ??= new Float32Array(Math.ceil(effectiveDuration * SFX_SR) * 2);
       for (const p of placed) {
         try {
@@ -504,7 +502,7 @@ export async function renderClip(
   ffm.setCleanLevels(job.cleanNoise, job.cleanVoice);
   if (!silentSources.has(videoOpfsId)) try {
     audioAac = await ffRetry('Getting the audio', () => (keeps
-      ? extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })
+      ? extractConcatAudioAac(videoOpfsId, keeps, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); }, speedAt)
       : extractAudio(videoOpfsId, clip.start_time, clip.duration, music, sfx, job.normalizeAudio, job.cleanAudio, (f) => { etaT.progress(f); emit(); })), signal, true, () => etaT.retried());
   } catch (err) {
     signal.throwIfAborted();
@@ -524,7 +522,7 @@ export async function renderClip(
     // Bleep swear words on the output timeline (after any silence cuts).
     try {
       const { swearRangesOut } = await import('@/lib/censorRanges');
-      const ranges = swearRangesOut(clip, keeps);
+      const ranges = swearRangesOut(clip, keeps, timeMap);
       const src = audioAac;
       if (ranges.length) audioAac = await ffRetry('Bleeping', () => ffTools.bleepAac(src, ranges, effectiveDuration), signal, false, () => etaT.retried());
     } catch (err) {
@@ -616,6 +614,7 @@ async function renderViaWorker(opts: {
   const { customFontPayload } = await import('./customFonts');
   const customFonts = await customFontPayload([
     spec.styleConfig?.subtitle?.font_name, spec.styleConfig?.subtitle?.accent_font_name,
+    ...emphasisFonts(spec.styleConfig?.subtitle),
     spec.clip?.edits?.titleFont, spec.styleConfig?.title?.font_name,
   ]);
 

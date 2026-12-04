@@ -26,6 +26,18 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export type CaptionEntrance = 'none' | 'pop' | 'bounce' | 'rise' | 'fade' | 'zoom' | 'drop' | 'blur' | 'blurpop';
 export type CaptionActive = 'none' | 'color' | 'box' | 'underline' | 'fill' | 'glow';
+/** Which words of each page stand out: the AI's keywords and numbers, the last word, or the longest. */
+export type CaptionEmphasis = 'none' | 'keyword' | 'last' | 'longest';
+/** How an emphasised word looks. Unset fields fall back to the caption's own. */
+export interface EmphasisLook {
+  fontName?: string;
+  bold?: boolean;
+  italic?: boolean;
+  textCase?: 'upper' | 'lower' | 'original';
+  color?: string;
+  /** Size × the caption size. */
+  scale?: number;
+}
 
 export interface CaptionLookStyle {
   fontName: string;
@@ -69,6 +81,14 @@ export interface CaptionLookStyle {
   wordBg?: boolean;
   spokenColor?: string;
   tilt?: number;
+  /** Emphasis: chosen words get a bigger look of their own, on their own row. */
+  emphasis?: CaptionEmphasis;
+  /** Default emphasis size × the caption size. */
+  emphasisScale?: number;
+  /** Looks for emphasised words; with several, each page uses one (the same page always the same one). */
+  emphasisLooks?: EmphasisLook[];
+  /** With emphasis on, the rows line up on the left, centre or right. */
+  textAlign?: 'left' | 'center' | 'right';
 }
 
 export interface WordSlot { start: number; end: number }
@@ -133,6 +153,8 @@ export interface LookDrawInput {
   words: string[];
   /** Same words for keyword matching (normalized by caller's test). */
   isKeyword?: (i: number) => boolean;
+  /** Keywords that may be emphasised (also when keyword colour is off). */
+  isEmphasisKeyword?: (i: number) => boolean;
   slots: WordSlot[];
   relTime: number;
   entryEnd: number;
@@ -143,10 +165,36 @@ export interface LookDrawInput {
   afterDraw?: (cx: number, topY: number, range: [number, number]) => void;
 }
 
+/** Which words of a page get the emphasis look (indices into the line). */
+export function emphasisWords(words: string[], a: number, b: number, mode: CaptionEmphasis | undefined, isKey?: (i: number) => boolean): Set<number> {
+  const out = new Set<number>();
+  if (!mode || mode === 'none' || b <= a) return out;
+  const bare = (i: number) => words[i].replace(/[^\p{L}\p{N}]/gu, '');
+  let longest = a;
+  for (let i = a; i < b; i++) if (bare(i).length > bare(longest).length) longest = i;
+  if (mode === 'last') { out.add(b - 1); return out; }
+  if (mode === 'longest') { out.add(longest); return out; }
+  // 'keyword': the AI's keywords and numbers; otherwise the longest word.
+  let first = -1;
+  for (let i = a; i < b; i++) if (isKey?.(i) || /\d/.test(words[i])) { first = i; break; }
+  if (first < 0) { if (bare(longest).length >= 4 || b - a === 1) out.add(longest); return out; }
+  out.add(first);
+  // Two keywords side by side stay together ("ENTIRE MARKET").
+  if (first + 1 < b && (isKey?.(first + 1) || /\d/.test(words[first + 1]))) out.add(first + 1);
+  return out;
+}
+
+/** The same page always gets the same look, in the preview and the export. */
+function pageSeed(words: string[], a: number, b: number): number {
+  let h = 2166136261;
+  for (const ch of words.slice(a, b).join(' ').toLowerCase()) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
 export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   const { slots, relTime, style: s, width, height } = input;
-  const words = input.words.map((w) => (s.textCase === 'original' ? w : s.textCase === 'lower' ? w.toLowerCase() : w.toUpperCase()));
-  if (!words.length) return;
+  if (!input.words.length) return;
+  const caseOf = (w: string, c: CaptionLookStyle['textCase']) => (c === 'original' ? w : c === 'lower' ? w.toLowerCase() : w.toUpperCase());
 
   // Which page is on screen.
   const pages = captionPages(input.words, s.wordsPerPage ?? 0);
@@ -158,10 +206,23 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   for (let i = a; i < b; i++) if (relTime >= slots[i].start && relTime < slots[i].end) activeIdx = i;
   if (activeIdx < 0 && relTime >= slots[b - 1].start) activeIdx = b - 1;
 
-  const weight = s.bold && !isSingleWeightFont(s.fontName) ? '800' : isSingleWeightFont(s.fontName) ? '400' : '500';
-  const font = `${s.italic ? 'italic ' : ''}${weight} ${s.fontSize}px ${fontStack(s.fontName)}`;
+  // Emphasis: chosen words get their own look (font, size, colour), on their own row when stacked.
+  const emph = emphasisWords(input.words, a, b, s.emphasis, input.isEmphasisKeyword ?? input.isKeyword);
+  const stacked = emph.size > 0;
+  const looks = s.emphasisLooks?.length ? s.emphasisLooks : [{}];
+  const look: EmphasisLook = looks[pageSeed(input.words, a, b) % looks.length] ?? {};
+  const weightOf = (name: string, bold: boolean) => bold && !isSingleWeightFont(name) ? '800' : isSingleWeightFont(name) ? '400' : '500';
+  const fontOf = (name: string, bold: boolean, italic: boolean, size: number) => `${italic ? 'italic ' : ''}${weightOf(name, bold)} ${size}px ${fontStack(name)}`;
+  const baseFont = fontOf(s.fontName, s.bold, !!s.italic, s.fontSize);
+  const em = (i: number) => emph.has(i);
+  const sizeOf = (i: number) => (em(i) ? s.fontSize * (look.scale ?? s.emphasisScale ?? 1.8) : s.fontSize);
+  const fontFor = (i: number) => (em(i)
+    ? fontOf(look.fontName || s.fontName, look.bold ?? true, look.italic ?? false, sizeOf(i))
+    : baseFont);
+  const words = input.words.map((w, i) => caseOf(w, em(i) ? look.textCase ?? s.textCase : s.textCase));
+
   ctx.save();
-  ctx.font = font;
+  ctx.font = baseFont;
   const lsCtx = ctx as unknown as { letterSpacing?: string };
   if (s.letterSpacing && 'letterSpacing' in ctx) lsCtx.letterSpacing = `${s.letterSpacing}px`;
   ctx.textBaseline = 'alphabetic';
@@ -170,42 +231,63 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   // Layout this page into lines.
   const space = ctx.measureText(' ').width + (s.letterSpacing ?? 0);
   const maxW = width * ((s.maxWidthPct ?? 80) / 100);
-  type Item = { i: number; text: string; w: number; x: number };
-  const lines: Array<{ items: Item[]; width: number }> = [];
+  type Item = { i: number; text: string; w: number; x: number; size: number; font: string };
+  type Line = { items: Item[]; width: number; size: number };
+  const lines: Line[] = [];
   let cur: Item[] = [];
   let curW = 0;
   // Outlines spill past the glyphs, so they get room too.
   const strokeRoom = Math.max(0, s.outlineWidth) + (s.outline2Color ? s.outline2Width ?? 0 : 0);
   const gap = (s.wordBg ? space + s.fontSize * 0.28 : space) + strokeRoom;
+  // The space between two words grows with the bigger of them.
+  const gapAfter = (prev: Item, next: Item) => gap * Math.max(prev.size, next.size) / s.fontSize;
   const scaleOf = (i: number) => (i === activeIdx && (s.activeScale ?? 1) !== 1
     ? 1 + ((s.activeScale ?? 1) - 1) * easeOut(clamp01((relTime - slots[i].start) / 0.09))
     : 1);
+  const flush = () => { if (cur.length) lines.push({ items: cur, width: curW, size: Math.max(...cur.map((it) => it.size)) }); cur = []; curW = 0; };
   // Wrap on the normal word sizes (so lines don't jump as words grow), then
   // give the active word its enlarged width inside its line.
   for (let i = a; i < b; i++) {
-    const w = ctx.measureText(words[i]).width;
-    const add = cur.length ? gap + w : w;
-    if (cur.length && curW + add > maxW) { lines.push({ items: cur, width: curW }); cur = []; curW = 0; }
-    cur.push({ i, text: words[i], w, x: 0 });
-    curW += cur.length > 1 ? gap + w : w;
+    const font = fontFor(i);
+    ctx.font = font;
+    const it: Item = { i, text: words[i], w: ctx.measureText(words[i]).width, x: 0, size: sizeOf(i), font };
+    const last = cur[cur.length - 1];
+    // Stacked: an emphasised run sits on its own row.
+    if (last && stacked && em(i) !== em(last.i)) flush();
+    const prev = cur[cur.length - 1];
+    const add = prev ? gapAfter(prev, it) + it.w : it.w;
+    if (prev && curW + add > maxW) flush();
+    curW += cur.length ? gapAfter(cur[cur.length - 1], it) + it.w : it.w;
+    cur.push(it);
   }
-  if (cur.length) lines.push({ items: cur, width: curW });
+  flush();
+  ctx.font = baseFont;
   for (const line of lines) {
     for (const it of line.items) it.w *= scaleOf(it.i);
-    line.width = line.items.reduce((sum, it, k) => sum + it.w + (k ? gap : 0), 0);
+    line.width = line.items.reduce((sum, it, k) => sum + it.w + (k ? gapAfter(line.items[k - 1], it) : 0), 0);
   }
 
-  const lh = s.fontSize * (s.lineHeight ?? 1.18) + (s.wordBg ? s.fontSize * 0.25 : 0);
+  const lineH = (line: Line) => line.size * (s.lineHeight ?? 1.18) + (s.wordBg ? line.size * 0.25 : 0);
+  // Baselines from the bottom line up: each line sits one of its own heights above the next.
+  const steps = lines.map((line, li) => (li === 0 ? 0 : lineH(line)));
+  const span = steps.reduce((n, v) => n + v, 0);
+  const firstSize = lines[0]?.size ?? s.fontSize;
+  const lastSize = lines[lines.length - 1]?.size ?? s.fontSize;
   const cx = width * ((s.positionX ?? 50) / 100);
   let bottom = height - s.marginV;
   if (typeof s.visualCenterY === 'number' && Number.isFinite(s.visualCenterY)) {
-    bottom = s.visualCenterY + (lines.length - 1) * lh / 2 + s.fontSize * 0.35;
+    bottom = s.visualCenterY + span / 2 + lastSize * 0.35;
   }
-  const blockCenterY = bottom - (lines.length - 1) * lh / 2 - s.fontSize * 0.35;
+  const baseOf = (li: number) => bottom - steps.slice(li + 1).reduce((n, v) => n + v, 0);
+  const blockCenterY = bottom - span / 2 - lastSize * 0.35;
+  const blockW = Math.max(0, ...lines.map((l) => l.width));
+  // A stacked block can lean left or right; plain lines stay centred.
+  const lineX = (line: Line) => (stacked && s.textAlign === 'left' ? cx - blockW / 2
+    : stacked && s.textAlign === 'right' ? cx + blockW / 2 - line.width
+    : cx - line.width / 2);
   {
-    const maxW = Math.max(0, ...lines.map((l) => l.width));
-    const top = bottom - (lines.length - 1) * lh - s.fontSize * 1.0;
-    recordDrawn(ctx.canvas, 'captions', { x: (cx - maxW / 2) / width, y: top / height, w: maxW / width, h: (bottom + s.fontSize * 0.3 - top) / height });
+    const top = bottom - span - firstSize * 1.0;
+    recordDrawn(ctx.canvas, 'captions', { x: (cx - blockW / 2) / width, y: top / height, w: blockW / width, h: (bottom + lastSize * 0.3 - top) / height });
   }
 
   // Whole-page rotation (fixed) and tilt (alternates per page).
@@ -219,49 +301,52 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   // Page background bars (one per line), unless words get their own stickers.
   const bgA = s.bgOpacity ?? 0;
   if (bgA > 0 && !s.wordBg) {
-    const pad = s.bgPadding ?? s.fontSize * 0.3;
     const pageAlpha = s.reveal === 'word' ? 1 : entranceFx(s.entrance === 'none' ? 'none' : 'fade', relTime - pageStart, s.fontSize).alpha;
     ctx.fillStyle = rgba(s.bgColor ?? '#000000', bgA * pageAlpha);
     lines.forEach((line, li) => {
-      const base = bottom - (lines.length - 1 - li) * lh;
+      const fs = line.size;
+      const pad = s.bgPadding ?? fs * 0.3;
+      const base = baseOf(li);
       // In word-reveal mode the bar grows with the words shown.
       let wShown = line.width;
       if (s.reveal === 'word') {
         const shown = line.items.filter((it) => relTime >= slots[it.i].start - 0.02);
         if (!shown.length) return;
-        wShown = shown.reduce((sum, it, k) => sum + it.w + (k ? gap : 0), 0);
+        wShown = shown.reduce((sum, it, k) => sum + it.w + (k ? gapAfter(shown[k - 1], it) : 0), 0);
       }
-      const x0 = cx - line.width / 2;
-      roundRect(ctx, x0 - pad, base - s.fontSize * 0.98 - pad * 0.5, wShown + pad * 2, s.fontSize * 1.22 + pad, s.bgRadius ?? s.fontSize * 0.22);
+      const x0 = lineX(line);
+      roundRect(ctx, x0 - pad, base - fs * 0.98 - pad * 0.5, wShown + pad * 2, fs * 1.22 + pad, s.bgRadius ?? fs * 0.22);
       ctx.fill();
     });
   }
 
   let topBaseline = Infinity;
   lines.forEach((line, li) => {
-    const base = bottom - (lines.length - 1 - li) * lh;
+    const base = baseOf(li);
     topBaseline = Math.min(topBaseline, base);
-    let x = cx - line.width / 2;
-    for (const it of line.items) { it.x = x; x += it.w + gap; }
+    let x = lineX(line);
+    line.items.forEach((it, k) => { it.x = x; x += it.w + (k + 1 < line.items.length ? gapAfter(it, line.items[k + 1]) : 0); });
     // Draw from the unscaled box centred in the laid-out slot.
     for (const it of line.items) { const k = scaleOf(it.i); if (k !== 1) { const bw = it.w / k; it.x += (it.w - bw) / 2; it.w = bw; } }
 
     for (const it of line.items) {
+      const fs = it.size;
       const slot = slots[it.i];
       const isActive = it.i === activeIdx;
       const spoken = relTime >= slot.end && !isActive;
       if (s.reveal === 'word' && relTime < slot.start - 0.02) continue;
 
       const appearAt = s.reveal === 'word' ? slot.start : pageStart + (s.entrance === 'blurpop' ? 0 : (it.i - a) * 0.045);
-      const fx = entranceFx(s.entrance, relTime - appearAt, s.fontSize);
+      const fx = entranceFx(s.entrance, relTime - appearAt, fs);
       let alpha = fx.alpha;
       if (s.reveal !== 'word' && s.upcomingOpacity != null && relTime < slot.start) alpha *= s.upcomingOpacity;
       if (alpha <= 0.002) continue;
 
       const k = scaleOf(it.i);
       const wcx = it.x + it.w / 2;
-      const wcy = base - s.fontSize * 0.35;
+      const wcy = base - fs * 0.35;
       ctx.save();
+      ctx.font = it.font;
       ctx.globalAlpha *= alpha;
       ctx.translate(wcx, wcy + fx.dy);
       if (fx.rot) ctx.rotate(fx.rot * Math.PI / 180);
@@ -272,14 +357,14 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
       const act = s.activeStyle ?? 'color';
       // Sticker per word.
       if (s.wordBg && bgA > 0) {
-        const pad = s.bgPadding ?? s.fontSize * 0.22;
+        const pad = s.bgPadding ?? fs * 0.22;
         ctx.fillStyle = rgba(isActive && act === 'box' ? s.highlightColor : (s.bgColor ?? '#000000'), isActive && act === 'box' ? 1 : bgA);
-        roundRect(ctx, it.x - pad, base - s.fontSize * 0.95 - pad * 0.45, it.w + pad * 2, s.fontSize * 1.18 + pad * 0.9, s.bgRadius ?? s.fontSize * 0.2);
+        roundRect(ctx, it.x - pad, base - fs * 0.95 - pad * 0.45, it.w + pad * 2, fs * 1.18 + pad * 0.9, s.bgRadius ?? fs * 0.2);
         ctx.fill();
       } else if (isActive && act === 'box') {
-        const pad = s.fontSize * 0.16;
+        const pad = fs * 0.16;
         ctx.fillStyle = s.highlightColor;
-        roundRect(ctx, it.x - pad, base - s.fontSize * 0.95, it.w + pad * 2, s.fontSize * 1.2, s.fontSize * 0.18);
+        roundRect(ctx, it.x - pad, base - fs * 0.95, it.w + pad * 2, fs * 1.2, fs * 0.18);
         ctx.fill();
       }
 
@@ -287,6 +372,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
       let fill = s.primaryColor;
       if (spoken && s.spokenColor) fill = s.spokenColor;
       if (input.isKeyword?.(it.i) && !isActive && s.keywordColor) fill = s.keywordColor;
+      if (em(it.i) && look.color) fill = look.color;
       if (isActive) {
         if (act === 'color' || act === 'glow') fill = s.highlightColor;
         if (act === 'box') fill = s.activeTextColor ?? '#FFFFFF';
@@ -333,7 +419,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
       // Fill: gradient or solid.
       const paintFill = (color: string) => {
         if (s.gradientTo && !(isActive && act !== 'none' && act !== 'underline' && act !== 'fill')) {
-          const g = ctx.createLinearGradient(0, base - s.fontSize * 0.85, 0, base);
+          const g = ctx.createLinearGradient(0, base - fs * 0.85, 0, base);
           g.addColorStop(0, color);
           g.addColorStop(1, s.gradientTo);
           ctx.fillStyle = g;
@@ -348,7 +434,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
         const p = spoken ? 1 : clamp01((relTime - slot.start) / Math.max(0.05, slot.end - slot.start));
         ctx.save();
         ctx.beginPath();
-        ctx.rect(it.x - 4, base - s.fontSize * 1.2, (it.w + 8) * p, s.fontSize * 1.6);
+        ctx.rect(it.x - 4, base - fs * 1.2, (it.w + 8) * p, fs * 1.6);
         ctx.clip();
         ctx.fillStyle = s.highlightColor;
         ctx.fillText(it.text, it.x, base);
@@ -357,7 +443,7 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
       if (isActive && act === 'underline') {
         const p = easeOut(clamp01((relTime - slot.start) / 0.12));
         ctx.fillStyle = s.highlightColor;
-        roundRect(ctx, it.x, base + s.fontSize * 0.1, it.w * p, Math.max(3, s.fontSize * 0.11), s.fontSize * 0.05);
+        roundRect(ctx, it.x, base + fs * 0.1, it.w * p, Math.max(3, fs * 0.11), fs * 0.05);
         ctx.fill();
       }
       ctx.restore();
@@ -365,5 +451,5 @@ export function drawLookCaption(ctx: Ctx, input: LookDrawInput): void {
   });
   if (s.letterSpacing && 'letterSpacing' in ctx) lsCtx.letterSpacing = '0px';
   ctx.restore();
-  input.afterDraw?.(cx, topBaseline - s.fontSize * (lines.length > 0 ? 1.25 : 0), [a, b]);
+  input.afterDraw?.(cx, topBaseline - firstSize * (lines.length > 0 ? 1.25 : 0), [a, b]);
 }

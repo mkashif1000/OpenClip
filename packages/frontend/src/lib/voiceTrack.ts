@@ -1,8 +1,9 @@
 import type { ClipData } from '@/types';
 
 /** Map a source time to the exported clip's timeline (after silence cuts). */
-export function makeSrcToOut(clip: ClipData, keeps: Array<{ start: number; end: number }> | null) {
+export function makeSrcToOut(clip: ClipData, keeps: Array<{ start: number; end: number }> | null, map?: { outAt(t: number): number | null } | null) {
   return (t: number): number | null => {
+    if (map) return map.outAt(t);
     if (!keeps) return t - clip.start_time;
     let acc = 0;
     for (const k of keeps) {

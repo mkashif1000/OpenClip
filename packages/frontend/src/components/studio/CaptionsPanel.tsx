@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Search, Trash2, Bookmark, Bold, Italic, Pencil, ChevronLeft } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Search, Trash2, Bookmark, Bold, Italic, Pencil, ChevronLeft, Plus } from 'lucide-react';
 import { useFavorites } from '@/lib/favorites';
 import { useStyleStore } from '@/stores/styleStore';
 import { CAPTION_LOOKS, LOOK_BASE, LOOK_CATEGORIES, type CaptionLook, type LookCategory } from '@/data/captionLooks';
@@ -8,6 +8,7 @@ import { NumberControl, FontControl, Toggle } from '@/components/styles/EditorCo
 import { Select } from '@/components/ui/Select';
 import { cn } from '@/lib/cn';
 import type { SubtitleStyle } from '@/types';
+import type { EmphasisLookConfig } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { LookThumb } from './LookThumb';
 import { ColorField, Section, Segmented } from './controls';
 import type { StudioHistory } from './useStudioHistory';
@@ -88,7 +89,9 @@ export function CaptionsPanel({
   const choose = (look: CaptionLook) => {
     history.record(`look:${look.id}`);
     // Keep where the user put the captions; take everything else from the look.
-    setSubtitleStyle({ ...look.style, margin_v: sub.margin_v ?? look.style.margin_v, position_x: sub.position_x ?? 50,
+    // A look without stand-out words clears the ones from the last look (the store merges).
+    setSubtitleStyle({ emphasis: undefined, emphasis_scale: undefined, emphasis_looks: undefined, broll_captions: undefined,
+      ...look.style, margin_v: sub.margin_v ?? look.style.margin_v, position_x: sub.position_x ?? 50,
       keyword_color: sub.keyword_color ?? look.style.keyword_color, speaker2_color: sub.speaker2_color ?? look.style.speaker2_color });
   };
   const saveCurrent = () => {
@@ -107,6 +110,21 @@ export function CaptionsPanel({
   const posPct = Math.round(((sub.margin_v ?? 120) / 1080) * 100);
   const nearest = POSITIONS.reduce((a, b) => (Math.abs(b.pct - posPct) < Math.abs(a.pct - posPct) ? b : a));
   const activeLookId = sub.look_id;
+  const activeLook = activeLookId ? [...CAPTION_LOOKS, ...saved].find((l) => l.id === activeLookId) : undefined;
+  // The look's own fields differ from what's on now (keeps position and colours you set aside).
+  const edited = !!activeLook && Object.entries(activeLook.style).some(([k, v]) =>
+    !['margin_v', 'position_x', 'keyword_color', 'speaker2_color', 'look_id'].includes(k) && JSON.stringify((sub as unknown as Record<string, unknown>)[k]) !== JSON.stringify(v));
+
+  // The style in use is the first card: the preset itself, or a card of the captions as they are now
+  // when they were changed from it or never came from one.
+  const ownCard: CaptionLook | null = sub.enabled !== false && (!activeLook || edited)
+    ? { id: IN_USE_ID, name: activeLook ? `${activeLook.name}, changed` : 'Your own style', category: (activeLook?.category ?? CAPTION_LOOKS[0].category) as LookCategory, style: sub }
+    : null;
+  const isActive = (l: CaptionLook) => l.id === IN_USE_ID || (!ownCard && !!activeLookId && activeLookId === l.id);
+  const inUseFirst = (list: CaptionLook[]): CaptionLook[] => (ownCard ? [ownCard, ...list]
+    : list.map((l, i) => ({ l, i })).sort((a, b) => Number(isActive(b.l)) - Number(isActive(a.l)) || a.i - b.i).map((x) => x.l));
+  const pick = (l: CaptionLook) => { if (l.id === IN_USE_ID) return; choose(l); if (sub.enabled === false) set({ enabled: true }); };
+  const shown = query.trim() ? looks : inUseFirst(looks);
 
   const adjustSections = (
     <>
@@ -178,6 +196,59 @@ export function CaptionsPanel({
               onChange={(v) => setLook({ upcoming_opacity: v >= 100 ? undefined : v / 100 })} />
           )}
         </Section>
+
+        {(sub.preset ?? 'look') === 'look' && <Section title="Stand-out words" hint="Chosen words get a bigger look of their own, on their own row">
+          <Segmented label="Which words" value={sub.emphasis ?? 'none'} onChange={(v) => setLook({ emphasis: v === 'none' ? undefined : v, ...(v !== 'none' && !sub.emphasis_looks?.length ? { emphasis_looks: [{ bold: true }] } : {}) })}
+            options={[{ value: 'none', label: 'Off' }, { value: 'keyword', label: 'Keywords', title: 'The words the AI marked, and numbers; otherwise the longest word' }, { value: 'last', label: 'Last', title: 'The last word of each caption' }, { value: 'longest', label: 'Longest', title: 'The longest word of each caption' }]} />
+          {sub.emphasis && sub.emphasis !== 'none' && (
+            <>
+              <NumberControl label="Stand-out size" value={Math.round((sub.emphasis_scale ?? 1.8) * 100)} min={110} max={260} step={5} unit="%" onChange={(v) => set({ emphasis_scale: v / 100 })} />
+              <Segmented label="Rows line up" value={sub.text_align ?? 'center'} onChange={(v) => set({ text_align: v })}
+                options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }]} />
+              <div className="space-y-2">
+                <p className="text-xs text-text-muted">Stand-out looks{(sub.emphasis_looks?.length ?? 0) > 1 ? ': each caption uses one of them in turn' : ''}</p>
+                {(sub.emphasis_looks ?? []).map((l, i) => {
+                  const looksNow = sub.emphasis_looks ?? [];
+                  const put = (patch: Partial<EmphasisLookConfig>) => set({ emphasis_looks: looksNow.map((x, k) => (k === i ? { ...x, ...patch } : x)) }, `emphasis_looks.${i}`);
+                  return (
+                    <div key={i} className="space-y-2.5 border-l-2 border-white/10 pl-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-text">Look {i + 1}</span>
+                        {looksNow.length > 1 && (
+                          <button type="button" aria-label={`Remove look ${i + 1}`} onClick={() => set({ emphasis_looks: looksNow.filter((_, k) => k !== i) })}
+                            className="flex h-7 w-7 items-center justify-center rounded-md text-text-muted hover:bg-white/[0.06] hover:text-error"><Trash2 className="h-3.5 w-3.5" /></button>
+                        )}
+                      </div>
+                      <FontControl label="Font" value={l.font_name || sub.font_name} onChange={(v) => put({ font_name: v })} />
+                      <div className="flex items-end gap-2">
+                        <div className="flex-1">
+                          <Segmented label="Case" value={l.text_case ?? sub.text_case ?? 'upper'} onChange={(v) => put({ text_case: v })}
+                            options={[{ value: 'upper', label: 'AA', title: 'Upper case' }, { value: 'original', label: 'Aa', title: 'As spoken' }, { value: 'lower', label: 'aa', title: 'Lower case' }]} />
+                        </div>
+                        <button type="button" aria-pressed={l.bold ?? true} aria-label={`Bold, look ${i + 1}`} onClick={() => put({ bold: !(l.bold ?? true) })}
+                          className={cn('flex h-[34px] w-9 items-center justify-center rounded-lg ring-1', (l.bold ?? true) ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10')}><Bold className="h-4 w-4" /></button>
+                        <button type="button" aria-pressed={!!l.italic} aria-label={`Italic, look ${i + 1}`} onClick={() => put({ italic: !l.italic })}
+                          className={cn('flex h-[34px] w-9 items-center justify-center rounded-lg ring-1', l.italic ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10')}><Italic className="h-4 w-4" /></button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+                        <ColorField label="Colour" value={l.color ?? sub.primary_color} onChange={(v) => put({ color: v })} />
+                        <NumberControl label="Size" value={Math.round((l.scale ?? sub.emphasis_scale ?? 1.8) * 100)} min={110} max={260} step={5} unit="%" onChange={(v) => put({ scale: v / 100 })} />
+                      </div>
+                    </div>
+                  );
+                })}
+                {(sub.emphasis_looks?.length ?? 0) < 4 && (
+                  <button type="button" onClick={() => set({ emphasis_looks: [...(sub.emphasis_looks ?? []), { bold: true }] })}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-text-muted ring-1 ring-white/10 hover:text-text">
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add a look
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          <Segmented label="Captions over B-roll" value={sub.broll_captions ?? 'same'} onChange={(v) => setLook({ broll_captions: v === 'same' ? undefined : v })}
+            options={[{ value: 'same', label: 'Same as the rest' }, { value: 'plain', label: 'Small subtitles', title: 'While full-screen B-roll shows: the whole line, small, no stand-out words' }]} />
+        </Section>}
 
         <Section title="Position">
           <Segmented label="Place" value={nearest.value} onChange={(v) => set({ margin_v: Math.round((POSITIONS.find((p) => p.value === v)!.pct / 100) * 1080) }, 'margin_v')}
@@ -280,6 +351,8 @@ export function CaptionsPanel({
           </form>
         )}
 
+
+        <fieldset disabled={!on} aria-label="Caption styles" className={cn('m-0 min-w-0 space-y-4 border-0 p-0 transition-opacity', !on && 'opacity-40')}>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex min-w-[160px] flex-1 items-center gap-2 rounded-lg bg-black/25 px-3 py-2 ring-1 ring-white/[0.08] focus-within:ring-accent">
             <Search className="h-3.5 w-3.5 text-text-dim" aria-hidden="true" />
@@ -297,12 +370,13 @@ export function CaptionsPanel({
           </div>
         </div>
 
-        <div className={cn('grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4', !on && 'opacity-50')}>
-          {looks.map((l) => {
-            const active = activeLookId ? activeLookId === l.id : false;
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+          {shown.map((l) => {
+            const active = isActive(l);
             return (
               <div key={l.id} className="group relative min-w-0">
-                <button type="button" onClick={() => { choose(l); if (!on) set({ enabled: true }); }} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
+                {active && <InUseBadge />}
+                <button type="button" onClick={() => pick(l)} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
                   onMouseEnter={() => setHover(l.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(l.id)} onBlur={() => setHover(null)}
                   className={cn(
                     'flex w-full flex-col overflow-hidden rounded-xl bg-black/25 p-1.5 text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
@@ -315,7 +389,7 @@ export function CaptionsPanel({
                   </div>
                   <span className={cn('mt-1.5 block truncate px-1 text-xs font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
                 </button>
-                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
+                {l.id !== IN_USE_ID && <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />}
                 {(l.category as string) === 'Saved' && (
                   <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
                     className="absolute right-2 top-2 rounded-md bg-black/70 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100">
@@ -330,6 +404,7 @@ export function CaptionsPanel({
         {!looks.length && (
           <p className="py-8 text-center text-xs text-text-dim">{cat === 'Saved' ? 'Styles you save appear here. Click Edit caption style to customise, then Save style.' : cat === 'Favourites' ? 'Bookmark a style to keep it here.' : 'No style by that name.'}</p>
         )}
+        </fieldset>
       </div>
     );
   }
@@ -372,8 +447,8 @@ export function CaptionsPanel({
       );
     }
     const all = [...CAPTION_LOOKS, ...saved.map((l) => ({ id: l.id, name: l.name, category: 'Saved' as unknown as LookCategory, style: l.style }))];
-    // Setup page: only pick a look (no editing here), with the chosen one first.
-    if (hideSwitch) all.sort((a, b) => Number(b.id === activeLookId) - Number(a.id === activeLookId));
+    // The style in use comes first (the setup page and the editor's presets).
+    const ordered = inUseFirst(all);
     return (
       <div className="space-y-4">
         {!hideSwitch && switchRow}
@@ -385,11 +460,12 @@ export function CaptionsPanel({
           </button>
         </div>}
         <div className={cn('caption-preset-grid grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1.5', !on && 'opacity-50')}>
-          {all.map((l, i) => {
-            const active = activeLookId === l.id;
+          {ordered.map((l, i) => {
+            const active = isActive(l);
             return (
               <div key={l.id} className="group relative min-w-0">
-                <button type="button" onClick={() => { choose(l); if (!on) set({ enabled: true }); }} aria-pressed={active} aria-label={`Use caption preset ${l.name}`}
+                {active && <InUseBadge />}
+                <button type="button" onClick={() => pick(l)} aria-pressed={active} aria-label={`Use caption preset ${l.name}`}
                   onMouseEnter={() => setHover(l.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(l.id)} onBlur={() => setHover(null)}
                   className={cn('block w-full overflow-hidden rounded-xl bg-panel text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                     active ? 'ring-2 ring-accent' : 'ring-border hover:ring-border-light')}>
@@ -448,18 +524,19 @@ export function CaptionsPanel({
           ))}
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(78px,1fr))] gap-1.5">
-          {looks.map((l, i) => {
-            const active = activeLookId ? activeLookId === l.id : false;
+          {shown.map((l, i) => {
+            const active = isActive(l);
             return (
               <div key={l.id} className="group relative min-w-0">
-                <button type="button" onClick={() => choose(l)} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
+                {active && <InUseBadge />}
+                <button type="button" onClick={() => pick(l)} aria-pressed={active} aria-label={`Use caption style ${l.name}`}
                   onMouseEnter={() => setHover(l.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(l.id)} onBlur={() => setHover(null)}
                   className={cn('block w-full overflow-hidden rounded-lg text-left ring-1 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
                     active ? 'ring-2 ring-accent' : 'ring-white/[0.08] hover:ring-white/25')}>
                   <LookThumb style={l.style} playing={hover === l.id} background={THUMB_BG[i % THUMB_BG.length]} />
                   <span className={cn('block truncate px-1.5 py-1 text-[10px] font-medium', active ? 'text-text' : 'text-text-muted')}>{l.name}</span>
                 </button>
-                <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />
+                {l.id !== IN_USE_ID && <FavStar on={favs.has(l.id)} name={l.name} onToggle={() => toggleFav(l.id)} />}
                 {(l.category as string) === 'Saved' && (
                   <button type="button" onClick={() => removeSaved(l.id)} aria-label={`Delete ${l.name}`}
                     className="absolute right-1.5 top-1.5 rounded-md bg-black/60 p-1 text-white/80 opacity-0 hover:text-error group-hover:opacity-100 focus:opacity-100">
@@ -491,5 +568,28 @@ export function FavStar({ on, name, onToggle }: { on: boolean; name: string; onT
         on ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-70')}>
       <Bookmark className={cn('h-3 w-3', on ? 'fill-accent text-accent' : 'text-white/80')} />
     </button>
+  );
+}
+
+const IN_USE_ID = '__in_use';
+
+/** Marks the first card: the style the captions use now. */
+export function InUseBadge() {
+  return <span className="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-[#1a1408] shadow">In use</span>;
+}
+
+/** The style in use, pinned above a gallery of styles. */
+export function InUse({ label, name, note, children }: { label: string; name: string; note?: string; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="flex items-center gap-3 rounded-xl bg-black/25 p-2 pr-3 ring-1 ring-accent/40">
+      <div className="relative aspect-[16/10] w-28 shrink-0 overflow-hidden rounded-lg bg-[#232732]">
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2">{children}</div>
+      </div>
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium text-accent">In use</p>
+        <p className="truncate text-sm font-semibold text-text">{name}</p>
+        {note && <p className="text-[11px] leading-4 text-text-dim">{note}</p>}
+      </div>
+    </section>
   );
 }

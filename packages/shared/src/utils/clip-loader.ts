@@ -20,7 +20,7 @@ function toSeconds(v: unknown): number {
  * (spread evenly through the clip). Times may be absolute ("12:34") or, if
  * they fall before the clip, relative offsets from the clip start.
  */
-function parseBrollCues(raw: unknown, clipStart: number, clipEnd: number) {
+export function parseBrollCues(raw: unknown, clipStart: number, clipEnd: number) {
   const out: Array<{ at: number; query: string; duration?: number }> = [];
   if (!Array.isArray(raw)) return out;
   const clipDur = clipEnd - clipStart;
@@ -182,6 +182,8 @@ export function loadClipsFromJson(
     score: number; title: string; preview: string; entries: SubtitleEntry[];
     reason: string;
     broll: Array<{ at: number; query: string; duration?: number }>;
+    /** The cues as the AI wrote them, to parse again if the clip's edges move. */
+    brollRaw: unknown;
     keywords: string[];
     emojis: Array<{ word: string; emoji: string }>;
     scores?: ScoreBreakdown;
@@ -195,6 +197,9 @@ export function loadClipsFromJson(
     segments?: Array<{ start: number; end: number }>;
     /** Auto Hook cold-open segment suggested by the AI. */
     hookClip?: { start: number; end: number; text?: string };
+    /** The sentences the AI quoted as the clip's opening and its payoff. */
+    hookLine: string;
+    payoff: string;
   }> = [];
 
   let idx = 0;
@@ -215,7 +220,9 @@ export function loadClipsFromJson(
     const duration = multi
       ? multi.reduce((sum, s) => sum + (s.end - s.start), 0)
       : endSec - startSec;
-    if (duration <= 0) continue;
+    // A one-line clip has the same start and end stamp (end = the last line's stamp);
+    // the caller snaps it out to the line's real end.
+    if (duration < 0 || (multi && duration <= 0)) continue;
 
     const window = multi
       ? (() => {
@@ -264,6 +271,7 @@ export function loadClipsFromJson(
       entries: window,
       reason: String(firstDefined(item.reason, item.why, '') ?? '').slice(0, 240),
       broll: parseBrollCues(firstDefined(item.broll, item.b_roll, item.brolls, item.visuals), startSec, endSec),
+      brollRaw: firstDefined(item.broll, item.b_roll, item.brolls, item.visuals),
       keywords: parseKeywords(firstDefined(item.keywords, item.highlight_words, item.highlights)),
       emojis: parseEmojis(firstDefined(item.emojis, item.emoji)),
       scores: parseScoreBreakdown(firstDefined(item.scores, item.score_breakdown, item.breakdown)),
@@ -272,6 +280,8 @@ export function loadClipsFromJson(
       hook: String(firstDefined(item.hook, item.hook_text, item.text_hook, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 80),
       questions: parseQuestions(firstDefined(item.questions, item.comment_questions, item.comment_bait, item.cta_questions)),
       music: String(firstDefined(item.music, item.track, item.bgm, '') ?? '').trim().slice(0, 160),
+      hookLine: String(firstDefined(item.hook_line, item.first_line, item.opening, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      payoff: String(firstDefined(item.payoff, item.payoff_line, item.punchline, '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
       ...(multi ? { segments: multi } : {}),
       ...(hookClip ? { hookClip } : {}),
     });

@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Archive, Check, ChevronDown, Copy, Download, Loader2, Pencil, Play, Search, Settings2, Square, Upload, X,
+  Archive, Check, ChevronDown, Copy, Download, ImageDown, Loader2, Pencil, Play, Search, Settings2, Square, Upload, X,
 } from 'lucide-react';
 import { useClipStore } from '@/stores/clipStore';
 import { useProjectStore } from '@/stores/projectStore';
@@ -15,6 +15,8 @@ import { useProcessingStore } from '@/stores/processingStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { useUIStore } from '@/stores/uiStore';
 import { ClipThumbnail } from '@/components/clips/ClipThumbnail';
+import { ThumbnailStudio } from '@/components/thumbnails/ThumbnailStudio';
+import { BundleChecks } from '@/components/export/BundleChecks';
 import { StudioPreview } from '@/components/studio/StudioPreview';
 import { SizesPanel } from '@/components/brandkit/KitPanels';
 import { needsLayoutCheck } from '@/lib/autoLayouts';
@@ -61,7 +63,7 @@ function CopyButton({ text, label, compact }: { text: string; label: string; com
 const chip = (on: boolean) => cn('min-h-8 rounded-full px-3 text-xs font-medium ring-1', on ? 'bg-accent text-[#1a1408] ring-accent' : 'text-text-muted ring-white/15 hover:text-text');
 
 /** Export settings, shown next to the Export button that uses them. */
-function ExportSettingsPopover({ count, onExport, onClose, align, up }: { count: number; onExport: () => void; onClose: () => void; align: 'left' | 'right'; up?: boolean }) {
+function ExportSettingsPopover({ count, onExport, onClose, align, up, onThumbnail }: { count: number; onExport: () => void; onClose: () => void; align: 'left' | 'right'; up?: boolean; onThumbnail?: () => void }) {
   const exp = useStyleStore((s) => s.styles.export);
   const set = useStyleStore((s) => s.setExportSettings);
   const ref = useRef<HTMLDivElement>(null);
@@ -99,6 +101,14 @@ function ExportSettingsPopover({ count, onExport, onClose, align, up }: { count:
         </div>
       </div>
       <SizesPanel layouts={false} />
+      <div>
+        <BundleChecks stacked label="Add to downloads" />
+        {onThumbnail && (
+          <button type="button" onClick={() => { onClose(); onThumbnail(); }} className="mt-1 inline-flex items-center gap-1.5 text-xs text-text-muted underline underline-offset-2 hover:text-text">
+            <ImageDown className="h-3.5 w-3.5" /> Edit this clip’s thumbnail
+          </button>
+        )}
+      </div>
       <button type="button" onClick={() => { onExport(); onClose(); }} className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent text-sm font-semibold text-[#1a1408] hover:bg-accent-hover">
         <Upload className="h-4 w-4" /> Export {count === 1 ? 'this clip' : `${count} clips`}
       </button>
@@ -106,7 +116,7 @@ function ExportSettingsPopover({ count, onExport, onClose, align, up }: { count:
   );
 }
 
-function ExportButton({ clipIds, label, primary, align = 'left', up }: { clipIds: string[]; label: string; primary?: boolean; align?: 'left' | 'right'; up?: boolean }) {
+function ExportButton({ clipIds, label, primary, align = 'left', up, onThumbnail }: { clipIds: string[]; label: string; primary?: boolean; align?: 'left' | 'right'; up?: boolean; onThumbnail?: () => void }) {
   const [open, setOpen] = useState(false);
   const renderClips = useProcessingStore((s) => s.renderClips);
   const busy = useProcessingStore((s) => s.isProcessing);
@@ -117,7 +127,7 @@ function ExportButton({ clipIds, label, primary, align = 'left', up }: { clipIds
           primary ? 'bg-accent text-[#1a1408] hover:bg-accent-hover' : 'text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05]')}>
         <Upload className="h-4 w-4" /> {label}
       </button>
-      {open && <ExportSettingsPopover align={align} up={up} count={clipIds.length} onExport={() => void renderClips(clipIds)} onClose={() => setOpen(false)} />}
+      {open && <ExportSettingsPopover align={align} up={up} count={clipIds.length} onExport={() => void renderClips(clipIds)} onClose={() => setOpen(false)} onThumbnail={onThumbnail} />}
     </div>
   );
 }
@@ -169,10 +179,12 @@ function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: ()
 function ScoreBox({ clip, rank, total }: { clip: ClipData; rank: number; total: number }) {
   const [open, setOpen] = useState(false);
   const v = clip.score || 0;
-  const raw: Array<[string, number | undefined]> = [['Hook', clip.scores?.hook], ['Flow', clip.scores?.flow], ['Value', clip.scores?.value], ['Trend', clip.scores?.trend]];
+  const raw: Array<[string, number | undefined]> = [['Hook', clip.scores?.hook], ['Flow', clip.scores?.flow], ['Payoff', clip.scores?.value], ['Shareable', clip.scores?.trend]];
   const parts = raw.filter((p): p is [string, number] => typeof p[1] === 'number');
   const why = clip.reason || clip.description || '';
-  const more = parts.length > 0 || (clip.scoreReasons?.length ?? 0) > 0 || why.length > 140;
+  const notes = (clip.scoreReasons ?? []).filter((r) => r !== why);
+  if (clip.ai_score && Math.abs(clip.ai_score - v) >= 3) notes.push(`The AI gave it ${clip.ai_score}; the checks above and the length for this kind of video make it ${v}.`);
+  const more = parts.length > 0 || notes.length > 0 || why.length > 140;
   return (
     <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3">
       <button type="button" onClick={() => more && setOpen((o) => !o)} aria-expanded={more ? open : undefined} disabled={!more}
@@ -196,9 +208,9 @@ function ScoreBox({ clip, rank, total }: { clip: ClipData; rank: number; total: 
           ))}
         </dl>
       )}
-      {open && !!clip.scoreReasons?.length && (
+      {open && notes.length > 0 && (
         <ul className="mt-3 space-y-1 text-xs leading-5 text-text-muted">
-          {clip.scoreReasons.map((r) => <li key={r} className="flex gap-2"><span aria-hidden className="mt-2 h-1 w-1 shrink-0 rounded-full bg-text-dim" />{r}</li>)}
+          {notes.map((r) => <li key={r} className="flex gap-2"><span aria-hidden className="mt-2 h-1 w-1 shrink-0 rounded-full bg-text-dim" />{r}</li>)}
         </ul>
       )}
     </div>
@@ -236,9 +248,9 @@ function TextTabs({ clip }: { clip: ClipData }) {
   );
 }
 
-function ClipCard({ clip, rank, total, videoId, shape, active, onActivate, checked, onCheck, autoHookOn, clips }: {
+function ClipCard({ clip, rank, total, videoId, shape, active, onActivate, checked, onCheck, autoHookOn, clips, onThumbnail }: {
   clip: ClipData; rank: number; total: number; videoId?: string; shape: typeof SHAPES[string]; active: boolean; onActivate: () => void;
-  checked: boolean; onCheck: () => void; autoHookOn: boolean; clips: ClipData[];
+  checked: boolean; onCheck: () => void; autoHookOn: boolean; clips: ClipData[]; onThumbnail: () => void;
 }) {
   const edit = () => { useClipStore.getState().selectClip(clip.clip_id); useUIStore.getState().setActiveTab('edit'); };
   const exported = useProcessingStore((s) => !!s.outputBlobs[clip.clip_id]);
@@ -292,7 +304,11 @@ function ClipCard({ clip, rank, total, videoId, shape, active, onActivate, check
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-[#1a1408] hover:bg-accent-hover">
           <Pencil className="h-4 w-4" /> Edit
         </button>
-        <ExportButton clipIds={[clip.clip_id]} label="Export" up />
+        <ExportButton clipIds={[clip.clip_id]} label="Export" up onThumbnail={videoId ? onThumbnail : undefined} />
+        <button type="button" onClick={onThumbnail} disabled={!videoId}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05] disabled:opacity-40">
+          <ImageDown className="h-4 w-4" /> Thumbnail
+        </button>
         <ExportState clip={clip} />
         <span className="ml-auto text-xs text-text-dim">
           {exported ? 'Exported' : `${fmt(clip.start_time)} to ${fmt(clip.end_time)} in the video`}
@@ -316,6 +332,8 @@ export function ClipsPanel({ onRefine, onSetup }: { onRefine?: () => void; onSet
   const [sort, setSort] = useState<Sort>('score');
   const [q, setQ] = useState('');
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** The thumbnail studio: open on one clip, or on the first of the list. */
+  const [thumbFor, setThumbFor] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [zipping, setZipping] = useState(false);
   const [kit, setKit] = useState<string | null>(null);
@@ -362,11 +380,19 @@ export function ClipsPanel({ onRefine, onSetup }: { onRefine?: () => void; onSet
     try {
       const { createZip } = await import('@/services/zip');
       const entries: Array<{ name: string; data: Uint8Array }> = [];
+      const done: ClipData[] = [];
       for (const c of byScore) {
         if (checked.size && !checked.has(c.clip_id)) continue;
         const b = outputBlobs[c.clip_id];
-        if (b) entries.push({ name: getClipFilename(c, c.index), data: new Uint8Array(await b.arrayBuffer()) });
+        if (!b) continue;
+        done.push(c);
+        entries.push({ name: getClipFilename(c, c.index), data: new Uint8Array(await b.arrayBuffer()) });
         for (const x of extraOutputs[c.clip_id] ?? []) entries.push({ name: x.filename, data: new Uint8Array(await x.blob.arrayBuffer()) });
+      }
+      const bundle = await import('@/lib/exportBundle');
+      const choices = bundle.bundleChoices(exp);
+      if (done.length && bundle.bundlesExtras(choices)) {
+        entries.push(...await bundle.extraEntries(done, { choices, exp, videoId, projectName: project?.name, folders: true }));
       }
       if (entries.length) {
         const slug = (project?.name || 'openclip').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 40) || 'clips';
@@ -416,12 +442,17 @@ export function ClipsPanel({ onRefine, onSetup }: { onRefine?: () => void; onSet
           {checked.size ? `${checked.size} selected` : `Select all (${clips.length})`}
         </label>
         <ExportButton clipIds={targetIds} primary label={checked.size ? `Export ${checked.size}` : `Export all ${clips.length}`} />
+        <BundleChecks className="order-last w-full sm:order-none sm:w-auto" />
         {readyCount >= 2 && !isProcessing && (
           <button type="button" disabled={zipping} onClick={() => void downloadAllZip()}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-success/15 px-3 text-[13px] font-semibold text-success hover:bg-success/25 disabled:opacity-50">
             {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />} Download {checked.size ? 'selected' : 'all'} (.zip)
           </button>
         )}
+        <button type="button" onClick={() => setThumbFor(checked.size ? [...checked][0] : (byScore[0]?.clip_id ?? null))} disabled={!videoId || !clips.length}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-text ring-1 ring-white/[0.14] hover:bg-white/[0.05] disabled:opacity-40">
+          <ImageDown className="h-4 w-4" /> Thumbnails
+        </button>
         {isProcessing && (
           <button type="button" onClick={cancelRendering} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-error/15 px-3 text-[13px] font-semibold text-error hover:bg-error/25">
             <Square className="h-3.5 w-3.5 fill-current" /> Stop export
@@ -483,8 +514,13 @@ export function ClipsPanel({ onRefine, onSetup }: { onRefine?: () => void; onSet
           {shown.map((c) => (
             <ClipCard key={c.clip_id} clip={c} rank={rankOf.get(c.clip_id) ?? c.index} total={clips.length} videoId={videoId} shape={shape}
               active={c.clip_id === active?.clip_id} onActivate={() => setActiveId(c.clip_id)}
-              checked={checked.has(c.clip_id)} onCheck={() => toggle(c.clip_id)} autoHookOn={!!exp.auto_hook} clips={byScore} />
+              checked={checked.has(c.clip_id)} onCheck={() => toggle(c.clip_id)} autoHookOn={!!exp.auto_hook} clips={byScore}
+              onThumbnail={() => setThumbFor(c.clip_id)} />
           ))}
+          {thumbFor && videoId && (
+            <ThumbnailStudio open onClose={() => setThumbFor(null)} videoId={videoId}
+              clips={checked.size && checked.has(thumbFor) ? byScore.filter((c) => checked.has(c.clip_id)) : byScore} focusClipId={thumbFor} />
+          )}
           {!shown.length && (
             <p className="rounded-2xl border border-dashed border-white/[0.1] py-12 text-center text-sm text-text-muted">
               No clip matches “{q}”. <button type="button" onClick={() => setQ('')} className="text-text underline underline-offset-2">Clear the search</button>

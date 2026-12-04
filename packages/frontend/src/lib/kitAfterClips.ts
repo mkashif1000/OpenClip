@@ -14,8 +14,10 @@ const norm = (s: string) => s.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').repl
 export async function withKitMusic(clips: ClipData[]): Promise<ClipData[]> {
   const { useProjectStore } = await import('@/stores/projectStore');
   const { useStyleStore } = await import('@/stores/styleStore');
-  const tracks = useProjectStore.getState().currentProject?.music_tracks ?? [];
-  if (tracks.length < 2 || useStyleStore.getState().styles.export.music_pick === 'one') return clips;
+  const { musicChoices } = await import('@/lib/music');
+  const { loadPlaylists } = await import('@/services/playlists');
+  const tracks = musicChoices(useStyleStore.getState().styles.export, useProjectStore.getState().currentProject?.music_tracks ?? [], await loadPlaylists());
+  if (tracks.length < 2) return clips;
   return clips.map((c) => {
     if (!c.ai_music) return c;
     const want = norm(c.ai_music);

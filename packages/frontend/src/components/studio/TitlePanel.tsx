@@ -5,13 +5,14 @@ import { useClipStore } from '@/stores/clipStore';
 import { TITLE_LOOKS, TITLE_CATEGORIES, SAVED_TITLE_KEY, readTitleLooks, type TitleLook, type TitleCategory } from '@/data/titleLooks';
 import { NumberControl, FontControl } from '@/components/styles/EditorControls';
 import { cn } from '@/lib/cn';
-import type { ClipData, TitleStyle } from '@/types';
+import type { ClipData, ClipEdits, TitleStyle } from '@/types';
 import { ColorField } from './controls';
 import { TitleLayoutPicker, TitleTile } from './TitleLayoutPicker';
 import type { StudioHistory } from './useStudioHistory';
 import { goTo } from '@/lib/navigate';
 import { useFavorites } from '@/lib/favorites';
-import { FavStar } from './CaptionsPanel';
+import { FavStar, InUseBadge } from './CaptionsPanel';
+import { POST_DEFAULTS, PostCardFields, setAllClipsLayout } from './LayoutPanel';
 import { Pills, Switch } from '@/components/ui/choice';
 
 export { Pills, Switch };
@@ -42,14 +43,38 @@ function LookTile({ look, layout, index }: { look: TitleStyle; layout: TitleStyl
   return <TitleTile t={t} layout={layout ?? 'block'} index={index} />;
 }
 
+/** The title as it is now, drawn like the look tiles. */
+function InUseTile({ t }: { t: TitleStyle }) {
+  const key = JSON.stringify(t);
+  const look = useMemo(() => t, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <TitleTile t={look} layout={look.layout ?? 'block'} index={0} />;
+}
+
 const Label = ({ children }: { children: ReactNode }) => <span className="mb-1.5 block text-xs text-text-muted">{children}</span>;
 
-export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; clip: ClipData | null; /** The editor's side panel: looks scroll sideways in one row. */ narrow?: boolean }) {
+export function TitlePanel({ history, clip, narrow, layout, onLayoutPick }: {
+  history: StudioHistory; clip: ClipData | null;
+  /** The editor's side panel: looks scroll sideways in one row. */ narrow?: boolean;
+  /** The clips' layout when no clip is open (the brand kit). */ layout?: string;
+  onLayoutPick?: (layout: NonNullable<ClipEdits['layout']>) => void;
+}) {
   const t = useStyleStore((s) => s.styles.title);
   const setTitleStyle = useStyleStore((s) => s.setTitleStyle);
   const exp = useStyleStore((s) => s.styles.export);
   const setExportSettings = useStyleStore((s) => s.setExportSettings);
-  const postCard = (exp.frame === 'post-light' || exp.frame === 'post-dark') && clip?.edits?.layout === 'boxed';
+  const postCard = (exp.frame === 'post-light' || exp.frame === 'post-dark') && (clip?.edits?.layout ?? layout) === 'boxed';
+  // Social post: the title is the post text on a card (logo, name, handle), the video framed under it.
+  const setPost = (v: boolean) => {
+    history.record('post');
+    const next = v ? 'boxed' : 'standard';
+    setExportSettings(v ? POST_DEFAULTS(exp) : { frame: 'none' });
+    onLayoutPick?.(next);
+    void setAllClipsLayout(next);
+  };
+  const postGroup = (
+    <Group title="Social post" hint={postCard ? 'The video is framed under the card for the whole clip.' : 'Show the title as a social post: your logo, name and handle on a card, the title as the post text, the video under it.'}
+      control={<Switch label="Social post" on={postCard} onChange={setPost} />} />
+  );
   const updateClipEdits = useClipStore((s) => s.updateClipEdits);
   const [saved, setSaved] = useState(readTitleLooks);
   const [cat, setCat] = useState<TitleCategory | 'All' | 'Favourites'>('All');
@@ -82,22 +107,10 @@ export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; 
 
   if (postCard) {
     return (
-      <div className="space-y-4">
-        <p className="text-xs leading-5 text-text-muted">This clip is a social post: its title is the post text, shown on the card above the video.</p>
+      <div className="space-y-6">
+        {postGroup}
         <ClipTextNote what="post text" />
-        <div className="grid grid-cols-2 gap-3">
-          <label className="text-xs text-text-muted">Name
-            <input value={exp.frame_name ?? ''} onChange={(e) => { history.record('post-name'); setExportSettings({ frame_name: e.target.value }); }}
-              className="mt-1.5 w-full rounded-lg bg-input px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-white/30" /></label>
-          <label className="text-xs text-text-muted">Handle
-            <input value={exp.frame_handle ?? ''} onChange={(e) => { history.record('post-handle'); setExportSettings({ frame_handle: e.target.value.replace(/^@/, '') }); }}
-              className="mt-1.5 w-full rounded-lg bg-input px-3 py-2 text-[13px] text-text outline-none ring-1 ring-white/10 focus:ring-white/30" /></label>
-        </div>
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-text">Verified badge</span>
-          <Switch label="Verified badge" on={!!exp.frame_verified} onChange={(v) => { history.record('post-verified'); setExportSettings({ frame_verified: v }); }} />
-        </div>
-        <p className="text-xs text-text-dim">Your logo is the post’s picture. The light or dark card is set in Layout.</p>
+        <PostCardFields exp={exp} set={(patch) => { history.record(`post:${Object.keys(patch).join()}`); setExportSettings(patch); }} />
       </div>
     );
   }
@@ -106,9 +119,10 @@ export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; 
   const looks = [...TITLE_LOOKS, ...saved]
     .filter((l) => cat === 'All' || (cat === 'Favourites' ? favs.has(l.id) : l.category === cat))
     .map((l, i) => ({ l, i }))
-    .sort((a, b) => Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i)
+    .sort((a, b) => Number(sameLook(t, b.l.style)) - Number(sameLook(t, a.l.style)) || Number(favs.has(b.l.id)) - Number(favs.has(a.l.id)) || a.i - b.i)
     .map(({ l }) => l);
   const pickedId = looks.find((l) => sameLook(t, l.style))?.id;
+  const inUse = [...TITLE_LOOKS, ...saved].find((l) => sameLook(t, l.style));
   const secs = !t.show_seconds ? '0' : [3, 5, 8].includes(t.show_seconds) ? String(t.show_seconds) : 'custom';
 
   return (
@@ -129,6 +143,8 @@ export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; 
       <Group title="Title" hint={on ? <>Every clip gets a title written for it. This sets how titles look; <ClipTextLink /> to change a clip’s wording.</> : 'Clips have no title.'}
         control={<Switch label="Show a title" on={on} onChange={(v) => set({ enabled: v })} />} />
 
+      {postGroup}
+
       {on && <>
         <Group title="Ready-made looks" hint="Fonts and colours that work together. Your shape stays."
           control={<button type="button" onClick={saveCurrent} className="shrink-0 rounded-md px-2 py-1 text-xs font-medium text-text-muted hover:bg-white/[0.06] hover:text-text">Save this look</button>}>
@@ -142,10 +158,20 @@ export function TitlePanel({ history, clip, narrow }: { history: StudioHistory; 
           </div>
           {/* The same tiles as Shape: each look drawn on a real shot, in your current shape. */}
           <div role="radiogroup" aria-label="Ready-made looks" className={cn('gap-2.5 p-0.5', narrow ? '-mx-0.5 flex snap-x overflow-x-auto pb-2 [&>*]:w-[96px] [&>*]:shrink-0 [&>*]:snap-start' : 'grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))]')}>
+            {!inUse && cat === 'All' && (
+              <div className="group relative min-w-0">
+                <InUseBadge />
+                <button type="button" role="radio" aria-checked aria-label="Your own look, in use" className="block w-full min-w-0 text-left focus-visible:outline-none">
+                  <span className="block overflow-hidden rounded-xl ring-2 ring-accent"><InUseTile t={t} /></span>
+                  <span className="mt-2 block truncate text-xs font-medium text-text">Your own look</span>
+                </button>
+              </div>
+            )}
             {looks.map((l, i) => {
               const picked = l.id === pickedId;
               return (
                 <div key={l.id} className="group relative min-w-0">
+                  {picked && <InUseBadge />}
                   <button type="button" role="radio" aria-checked={picked} onClick={() => choose(l)} aria-label={`Use the look ${l.name}`}
                     className="block w-full min-w-0 text-left focus-visible:outline-none">
                     <span className={cn('block overflow-hidden rounded-xl ring-1 transition group-focus-visible:ring-2 group-focus-visible:ring-accent', picked ? 'ring-2 ring-accent' : 'ring-white/[0.08] group-hover:ring-white/30')}>

@@ -1,6 +1,6 @@
+import { kitMusicName } from '@/lib/music';
 import type { StyleConfig } from '@/types';
 import { CAPTION_LOOKS } from '@/data/captionLooks';
-import { MUSIC_BEDS } from '@/data/musicBeds';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 import { BROLL_TRANSITIONS } from '@viral-clipper/shared/rendering/brollFx';
@@ -20,7 +20,7 @@ export function lookSummary(s: StyleConfig, layout?: string): { captions: string
   const inAnim = BROLL_TRANSITIONS.find((x) => x.id === e.broll_transition)?.label;
   const video = [SHAPE[e.format] ?? e.format, LAYOUT_NAME[layout ?? 'standard'] ?? layout, e.hook_card && 'opening card',
     e.camera_style === 'punch' ? 'punch-ins' : e.auto_zoom ? 'gentle zooms' : null, filter, inAnim && `B-roll: ${inAnim.toLowerCase()}`].filter(Boolean).join(' · ');
-  const bed = MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name;
+  const bed = kitMusicName(e);
   const sound = [bed ? `Music: ${bed}` : 'No music', e.sfx_broll && 'B-roll cut sounds', e.sfx_auto && 'pops and whooshes', e.loudness === 'shorts' && 'loud like shorts'].filter(Boolean).join(' · ');
   return { captions, headline, video, sound };
 }

@@ -62,6 +62,8 @@ interface RemotionPreviewProps {
   overridePip?: PipPreviewOverride;
   /** Forwarded ref to the underlying Remotion Player for external control. */
   playerRef?: React.Ref<PlayerRef>;
+  /** Play faster or slower (the editor's clip speed). */
+  playbackRate?: number;
   /** Per-clip B-roll inserts, in OUTPUT-frame coordinates. */
   brolls?: import('@viral-clipper/shared/compositions').BrollInsert[];
   /** Override the title font family (clip.edits.titleFont). */
@@ -121,6 +123,7 @@ export function RemotionPreview({
   overrideTitle,
   overridePip,
   playerRef,
+  playbackRate,
   brolls,
   titleFontName,
   splitLayout,
@@ -287,6 +290,7 @@ export function RemotionPreview({
       autoPlay={autoPlay}
       initialFrame={initialSec ? Math.min(durationInFrames - 1, Math.max(0, Math.round(initialSec * fps))) : undefined}
       loop={loop}
+      playbackRate={playbackRate ?? 1}
       // Demos autoplay without a click; browsers only allow that (and the
       // loop restart) for muted media.
       initiallyMuted={!controls && autoPlay}

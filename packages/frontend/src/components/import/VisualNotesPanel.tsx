@@ -5,8 +5,10 @@ import { getSelectedVisionModel, onModelsChanged } from '@/services/modelManager
 import { ModelPrompt, useModelStatus } from '@/components/models/ModelControls';
 import { getPerformanceProfile } from '@/services/performanceProfile';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { Select } from '@/components/ui/Select';
-import { Switch } from '@/components/ui/choice';
+import { Pills, Switch } from '@/components/ui/choice';
+import { useClipFindPrefs } from '@/lib/clipFindPrefs';
+import { findType } from '@/lib/contentTypes';
+import { cn } from '@/lib/cn';
 
 const SEC_PER_FRAME = 20; // measured on a typical laptop; the live run refines it
 
@@ -20,7 +22,9 @@ export function VisualNotesPanel() {
   const [visionModel, setVisionModel] = useState(getSelectedVisionModel);
   useEffect(() => onModelsChanged(() => setVisionModel(getSelectedVisionModel())), []);
   const { ready } = useModelStatus(visionModel);
-  const [every, setEvery] = useState(30);
+  // How often a picture is taken: Auto fits the video (about 40 pictures, 5 s to 1 min apart).
+  const [often, setOften] = useState<'auto' | '10' | '30' | '60'>('auto');
+  const autoEvery = (d: number) => Math.min(60, Math.max(5, Math.ceil(d / 40 / 5) * 5));
   const [progress, setProgress] = useState<{ done: number; total: number; secPerFrame: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -31,7 +35,11 @@ export function VisualNotesPanel() {
   const setOff = (v: boolean) => void updateCurrentProject({ visual_notes_off: v });
   const [usedModel, setUsedModel] = useState<string | null>(null);
   const duration = project?.video_file?.duration ?? 0;
+  const every = often === 'auto' ? autoEvery(duration) : Number(often);
   const frames = Math.max(1, Math.ceil(duration / every));
+  const typeId = useClipFindPrefs((s) => s.genre);
+  const type = findType(typeId);
+  const [showAll, setShowAll] = useState(false);
   const lowEnd = getPerformanceProfile().tier === 'low';
   const notes = project?.visual_notes ?? [];
   const estimateMin = Math.ceil((frames * (progress?.secPerFrame ?? SEC_PER_FRAME)) / 60);
@@ -64,71 +72,86 @@ export function VisualNotesPanel() {
     }
   };
 
+  const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const minutes = online ? Math.max(1, Math.ceil(frames / 40)) : estimateMin;
+  const recommended = !!type?.visual;
+  const choose = (m: 'online' | 'local') => {
+    if (m === 'online' && !hasKey) { useSettingsStore.getState().openSettings('ai'); return; }
+    setMode(m);
+  };
+  const where: Array<{ id: 'online' | 'local'; title: string; desc: string }> = [
+    { id: 'online', title: 'Free AI model', desc: hasKey ? 'Fast. The pictures are sent to a free model on OpenRouter.' : 'Fast. Needs a free OpenRouter key: add it in Settings.' },
+    { id: 'local', title: 'This computer', desc: `Private. A ${visionModel.sizeMB} MB download once, then slower.` },
+  ];
+
   return (
     <div className="visual-notes py-3">
       <div className="flex items-center justify-between gap-4">
         <span className="min-w-0">
           <span className="block text-[13px] font-medium text-text">Also look at the picture</span>
-          <span className="block text-xs text-text-dim">{off ? 'Clips are found from what’s said only.' : notes.length ? `${notes.length} notes about what’s on screen are added to the prompt.` : 'For gaming, vlogs, sports or demos, where what you see matters.'}</span>
+          <span className={cn('block text-xs', recommended && off ? 'text-accent' : 'text-text-dim')}>
+            {notes.length && !off ? `The AI also reads ${notes.length} notes about what’s on screen.`
+              : recommended ? `Recommended for ${type!.label}: the AI sees what happens, not only what’s said.`
+                : 'For videos where what you see matters: gaming, sports, vlogs, demos.'}
+          </span>
         </span>
         <Switch label="Also look at the picture" on={!off} onChange={(v) => setOff(!v)} />
       </div>
-      {!off && <div className="mt-3 space-y-3 text-[13px]">
-        {hasKey && (
-          <div role="radiogroup" aria-label="Where the picture is looked at" className="flex rounded-lg bg-black/25 p-0.5 ring-1 ring-white/[0.07]">
-            {([['online', 'Free AI model (fast)'], ['local', 'On this computer (private)']] as Array<['online' | 'local', string]>).map(([m, label]) => {
-              const checked = m === 'online' ? online : !online;
-              return (
-                <button key={m} type="button" role="radio" aria-checked={checked} disabled={!!progress} onClick={() => setMode(m)}
-                  className={'flex-1 rounded-md px-2 py-1.5 text-xs font-medium ' + (checked ? 'bg-white text-black' : 'text-text-muted hover:text-text')}>
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        <>
-        {online ? (
-          <p className="rounded-lg bg-white/[0.04] p-2.5 text-text-muted">
-            Sends small frames ({frames} of them) to a free image-capable model on OpenRouter, many per request. Usually a minute or two. Frames leave this computer.
-            {usedModel && <span className="mt-1 block text-text-dim">Last run used {usedModel}.</span>}
-          </p>
-        ) : (
-        <p className="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-text">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span>
-            Heavy: a {visionModel.sizeMB} MB download ({visionModel.name}) and about {SEC_PER_FRAME} seconds per frame on a typical laptop.
-            For this video that’s {frames} frames, roughly {estimateMin} {estimateMin === 1 ? 'minute' : 'minutes'}
-            {lowEnd ? '. This computer looks low-powered, so expect it to take longer and keep the tab open' : ''}.
-          </span>
-        </p>
-        )}
+      {!off && <div className="mt-4 grid gap-4 text-[13px]">
+        <div role="radiogroup" aria-label="Where the pictures are looked at" className="grid gap-2 sm:grid-cols-2">
+          {where.map((o) => {
+            const checked = o.id === 'online' ? online : !online;
+            return (
+              <button key={o.id} type="button" role="radio" aria-checked={checked} disabled={!!progress} onClick={() => choose(o.id)}
+                className={cn('rounded-xl px-3.5 py-3 text-left ring-1 transition-colors', checked ? 'bg-accent/[0.07] ring-accent/70' : 'ring-white/10 hover:ring-white/25')}>
+                <span className="block text-[13px] font-medium text-text">{o.title}</span>
+                <span className="mt-0.5 block text-xs leading-5 text-text-muted">{o.desc}</span>
+              </button>
+            );
+          })}
+        </div>
         {!online && ready === false && <ModelPrompt model={visionModel} compact />}
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-text-muted">One frame every
-            <span className="ml-2 inline-block w-32 align-middle"><Select ariaLabel="One frame every" size="sm" value={String(every)} disabled={!!progress} className="w-full"
-              onChange={(v) => setEvery(Number(v))} options={[15, 30, 60, 120].map((s) => ({ value: String(s), label: `${s} seconds` }))} /></span>
-          </label>
+        <div className="grid gap-2">
+          <span className="text-xs font-medium text-text-muted">How often</span>
+          <Pills label="How often a picture is taken" value={often} onChange={(v) => setOften(v)}
+            options={[{ value: 'auto', label: 'Auto' }, { value: '10', label: 'Every 10 s' }, { value: '30', label: 'Every 30 s' }, { value: '60', label: 'Every minute' }]} />
+          <p className="text-xs leading-5 text-text-dim">
+            {frames} {frames === 1 ? 'picture' : 'pictures'}{often === 'auto' ? `, one every ${every} s` : ''}, about {minutes} {minutes === 1 ? 'minute' : 'minutes'}.
+            {online ? ' The pictures leave this computer.' : lowEnd ? ' This computer looks low-powered: keep the tab open, it will take longer.' : ''}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
           {progress ? (
             <button type="button" onClick={() => abortRef.current?.abort()} className="advanced-import-button advanced-import-button--secondary">Stop</button>
           ) : (
             <button type="button" onClick={() => void run()} disabled={(!online && ready !== true) || !duration} className="advanced-import-button advanced-import-button--secondary">
-              {notes.length ? 'Describe again' : 'Describe the video'}
+              {notes.length ? 'Look again' : 'Look at the video'}
             </button>
           )}
           {notes.length > 0 && !progress && (
-            <button type="button" onClick={() => void updateCurrentProject({ visual_notes: undefined })} className="text-text-dim underline underline-offset-2">Remove notes</button>
+            <button type="button" onClick={() => void updateCurrentProject({ visual_notes: undefined })} className="text-xs text-text-dim underline underline-offset-2 hover:text-text">Remove the notes</button>
           )}
+          {usedModel && !progress && <span className="text-xs text-text-dim">Last run: {usedModel}</span>}
         </div>
         {progress && (
           <p className="flex items-center gap-2 tabular text-text-muted" aria-live="polite">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Frame {progress.done} of {progress.total}
+            Picture {progress.done} of {progress.total}
             {progress.done > 0 && ` · about ${Math.ceil(((progress.total - progress.done) * progress.secPerFrame) / 60)} min left`}
           </p>
         )}
-        {error && <p role="alert" className="text-error">{error}</p>}
-        </>
+        {error && <p role="alert" className="flex items-start gap-1.5 text-error"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{error}</p>}
+        {notes.length > 0 && !progress && (
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-text-muted">What the AI will read</span>
+            <ul className="grid gap-1 text-xs leading-5 text-text-muted">
+              {(showAll ? notes : notes.slice(0, 3)).map((n) => (
+                <li key={n.t} className="flex gap-2"><span className="w-10 shrink-0 tabular-nums text-text-dim">{fmt(n.t)}</span><span className="min-w-0">{n.text}</span></li>
+              ))}
+            </ul>
+            {notes.length > 3 && <button type="button" onClick={() => setShowAll((v) => !v)} className="justify-self-start text-xs text-text underline underline-offset-2">{showAll ? 'Show fewer' : `Show all ${notes.length}`}</button>}
+          </div>
+        )}
       </div>}
     </div>
   );

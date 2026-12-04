@@ -521,6 +521,11 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
     cursor = s.endFrame;
   }
   if (cursor < totalFrames) segs.push({ kind: 'source', a: cursor, b: totalFrames });
+  // Where full-screen B-roll shows, on the same clock the captions use.
+  const ovSec = (gi: number) => (opts.stitched ? gi / fps : opts.frameSrcTimes[Math.min(gi, opts.frameSrcTimes.length - 1)] - opts.clip.start_time);
+  const brollRanges = opts.styleConfig.subtitle?.broll_captions === 'plain'
+    ? segs.filter((s) => s.kind === 'broll' && s.b > s.a).map((s) => ({ start: ovSec(s.a), end: ovSec(s.b - 1) + 1 / fps }))
+    : undefined;
 
   // Held copy of the last VIDEO layer of the previous segment (no captions).
   const held = new OffscreenCanvas(W, H);
@@ -595,7 +600,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
             currentTimeSec: opts.frameSrcTimes[gi],
             clipStartSec: opts.clip.start_time,
             ...(opts.stitched ? { overlayTimeSec: gi / fps, overlayClipStartSec: 0 } : {}),
-            clip: opts.clip, styleConfig: opts.styleConfig,
+            clip: opts.clip, styleConfig: opts.styleConfig, brollRanges,
             logoImg, logoConfig: opts.logoConfig ?? null,
             pipConfig: opts.pipConfig ?? null, layoutType: opts.layoutType,
             pipStartSec: opts.pipStartSec, pipEndSec: opts.pipEndSec,
@@ -625,7 +630,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       currentTimeSec: opts.frameSrcTimes[gi],
       clipStartSec: opts.clip.start_time,
       ...(opts.stitched ? { overlayTimeSec: gi / fps, overlayClipStartSec: 0 } : {}),
-      clip: opts.clip, styleConfig: opts.styleConfig,
+      clip: opts.clip, styleConfig: opts.styleConfig, brollRanges,
       logoImg, logoConfig: opts.logoConfig ?? null,
       pipConfig: null, layoutType: 'standard',
       width: W, height: H,

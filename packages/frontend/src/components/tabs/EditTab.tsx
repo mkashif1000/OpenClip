@@ -1,6 +1,6 @@
 import { TextHandles } from '@/components/studio/TextHandles';
+import { musicLabel, useResolvedMusic } from '@/lib/music';
 import { useAutoFocus } from '@/lib/useAutoFocus';
-import { musicBedUrl } from '@/data/musicBeds';
 import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 /**
  * Per-clip editor.
@@ -84,7 +84,6 @@ import { ClipReadiness } from '@/components/edit/ClipReadiness';
 import { Tip } from '@/components/ui/Tip';
 import { useEditLayout } from '@/stores/editLayoutStore';
 import { EditLayoutMenu } from '@/components/edit/EditLayoutMenu';
-import { MUSIC_BEDS } from '@/data/musicBeds';
 import { ColorPanel } from '@/components/studio/ColorPanel';
 import { CaptionsPanel } from '@/components/studio/CaptionsPanel';
 import { useStudioHistory } from '@/components/studio/useStudioHistory';
@@ -182,9 +181,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
   const previewMedia = usePreviewMedia(previewSrc);
   const videoUrl = previewMedia.url;
   const clipMusic = clip?.edits?.musicTrack;
-  const selectedTrack = clipMusic === 'none' ? null
-    : ((clipMusic ? (project?.music_tracks ?? []).find((t) => t.path === clipMusic) : undefined)
-      ?? (project?.music_tracks ?? []).find((t) => t.selected) ?? null);
+  const resolvedMusic = useResolvedMusic(exportStyles, project?.music_tracks, clipMusic, clip?.clip_id);
+  const selectedTrack = resolvedMusic.kind === 'track' ? resolvedMusic.track : null;
   const musicBlobUrl = useOpfsUrl(selectedTrack?.path ?? null);
   const logoBlobUrl = useOpfsUrl(project?.logo_config?.file_id ?? null);
 
@@ -582,7 +580,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
         onMusicRange={(r) => void updateEdits({ music: { ...clip.edits?.music,
           start: r.start <= clip.start_time + 0.01 ? undefined : r.start, end: r.end >= clip.end_time - 0.01 ? undefined : r.end } })}
         onOpenMusic={() => { setTool('sounds'); setReplaceReq({ kind: 'music-open', n: Date.now() }); }}
-        musicLabel={selectedTrack?.filename ?? (exportStyles.music_bed && clip.edits?.musicTrack !== 'none' ? `${MUSIC_BEDS.find((b) => b.id === exportStyles.music_bed)?.name ?? 'Music'} (template music)` : null)}
+        musicLabel={musicLabel(resolvedMusic)}
         logoLabel={project.logo_config?.filename ?? null}
         transcriptWords={words}
         brollUrls={brollUrls}
@@ -663,8 +661,8 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
                   videoUrl={videoUrl}
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
-                  musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (clip.edits?.musicTrack === 'none' ? null : musicBedUrl(exportStyles.music_bed))}
-                  musicVolume={selectedTrack?.volume ?? (exportStyles.music_bed ? exportStyles.music_bed_volume ?? 0.14 : undefined)}
+                  musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (resolvedMusic.kind === 'builtin' ? resolvedMusic.url : null)}
+                  musicVolume={resolvedMusic.kind === 'none' ? undefined : resolvedMusic.volume}
                   logoSrc={logoBlobUrl}
                   logo={project.logo_config}
                   brollUrls={brollUrls}
@@ -744,7 +742,7 @@ export function EditTab({ onExport }: { onExport?: () => void } = {}) {
 
           <div className="flex min-w-0 flex-col gap-2.5 max-lg:order-4 lg:contents">
           {screen.showChecklist && <ClipReadiness clip={clip} wordsExact={wordSource === 'words'} cutSec={clip.duration - exportedLen}
-            hasMusic={!!musicBlobUrl || (!!exportStyles.music_bed && clip.edits?.musicTrack !== 'none')} />}
+            hasMusic={resolvedMusic.kind !== 'none'} />}
           <SfxPreviewPlayer sfx={laneClip.edits?.sfx} playhead={playhead} />
           {screen.showHook && (
           <ClipCheckup
@@ -1448,10 +1446,10 @@ function fmt(sec: number): string {
 }
 
 const SCORE_LABELS = [
-  ['hook', 'Hook', 'Do the first seconds grab attention'],
-  ['flow', 'Flow', 'Makes sense on its own and keeps moving'],
-  ['value', 'Value', 'Useful, funny or moving'],
-  ['trend', 'Trend', 'A topic people share right now'],
+  ['hook', 'Hook', 'Does the first line stop the scroll'],
+  ['flow', 'Flow', 'Makes sense on its own, starts and ends cleanly'],
+  ['value', 'Payoff', 'A real insight, laugh, emotion or takeaway'],
+  ['trend', 'Shareable', 'Would people send it, comment or save it'],
 ] as const;
 
 /** Viral score breakdown from the AI (hook, flow, value, trend). */
@@ -1462,7 +1460,7 @@ export function ScoreBars({ scores }: { scores: NonNullable<ClipData['scores']> 
         const v = scores[key];
         if (v == null) return null;
         return (
-          <div key={key} className="grid grid-cols-[52px_1fr_28px] items-center gap-2" title={hint}>
+          <div key={key} className="grid grid-cols-[68px_1fr_28px] items-center gap-2" title={hint}>
             <dt className="text-xs text-text-muted">{label}</dt>
             <dd className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]" aria-label={`${label} ${v} out of 100`}>
               <span className={cn('block h-full rounded-full', v >= 75 ? 'bg-success' : v >= 50 ? 'bg-accent' : 'bg-text-dim')} style={{ width: `${v}%` }} />

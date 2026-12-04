@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { kitMusicName, kitMusicTracks, musicSourceOf } from '@/lib/music';
+import { loadPlaylists } from '@/services/playlists';
 import { cameraMode, cameraPatch } from '@/lib/camera';
 import { createPortal } from 'react-dom';
 import { X, CheckCircle2, AlertTriangle, Circle, Loader2 } from 'lucide-react';
@@ -6,8 +8,7 @@ import { useStyleStore } from '@/stores/styleStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUIStore } from '@/stores/uiStore';
-import { MUSIC_BEDS } from '@/data/musicBeds';
-import { MusicPanel } from '@/components/music/MusicPanel';
+import { KitMusicPanel } from '@/components/music/KitMusic';
 import { BROLL_GRADES, BROLL_TRANSITIONS } from '@viral-clipper/shared/rendering/brollFx';
 import { VIDEO_FILTERS } from '@viral-clipper/shared/rendering/videoGrade';
 import { TITLE_LAYOUTS } from '@viral-clipper/shared/rendering/overlays';
@@ -42,7 +43,7 @@ export function describeLook(s: StyleConfig): Array<{ title: string; rows: Array
   ] });
   groups.push({ title: 'Layout and camera', rows: [
     ['Shape', `${e.width}×${e.height}`],
-    ['Opening card', e.hook_card ? `${e.hook_width ?? 94}% × ${e.hook_height ?? 52}%, grows ${e.hook_seconds ? `after ${e.hook_seconds}s` : 'after the first sentence'}` : 'Off'],
+    ['Video in a frame', e.hook_card ? `For a set time: ${e.hook_seconds ? `${e.hook_seconds}s` : 'until the first sentence ends'}` : e.start_layout === 'boxed' ? 'The whole video' : 'Off'],
     ['Camera', e.camera_style === 'punch' ? `punch-ins to ${pct(e.punch_amount, 1.7)}${e.push_in ? ' + slow push-in' : ''}` : e.auto_zoom ? `gentle zooms${e.push_in ? ' + push-in' : ''}` : 'still'],
     ['Reaction shots', yes(e.reaction_shots)],
     ['Follow the speaker', e.face_tracking === false ? 'Off' : 'On'],
@@ -60,7 +61,7 @@ export function describeLook(s: StyleConfig): Array<{ title: string; rows: Array
     ['Auto B-roll on export', yes(e.broll)],
   ] });
   groups.push({ title: 'Sound', rows: [
-    ['Music bed', e.music_bed ? `${MUSIC_BEDS.find((b) => b.id === e.music_bed)?.name ?? e.music_bed}, ${pct(e.music_bed_volume, 0.14)}${e.music_duck ? ', lowered under speech' : ''}` : 'None'],
+    ['Music', kitMusicName(e) ? `${kitMusicName(e)}, ${pct(e.music_bed_volume, 0.14)}${e.music_duck ? ', lowered under speech' : ''}` : 'None'],
     ['Loudness', e.loudness === 'shorts' ? 'loud (−14 LUFS, compressed)' : e.normalize_audio ? 'even (−16 LUFS)' : 'as recorded'],
     ['Pauses', e.pacing === 'gapless' ? 'none at all (every gap cut)' : e.remove_silences ? `cut (${e.silence_level ?? 'natural'})` : 'kept'],
     ['Sound on B-roll cuts', e.sfx_broll ? e.sfx_broll.replace(/-/g, ' ') : e.broll_sfx ? 'whoosh' : 'none'],
@@ -116,9 +117,12 @@ export async function checkNeeds(s: StyleConfig): Promise<Need[]> {
   const fontsOk = fonts.every((f) => document.fonts.check(`16px '${f}'`));
   needs.push({ id: 'fonts', label: 'Fonts', status: fontsOk ? 'ok' : 'warn',
     why: fontsOk ? `${[...new Set(fonts)].join(', ')} loaded.` : `${[...new Set(fonts)].join(', ')} load from Google Fonts the first time; connect to the internet once.` });
-  if (e.music_bed) {
-    const own = project?.music_tracks?.some((tr) => tr.selected);
-    needs.push({ id: 'music', label: 'Music bed', status: 'ok', why: own ? 'Your project music plays instead of the template’s bed.' : 'Built in, nothing to add.' });
+  const music = musicSourceOf(e, project?.music_tracks ?? []);
+  if (music === 'builtin' && e.music_bed) needs.push({ id: 'music', label: 'Music', status: 'ok', why: 'Built-in music, nothing to add.' });
+  if (music === 'playlist' && (e.music_source === 'playlist' || e.music_playlist)) {
+    const tracks = kitMusicTracks(e, project?.music_tracks ?? [], await loadPlaylists());
+    needs.push({ id: 'music', label: 'Music', status: tracks.length ? 'ok' : 'warn',
+      why: tracks.length ? `${tracks.length} track${tracks.length === 1 ? '' : 's'} from your playlist.` : 'No playlist with music is chosen, so clips have no music. Pick one in Music & Sound.' });
   }
   return needs;
 }
@@ -132,21 +136,7 @@ function QuickSettings() {
   const sounds: Array<[string, string]> = [['none', 'None'], ['whoosh-fast-soft', 'Soft whoosh'], ['whoosh-medium-medium', 'Whoosh'], ['swish-medium', 'Swish'], ['reverse-whoosh-short-soft', 'Reverse whoosh'], ['pop-small-in', 'Pop']];
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="space-y-2 rounded-xl bg-white/[.03] p-3 ring-1 ring-white/[.07]">
-        <p className="text-xs font-semibold uppercase tracking-wide text-text-dim">Music</p>
-        <div className={row}>
-          {[{ id: 'none', name: 'None' }, ...MUSIC_BEDS].map((b) => (
-            <button key={b.id} type="button" className={chip((e.music_bed ?? 'none') === b.id)} onClick={() => set({ music_bed: b.id === 'none' ? undefined : b.id })}>{b.name}</button>
-          ))}
-        </div>
-        {e.music_bed && <label className="flex items-center gap-2 text-xs text-text-muted">Volume
-          <input type="range" min={2} max={60} value={Math.round((e.music_bed_volume ?? 0.14) * 100)} onChange={(ev) => set({ music_bed_volume: Number(ev.target.value) / 100 })} className="flex-1 accent-[var(--color-accent)]" />
-          <span className="w-8 text-right text-text">{Math.round((e.music_bed_volume ?? 0.14) * 100)}%</span></label>}
-        <label className="flex items-center justify-between text-xs text-text-muted">Lower it while someone talks
-          <input type="checkbox" checked={!!e.music_duck} onChange={(ev) => set({ music_duck: ev.target.checked || undefined })} /></label>
-        <details className="text-xs text-text-muted"><summary className="cursor-pointer">Use your own music instead</summary>
-          <div className="pt-2"><MusicPanel onTrackSelect={() => {}} /></div></details>
-      </div>
+      <div className="rounded-xl bg-white/[.03] p-3 ring-1 ring-white/[.07]"><KitMusicPanel /></div>
       <div className="space-y-2 rounded-xl bg-white/[.03] p-3 ring-1 ring-white/[.07]">
         <p className="text-xs font-semibold uppercase tracking-wide text-text-dim">Sound effects</p>
         <p className="text-xs text-text-muted">On every B-roll cut</p>
@@ -168,7 +158,7 @@ function QuickSettings() {
             return <button key={id} type="button" className={chip(cur === id)} onClick={() => set(cameraPatch(id, e))}>{label}</button>;
           })}
         </div>
-        <label className="flex items-center justify-between text-xs text-text-muted">Opening card that grows to full screen
+        <label className="flex items-center justify-between text-xs text-text-muted">Video in a frame for a set time, then full screen
           <input type="checkbox" checked={!!e.hook_card} onChange={(ev) => set({ hook_card: ev.target.checked })} /></label>
         <label className="flex items-center justify-between text-xs text-text-muted">Reaction shots
           <input type="checkbox" checked={!!e.reaction_shots} onChange={(ev) => set({ reaction_shots: ev.target.checked || undefined })} /></label>

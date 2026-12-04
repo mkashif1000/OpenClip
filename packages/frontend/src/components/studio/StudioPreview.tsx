@@ -1,6 +1,6 @@
 import { TextHandles } from './TextHandles';
 import { useAutoFocus } from '@/lib/useAutoFocus';
-import { musicBedUrl } from '@/data/musicBeds';
+import { useResolvedMusic } from '@/lib/music';
 import { pickLookExport } from '@/types';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -27,6 +27,10 @@ import { usePreviewMedia, usePreviewSource } from '@/lib/usePreviewSource';
 import { useStudioMedia } from '@/stores/studioMediaStore';
 import { computeOutputDims } from '@/lib/outputDims';
 import { cn } from '@/lib/cn';
+import { liveSfx, smartSfx } from '@/lib/smartSfx';
+import { playSfx, sfxLabel, sfxSyncSec } from '@/lib/sfxSounds';
+
+type SfxMark = { t: number; sound: string; volume: number };
 import type { ClipData, ExportSettings, LogoConfig, Template } from '@/types';
 import type { StudioHistory } from './useStudioHistory';
 import { PlatformOverlay } from '@/components/player/PlatformOverlay';
@@ -171,8 +175,16 @@ export function StudioPreview({
 
   const logoUrl = useMediaUrl(activeLogo?.file_id);
   const logoRatio = useImageRatio(logoUrl);
-  const music = activeMusicTracks.find((t) => t.selected);
-  const musicUrl = useMediaUrl(music?.path);
+  const music = useResolvedMusic(styles.export, activeMusicTracks, undefined, clip?.clip_id);
+  // The sound effects this clip gets (placed ones, or what the kit would place), on the preview's timeline.
+  const sfxMarks = useMemo<SfxMark[]>(() => {
+    const ex = styles.export;
+    const placed = activeClip.edits?.sfxFilled ? (liveSfx(activeClip, ex) ?? [])
+      : [...(activeClip.edits?.sfx ?? []), ...((ex.sfx_auto || ex.sound_effects) ? smartSfx(activeClip, ex, { title: styles.title.enabled !== false && !!activeClip.title }) : [])];
+    return placed.map((p) => ({ t: p.at - activeClip.start_time, sound: p.sound, volume: p.volume ?? 1 }))
+      .filter((m) => m.t >= 0 && m.t <= activeClip.duration).sort((a, b) => a.t - b.t);
+  }, [activeClip, styles.export, styles.title.enabled]);
+  const musicUrl = useMediaUrl(music.kind === 'track' ? music.track.path : undefined);
   const dims = computeOutputDims(styles.export, project?.video_file?.width, project?.video_file?.height);
 
   // Template cards play this same real clip when hovered.
@@ -472,8 +484,8 @@ export function StudioPreview({
               onPlayer={setPlayer}
               logoUrl={logoUrl}
               logoConfig={activeLogo}
-              musicUrl={musicUrl ?? musicBedUrl(styles.export.music_bed) ?? undefined}
-              musicVolume={music?.volume ?? (styles.export.music_bed ? styles.export.music_bed_volume ?? 0.14 : undefined)}
+              musicUrl={music.kind === 'builtin' ? music.url : music.kind === 'track' ? musicUrl ?? undefined : undefined}
+              musicVolume={music.kind === 'none' ? undefined : music.volume}
               sourceAspect={activeSourceAspect}
               loop={loop}
             />
@@ -514,6 +526,7 @@ export function StudioPreview({
           loop={loop}
           onLoop={() => setLoop((v) => !v)}
           stacked={summaryBar}
+          sfx={sfxMarks}
         />
       )}
 
@@ -654,9 +667,11 @@ const fmtTime = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0'
 
 /** Play, scrub, time, sound and loop under the preview. */
 function PlayerBar({
-  player, playing, onTogglePlay, durationSec, loop, onLoop, stacked = false,
+  player, playing, onTogglePlay, durationSec, loop, onLoop, stacked = false, sfx = [],
 }: {
   player: PlayerRef; playing: boolean; onTogglePlay: () => void; durationSec: number; loop: boolean; onLoop: () => void; stacked?: boolean;
+  /** Sound effects: marked on the seek bar and played as the preview passes them. */
+  sfx?: SfxMark[];
 }) {
   const fps = 30;
   const [frame, setFrame] = useState(0);
@@ -671,15 +686,39 @@ function PlayerBar({
     return () => { player.removeEventListener('frameupdate', onFrame); player.removeEventListener('mutechange', onMute); };
   }, [player]);
   const total = Math.max(1, Math.round(durationSec * fps));
+  // Play each sound as the playhead reaches it (started early by its sync point, like the export).
+  const last = useRef(0);
+  useEffect(() => {
+    const prev = last.current;
+    last.current = frame;
+    if (!playing || player.isMuted() || frame < prev || frame - prev > 15) return;
+    const a = prev / fps, b = frame / fps;
+    for (const m of sfx) {
+      const start = m.t - sfxSyncSec(m.sound);
+      if (start > a && start <= b) void playSfx(m.sound, m.volume);
+      else if (start <= 0 && prev === 0 && frame > 0 && m.t <= b) void playSfx(m.sound, m.volume, -start);
+    }
+  }, [frame]); // eslint-disable-line react-hooks/exhaustive-deps
+  const marks = sfx.length > 0 && (
+    <div aria-hidden className="pointer-events-none relative h-1.5">
+      {sfx.map((m, i) => (
+        <span key={i} title={sfxLabel(m.sound)} className="absolute top-0 h-1.5 w-1 -translate-x-1/2 rounded-full bg-accent/80" style={{ left: `${(m.t / Math.max(durationSec, 0.01)) * 100}%` }} />
+      ))}
+    </div>
+  );
+  const marksLabel = sfx.length > 0 ? `${sfx.length} sound effect${sfx.length === 1 ? '' : 's'}` : null;
 
   if (stacked) {
     return (
       <div className="w-full space-y-1.5 rounded-xl bg-black/25 px-3 py-2 ring-1 ring-white/[0.06]">
         <div className="flex items-center gap-2.5">
           <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">{fmtTime(frame / fps)}</span>
-          <input type="range" min={0} max={total - 1} value={Math.min(frame, total - 1)} aria-label="Seek"
-            onChange={(e) => player.seekTo(Number(e.target.value))}
-            className="h-1 min-w-0 flex-1 cursor-pointer accent-[var(--color-accent)]" />
+          <div className="min-w-0 flex-1">
+            {marks}
+            <input type="range" min={0} max={total - 1} value={Math.min(frame, total - 1)} aria-label="Seek"
+              onChange={(e) => player.seekTo(Number(e.target.value))}
+              className="h-1 w-full cursor-pointer accent-[var(--color-accent)]" />
+          </div>
           <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-dim">{fmtTime(durationSec)}</span>
         </div>
         <div className="flex items-center justify-between">
@@ -693,6 +732,7 @@ function PlayerBar({
               {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
             </button>
           </div>
+          {marksLabel && <span className="ml-auto mr-2 text-[11px] text-text-dim">{marksLabel}</span>}
           <button type="button" onClick={onLoop} aria-label={loop ? 'Loop on' : 'Loop off'} aria-pressed={loop} title="Loop preview"
             className={cn('flex h-8 w-8 items-center justify-center rounded-lg transition', loop ? 'text-accent bg-accent/10' : 'text-text-dim hover:bg-white/[0.06] hover:text-text')}>
             <Repeat className="h-4 w-4" />

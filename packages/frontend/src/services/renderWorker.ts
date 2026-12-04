@@ -16,6 +16,7 @@ import type { FaceCenter } from './encodeCore';
 import type { ClipData, StyleConfig, PIPConfig } from '@/types';
 import type { LayoutType } from './canvasRenderer';
 import { ensureFontsLoaded } from './fontLoader';
+import { emphasisFonts } from '@viral-clipper/shared/rendering/subtitleConfig';
 import { registerFontPayload } from './customFonts';
 import type { AutoSplitFrame } from './autoSplitPolicy';
 
@@ -92,6 +93,7 @@ ctx.onmessage = async (e: MessageEvent) => {
     await ensureFontsLoaded([
       req.styleConfig?.subtitle?.font_name || 'Arial',
       req.styleConfig?.subtitle?.accent_font_name,
+      ...emphasisFonts(req.styleConfig?.subtitle),
       req.clip?.edits?.titleFont || req.styleConfig?.title?.font_name || 'Inter',
     ]);
 

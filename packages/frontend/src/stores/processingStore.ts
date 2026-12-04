@@ -1,5 +1,5 @@
 import { withLanes } from '@/lib/laneToggles';
-import { musicBedUrl } from '@/data/musicBeds';
+import { speedFn } from '@/lib/clipSpeed';
 import { seedFrom } from '@viral-clipper/shared/rendering/brollFx';
 import { create } from 'zustand';
 import type { RenderProgress } from '@/services/renderService';
@@ -248,18 +248,15 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
 
       if (!override?.pip && !clip.edits?.layout && template?.layout && template.layout !== 'pip') layoutType = template.layout;
 
-      // Resolve music
-      // Per-clip music (Export tab) beats the project's selected tracks;
-      // when multiple project tracks are selected, one is randomly assigned per clip.
-      const tracks = project.music_tracks || [];
-      const clipMusic = clip.edits?.musicTrack;
-      const projectSelected = tracks.filter((t) => t.selected);
-      const fallbackTrack = projectSelected.length > 1
-        ? projectSelected[Math.floor(Math.random() * projectSelected.length)]
-        : projectSelected[0];
-      const selectedTrack = clipMusic === 'none' ? undefined
-        : (clipMusic ? tracks.find((t) => t.path === clipMusic) : undefined) ?? fallbackTrack;
-      const musicOpfsId = selectedTrack?.path || null;  // path stores OPFS id in new arch
+      // Resolve music (lib/music.ts): the clip's own pick, else the kit's playlist or
+      // built-in mood; with several tracks on, each clip gets one of them (shuffled, the same one the preview plays).
+      const { loadPlaylists } = await import('@/services/playlists');
+      const { resolveMusic } = await import('@/lib/music');
+      const music = resolveMusic(styleConfig.export, project.music_tracks ?? [], clip.edits?.musicTrack, {
+        playlists: await loadPlaylists(),
+        key: clip.clip_id,
+      });
+      const musicOpfsId = music.kind === 'track' ? music.track.path : null;
 
       if (!extraFmt) useClipStore.getState().updateClipStatus(clip.clip_id, 'processing');
 
@@ -348,6 +345,19 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
         renderedClip.start_time = 0;
         renderedClip.end_time = remapped.totalDuration;
         renderedClip.duration = remapped.totalDuration;
+        // With a speed, move the joined captions to where they play.
+        const sp = speedFn(clip);
+        if (sp) {
+          const { makeOutMap, retimeJoined } = await import('@/lib/clipSpeed');
+          const { secondsToSrtTime, timeToSeconds } = await import('@viral-clipper/shared/utils');
+          const map = makeOutMap(keepSegments, sp);
+          const f = retimeJoined(keepSegments, map);
+          renderedClip.entries = renderedClip.entries.map((e) => ({ ...e, start: secondsToSrtTime(f(timeToSeconds(e.start))), end: secondsToSrtTime(f(timeToSeconds(e.end))) }));
+          if (renderedClip.word_times) renderedClip.word_times = renderedClip.word_times.map((w) => w && w.map(([a, b]) => [f(a), f(b)] as [number, number]));
+          if (renderedClip.edits?.zooms) renderedClip.edits = { ...renderedClip.edits, zooms: renderedClip.edits.zooms.map((z) => ({ ...z, start: f(z.start), end: f(z.end) })) };
+          renderedClip.end_time = map.duration;
+          renderedClip.duration = map.duration;
+        }
       }
 
       // Face tracking pre-pass (auto-center the speaker).
@@ -511,7 +521,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       if (styleConfig.export.sfx_auto && !freshClip.edits?.sfxFilled) {
         try {
           const { withSmartSfx } = await import('@/lib/smartSfx');
-          const patch = withSmartSfx(freshClip, styleConfig.export);
+          const patch = withSmartSfx(freshClip, styleConfig.export, { title: styleConfig.title?.enabled !== false && !!freshClip.title });
           await useClipStore.getState().updateClipEdits(clip.clip_id, patch);
           renderedClip.edits = { ...(renderedClip.edits ?? {}), ...patch };
         } catch (err) {
@@ -532,11 +542,10 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             logoOpfsId: project.logo_config?.file_id ?? null,
             logoConfig: project.logo_config ?? null,
             musicOpfsId,
-            musicVolume: selectedTrack?.volume ?? (styleConfig.export.music_bed ? styleConfig.export.music_bed_volume ?? 0.14 : 0.1),
+            musicVolume: music.kind === 'none' ? 0.1 : music.volume,
             normalizeAudio: !!styleConfig.export.normalize_audio || styleConfig.export.loudness === 'shorts',
             loudness: styleConfig.export.loudness ?? 'standard',
-            // The template's music bed plays when the project has no music of its own.
-            musicUrl: !musicOpfsId && clipMusic !== 'none' ? musicBedUrl(styleConfig.export.music_bed) : null,
+            musicUrl: music.kind === 'builtin' ? music.url : null,
             musicDuck: styleConfig.export.music_duck,
             cleanAudio: !!styleConfig.export.clean_audio,
             cleanNoise: styleConfig.export.clean_noise,
@@ -545,6 +554,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             outputHeight,
             fps,
             keepSegments,
+            speedAt: speedFn(clip),
             faceTrack,
             brollPlan,
             brollSfx: !!styleConfig.export.broll_sfx || !!styleConfig.export.sfx_broll,
@@ -670,9 +680,23 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
     const { clips } = useClipStore.getState();
     const clip = clips.find((c) => c.clip_id === clipId);
     const blob = outputBlobs[clipId];
-    if (blob && clip) {
-      downloadBlob(blob, getClipFilename(clip, clip.index));
-    }
+    if (!blob || !clip) return;
+    void (async () => {
+      const [{ useStyleStore }, bundle] = await Promise.all([import('./styleStore'), import('@/lib/exportBundle')]);
+      const exp = useStyleStore.getState().styles.export;
+      const choices = bundle.bundleChoices(exp);
+      if (!bundle.bundlesExtras(choices)) { downloadBlob(blob, getClipFilename(clip, clip.index)); return; }
+      try {
+        const [{ createZip }, { useProjectStore }] = await Promise.all([import('@/services/zip'), import('./projectStore')]);
+        const project = useProjectStore.getState().currentProject;
+        const entries = [{ name: getClipFilename(clip, clip.index), data: new Uint8Array(await blob.arrayBuffer()) }];
+        entries.push(...await bundle.extraEntries([clip], { choices, exp, videoId: project?.video_file?.path, projectName: project?.name, folders: false }));
+        downloadBlob(createZip(entries), getClipFilename(clip, clip.index).replace(/\.mp4$/i, '.zip'));
+      } catch (err) {
+        console.warn('Bundle failed, downloading the video alone:', err);
+        downloadBlob(blob, getClipFilename(clip, clip.index));
+      }
+    })();
   },
 
   downloadExtra: (clipId, format) => {

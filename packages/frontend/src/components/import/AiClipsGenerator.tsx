@@ -9,6 +9,8 @@
  *    fences, prose, smart quotes, trailing commas) and loads the clips.
  */
 
+import { musicChoices } from '@/lib/music';
+import { usePlaylists } from '@/services/playlists';
 import { useLibrary } from '@/components/broll/BrollLibrary';
 import { libraryHint } from '@/services/brollLibrary';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,10 +22,11 @@ import { useProjectStore } from '@/stores/projectStore';
 import { useStyleStore } from '@/stores/styleStore';
 import { useClipStore } from '@/stores/clipStore';
 import { useUIStore } from '@/stores/uiStore';
-import { buildClipPrompt, CHATBOTS } from '@/lib/clipPrompt';
+import { buildClipPrompt, buildTypeGuessPrompt, parseTypeGuess, CHATBOTS } from '@/lib/clipPrompt';
+import { findType, useContentTypes, instructionsFor } from '@/lib/contentTypes';
 import { loadSavedPrompts, saveSavedPrompts, type SavedPrompt } from '@/lib/savedPrompts';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { useClipFindPrefs, resolveClipCount, genreGoal } from '@/lib/clipFindPrefs';
+import { useClipFindPrefs, resolveClipCount } from '@/lib/clipFindPrefs';
 import { QuickModelPicker } from './QuickModelPicker';
 import {
   buildTopicsPrompt, parseTopics, filterTranscript, buildRetryMessage, retryAsExtra, splitTranscript, LONG_TRANSCRIPT_WORDS,
@@ -61,8 +64,14 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const [loadingTranscript, setLoadingTranscript] = useState(false);
 
   const [extra, setExtra] = useState('');
-  // The goal follows the video's genre (picked on the setup page, remembered).
-  const goal = genreGoal(useClipFindPrefs((s) => s.genre));
+  // What kind of video it is (picked on the setup page, remembered). "Auto" works
+  // only with a key: a small first request says what kind it is.
+  const typeChoice = useClipFindPrefs((s) => s.genre);
+  const [guessed, setGuessed] = useState<string | null>(null);
+  const typeId = typeChoice === 'auto' ? (guessed ?? undefined) : (typeChoice || undefined);
+  const goal = typeId ?? 'auto';
+  useContentTypes(); // re-render when you edit a type's instructions
+  const typesVersion = typeId ? instructionsFor(typeId) : '';
   const moments = useClipFindPrefs((s) => s.moments.trim());
   const [savedPrompts, setSavedPrompts] = useState<SavedPrompt[]>(loadSavedPrompts);
   const [naming, setNaming] = useState(false);
@@ -151,20 +160,21 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     extra,
   ].filter(Boolean).join(NL), [useTaste, taste, ranges, extra, libHint, moments]);
   // Brand kit music, Auto Hook, and Narrative multi-section mode flow right into the prompt.
-  const musicPick = useStyleStore((s) => s.styles.export.music_pick);
-  const autoHook = useStyleStore((s) => !!s.styles.export.auto_hook);
-  const narrativeClip = useStyleStore((s) => !!s.styles.export.narrative_clip);
+  const kitExport = useStyleStore((s) => s.styles.export);
+  const autoHook = !!kitExport.auto_hook;
+  const narrativeClip = !!kitExport.narrative_clip;
   const projectTracks = useProjectStore((s) => s.currentProject?.music_tracks);
-  const trackNames = useMemo(() => (projectTracks ?? []).map((t) => t.filename), [projectTracks]);
-  const musicTracks = musicPick === 'one' || trackNames.length < 2 ? undefined : trackNames;
+  const playlists = usePlaylists();
+  const trackNames = useMemo(() => musicChoices(kitExport, projectTracks ?? [], playlists).map((t) => t.filename), [kitExport, projectTracks, playlists]);
+  const musicTracks = trackNames.length ? trackNames : undefined;
   const musicKey = musicTracks?.join('|') ?? '';
-  const buildPrompt = (more = '') => buildClipPrompt({
+  const buildPrompt = (more = '', tid = typeId) => buildClipPrompt({
     transcript: usedTranscript, numClips, wantTitles, minLen, maxLen,
-    extra: [combinedExtra, more].filter(Boolean).join(NL), goal, musicTracks, autoHook, narrativeClip,
+    extra: [combinedExtra, more].filter(Boolean).join(NL), typeId: tid, musicTracks, autoHook, narrativeClip,
   });
   const prompt = useMemo(
     () => buildPrompt(),
-    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, goal, musicKey, autoHook, narrativeClip], // eslint-disable-line react-hooks/exhaustive-deps
+    [usedTranscript, numClips, wantTitles, minLen, maxLen, combinedExtra, typeId, musicKey, autoHook, narrativeClip, typesVersion], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const topicsPrompt = useMemo(() => buildTopicsPrompt(transcript), [transcript]);
 
@@ -175,32 +185,39 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   const [partIdx, setPartIdx] = useState(0);
   const partReplies = useRef<Record<number, unknown[]>>({});
   useEffect(() => { partReplies.current = {}; setPartIdx(0); }, [parts.length, srtId]);
-  const partPrompt = (i: number) => {
+  const partPrompt = (i: number, tid = typeId) => {
     const part = parts[i];
-    const share = Math.max(1, Math.round((numClips * part.words) / Math.max(usedWords, 1)));
-    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, goal, musicTracks, autoHook, narrativeClip,
+    // Each part offers a few more than its share; the best ones across all parts are kept.
+    const share = Math.max(2, Math.ceil((numClips * part.words) / Math.max(usedWords, 1)) + 1);
+    return buildClipPrompt({ transcript: part.text, numClips: share, wantTitles, minLen, maxLen, typeId: tid, musicTracks, autoHook, narrativeClip,
       extra: [combinedExtra, `This is part ${i + 1} of ${parts.length} of a long video; pick the best moments from this part only.`].filter(Boolean).join(NL) });
   };
   /** Load the clips from every part answered so far (one combined list). */
-  const loadParts = async (via?: string) => {
+  const loadParts = async (via?: string, tid = typeId) => {
     const all = Object.keys(partReplies.current).sort((a, b) => Number(a) - Number(b)).flatMap((k) => partReplies.current[Number(k)]);
-    const count = await loadClipsFromParsed(all);
+    const count = await loadClipsFromParsed(all, { typeId: tid, keep: numClips });
     const answered = Object.keys(partReplies.current).length;
     setSuccess(`Loaded ${count} clip${count === 1 ? '' : 's'} from ${answered} of ${parts.length} parts${via ? ` (${via})` : ''}.`);
     return count;
   };
 
   /** Parse a chatbot reply and load its clips (shared by paste and OpenRouter). */
-  const applyReply = async (text: string, via?: string): Promise<boolean> => {
+  const applyReply = async (text: string, via?: string, tid = typeId): Promise<boolean> => {
     const parsed = sanitizeAndParseClipsJson(text);
     if (!parsed.ok) { setError(parsed.error ?? 'The reply wasn’t valid clip JSON. Try again.'); return false; }
-    const count = await loadClipsFromParsed(parsed.data);
-    if (count === 0) { setError('No usable clips in the reply. Try again or pick another model.'); return false; }
-    setSuccess(`Loaded ${count} clip${count === 1 ? '' : 's'}${via ? ` from ${via}` : ''}.`);
+    let count = 0;
+    try {
+      count = await loadClipsFromParsed(parsed.data, { typeId: tid, keep: numClips });
+    } catch (err) {
+      setError((err as Error)?.message || 'The clips could not be loaded. Try again.');
+      return false;
+    }
+    if (count === 0) { setError('The reply had clips, but none fit this video: their start and end times are outside it or too short. Make sure the reply is for this video, then paste it again.'); return false; }
+    setSuccess(`Loaded ${count} clip${count === 1 ? '' : 's'}${via ? ` from ${via}` : ''}.${parsed.warning ? ` ${parsed.warning}` : ''}`);
     return true;
   };
 
-  const runAuto = async (messages: ChatMessage[]) => {
+  const runAuto = async (messages: ChatMessage[], tid = typeId) => {
     setError(null); setSuccess(null); setRunError(null); setBusy(true);
     abortRef.current?.abort();
     const ctrl = new AbortController();
@@ -208,7 +225,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     try {
       const { chat } = await import('@/services/openRouter');
       const { text, model } = await chat(messages, { signal: ctrl.signal });
-      if (await applyReply(text, model.replace(/:free$/, ''))) session.current = [...messages, { role: 'assistant', content: text }];
+      if (await applyReply(text, model.replace(/:free$/, ''), tid)) session.current = [...messages, { role: 'assistant', content: text }];
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') setRunError((err as Error)?.message || 'The AI request failed.');
     } finally {
@@ -216,20 +233,35 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       abortRef.current = null;
     }
   };
+  /** "Auto": ask what kind of video it is first (one small request). */
+  const guessType = async (): Promise<string | undefined> => {
+    if (typeChoice && typeChoice !== 'auto') return typeId;
+    if (guessed) return guessed;
+    setSuccess('Working out what kind of video it is…');
+    try {
+      const { chat } = await import('@/services/openRouter');
+      const { text } = await chat([{ role: 'user', content: buildTypeGuessPrompt(transcript) }]);
+      const id = parseTypeGuess(text);
+      if (id) { setGuessed(id); setSuccess(`Looks like ${findType(id)?.label ?? id}. Finding clips…`); return id; }
+    } catch { /* fall back to the general instructions */ }
+    setSuccess(null);
+    return undefined;
+  };
   const findAuto = async () => {
-    recordTaste((t) => { t.goals[goal] = (t.goals[goal] ?? 0) + 1; });
+    const tid = await guessType();
+    recordTaste((t) => { const k = tid ?? 'auto'; t.goals[k] = (t.goals[k] ?? 0) + 1; });
     if (parts.length) {
       // Send everything at once when the model can read it all (e.g. 1M-token models).
       const or = await import('@/services/openRouter');
       const list = await or.rankedFreeModels().catch(() => []);
       const id = await or.resolveModel();
       const ctx = list.find((m) => m.id === id)?.context ?? 0;
-      if (ctx < usedWords * 1.6 + 6000) { void runParts(); return; }
+      if (ctx < usedWords * 1.6 + 6000) { void runParts(tid); return; }
     }
-    void runAuto([{ role: 'user', content: prompt }]);
+    void runAuto([{ role: 'user', content: buildPrompt('', tid) }], tid);
   };
   /** OpenRouter, long video: one request per part, then one combined list. */
-  const runParts = async () => {
+  const runParts = async (tid = typeId) => {
     setError(null); setSuccess(null); setRunError(null); setBusy(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -240,16 +272,16 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
       for (let i = 0; i < parts.length; i++) {
         ctrl.signal.throwIfAborted();
         setSuccess(`Reading part ${i + 1} of ${parts.length}…`);
-        const r = await chat([{ role: 'user', content: partPrompt(i) }], { signal: ctrl.signal });
+        const r = await chat([{ role: 'user', content: partPrompt(i, tid) }], { signal: ctrl.signal });
         model = r.model.replace(/:free$/, '');
         const parsed = sanitizeAndParseClipsJson(r.text);
         if (parsed.ok && Array.isArray(parsed.data)) partReplies.current[i] = parsed.data;
       }
-      if (!(await loadParts(model))) setError('No usable clips came back. Try again or pick another model.');
+      if (!(await loadParts(model, tid))) setError('No usable clips came back. Try again or pick another model.');
       session.current = null;
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') setRunError((err as Error)?.message || 'The AI request failed.');
-      if (Object.keys(partReplies.current).length) await loadParts();
+      if (Object.keys(partReplies.current).length) await loadParts(undefined, tid);
     } finally {
       setBusy(false);
       abortRef.current = null;
@@ -456,7 +488,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void copyPrompt()} disabled={loadingTranscript || !transcript}
+                <button type="button" onClick={() => void copyPrompt()} disabled={loadingTranscript || !transcript || !typeId}
                   className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-white px-4 text-[13px] font-semibold text-black hover:bg-white/90 disabled:opacity-50">
                   {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
                   {loadingTranscript ? 'Preparing…' : copied ? 'Copied' : 'Copy prompt'}
@@ -467,6 +499,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
                   </a>
                 ))}
               </div>
+              {!typeId && <p className="text-[13px] text-warning">Pick what kind of video it is above (under Clipping) first: the prompt is written for that kind of video.</p>}
               <p className="text-xs leading-5 text-text-dim">
                 {parts.length ? `Long video: ${parts.length} parts. Copy each part, paste its reply, then the next. ` : ''}
                 The prompt includes your transcript, so pasting it shares that text with the chatbot you pick.
@@ -625,7 +658,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
         <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <button
             onClick={() => void copyPrompt()}
-            disabled={loadingTranscript || !transcript}
+            disabled={loadingTranscript || !transcript || !typeId}
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white text-black hover:bg-accent-hover text-sm font-semibold disabled:opacity-50 shadow-soft shrink-0"
           >
             {copied ? <Check className="w-4 h-4 text-success" /> : <Copy className="w-4 h-4" />}

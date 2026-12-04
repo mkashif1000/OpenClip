@@ -65,7 +65,8 @@ interface ClipState {
   detectClips: (srtFileId: string, params: { min_duration: number; max_duration: number; max_clips: number }) => Promise<void>;
   loadJsonClips: (jsonFileId: string, srtFileId: string) => Promise<void>;
   /** Load clips from parsed JSON (e.g. pasted from a chatbot). Returns count. */
-  loadClipsFromParsed: (jsonData: unknown) => Promise<number>;
+  /** typeId: the kind of video (default: the one picked on the setup page); keep: keep only the best this many. */
+  loadClipsFromParsed: (jsonData: unknown, opts?: { typeId?: string; keep?: number }) => Promise<number>;
   addClip: (data: { title: string; start_time: number; end_time: number }) => Promise<string | undefined>;
   updateClip: (clipId: string, data: Partial<ClipData>) => Promise<void>;
   /** Patch clip.edits against the latest state (undefined values delete keys). */
@@ -73,6 +74,13 @@ interface ClipState {
   removeClip: (clipId: string) => Promise<void>;
   updateClipStatus: (clipId: string, status: ClipData['status'], outputFile?: string, outputBlob?: Blob) => void;
   refreshEntriesForClip: (clipId: string, srtFileId: string) => Promise<void>;
+}
+
+/** The kind of video picked on the setup page (none for 'auto' or not picked). */
+async function pickedType(): Promise<string | undefined> {
+  const { useClipFindPrefs } = await import('@/lib/clipFindPrefs');
+  const g = useClipFindPrefs.getState().genre;
+  return g && g !== 'auto' ? g : undefined;
 }
 
 export const useClipStore = create<ClipState>((set, get) => ({
@@ -103,13 +111,13 @@ export const useClipStore = create<ClipState>((set, get) => ({
     if (!projectId) return;
 
     const { withKitMusic, withAutoHook, withStartLayout, translateForKit } = await import('@/lib/kitAfterClips');
-    const clips = await withStartLayout(await withAutoHook(await withKitMusic(await loadClipsFromJsonFile(jsonFileId, srtFileId))));
+    const clips = await withStartLayout(await withAutoHook(await withKitMusic(await loadClipsFromJsonFile(jsonFileId, srtFileId, { typeId: await pickedType() }))));
     if (!clips.length) throw new Error('No usable clips found in this JSON. Existing clips were kept.');
     await dbSaveClips(projectId, clips);
     if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }
   },
 
-  loadClipsFromParsed: async (jsonData) => {
+  loadClipsFromParsed: async (jsonData, opts = {}) => {
     const projectId = getCurrentProjectId();
     if (!projectId) return 0;
     const proj = useProjectStore.getState().currentProject;
@@ -117,7 +125,7 @@ export const useClipStore = create<ClipState>((set, get) => ({
     if (!srtId) throw new Error('Generate or upload subtitles first, then load clips.');
 
     const { withKitMusic, withAutoHook, withStartLayout, translateForKit } = await import('@/lib/kitAfterClips');
-    const clips = await withStartLayout(await withAutoHook(await withKitMusic(await loadClipsFromJsonData(jsonData, srtId))));
+    const clips = await withStartLayout(await withAutoHook(await withKitMusic(await loadClipsFromJsonData(jsonData, srtId, { ...opts, typeId: opts.typeId ?? (await pickedType()) }))));
     if (!clips.length) return 0;
     await dbSaveClips(projectId, clips);
     if (getCurrentProjectId() === projectId) { set({ clips }); translateForKit(); }

@@ -48,6 +48,14 @@ export interface SubtitleConfig extends DuoCaptionConfig {
   word_bg?: boolean;
   spoken_color?: string;
   tilt?: number;
+  /** Emphasis: chosen words of each page get a bigger look of their own, on their own row. */
+  emphasis?: 'none' | 'keyword' | 'last' | 'longest';
+  /** Emphasis size × the caption size (when a look has no size of its own). */
+  emphasis_scale?: number;
+  /** Looks for emphasised words; with several, each page uses one of them. */
+  emphasis_looks?: EmphasisLookConfig[];
+  /** Over full-screen B-roll: the same captions, or small plain subtitles (whole line, no emphasis). */
+  broll_captions?: 'same' | 'plain';
   /** Fixed name under the captions ("JULIAN DOREY"), the whole clip. */
   tag_text?: string;
   tag_color?: string;
@@ -57,6 +65,24 @@ export interface SubtitleConfig extends DuoCaptionConfig {
   tag_font?: string;
   /** Library id of the look this style came from (for the picker). */
   look_id?: string;
+}
+
+/** Fonts the emphasis looks use (saved or resolved style), so they are loaded before drawing. */
+export function emphasisFonts(style: { emphasis_looks?: Array<{ font_name?: string }>; emphasisLooks?: Array<{ fontName?: string }> } | null | undefined): string[] {
+  if (!style) return [];
+  const names = [...(style.emphasis_looks ?? []).map((l) => l.font_name), ...(style.emphasisLooks ?? []).map((l) => l.fontName)];
+  return [...new Set(names.filter((n): n is string => !!n && !!n.trim()))];
+}
+
+/** One saved emphasis look (see captionLook.ts EmphasisLook). */
+export interface EmphasisLookConfig {
+  font_name?: string;
+  bold?: boolean;
+  italic?: boolean;
+  text_case?: 'upper' | 'lower' | 'original';
+  color?: string;
+  /** Size × the caption size. */
+  scale?: number;
 }
 
 /** One adapter for persisted styles, used by preview, galleries and export. */
@@ -112,5 +138,11 @@ export function subtitleStyleFromConfig(style: SubtitleConfig, width: number, he
     wordBg: style.word_bg,
     spokenColor: style.spoken_color,
     tilt: style.tilt,
+    emphasis: style.emphasis,
+    emphasisScale: style.emphasis_scale,
+    emphasisLooks: style.emphasis_looks?.map((l) => ({
+      fontName: l.font_name, bold: l.bold, italic: l.italic, textCase: l.text_case, color: l.color, scale: l.scale,
+    })),
+    brollCaptions: style.broll_captions,
   }, width, height);
 }

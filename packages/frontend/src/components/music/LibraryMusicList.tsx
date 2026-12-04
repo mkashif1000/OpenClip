@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, Search, Star, Tag, Check, X } from 'lucide-react';
+import { Play, Pause, Search, Star, Check } from 'lucide-react';
+import { usePlaylists } from '@/services/playlists';
 import { cn } from '@/lib/cn';
 import type { LibraryItem } from '@/services/brollLibrary';
 
 /**
- * Music in your library: search, listen, star favourites and sort into your
- * own categories. "Use" adds a track to this project.
+ * Music in your library: search, listen, star favourites, and narrow it to
+ * one of your playlists. "Use" picks the track.
  */
 export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
   items: LibraryItem[];
@@ -17,10 +18,9 @@ export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
   onUse: (item: LibraryItem) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<string>('all'); // 'all' | 'fav' | category name
+  const [filter, setFilter] = useState<string>('all'); // 'all' | 'fav' | playlist id
   const [playing, setPlaying] = useState<string | null>(null);
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  const [newCat, setNewCat] = useState('');
+  const playlists = usePlaylists();
   const audio = useRef<HTMLAudioElement | null>(null);
   const url = useRef<string | null>(null);
 
@@ -57,27 +57,19 @@ export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
     await updateItem(id, patch);
   };
 
-  const categories = useMemo(
-    () => [...new Set(items.map((m) => m.category).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
+  const lists = playlists.filter((p) => p.tracks.length);
   const favCount = items.filter((m) => m.favorite).length;
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items
-      .filter((m) => filter === 'all' || (filter === 'fav' ? m.favorite : m.category === filter))
-      .filter((m) => !q || m.name.toLowerCase().includes(q) || (m.category ?? '').toLowerCase().includes(q) || m.tags.some((t) => t.includes(q)))
+      .filter((m) => filter === 'all' || (filter === 'fav' ? m.favorite : !!lists.find((p) => p.id === filter)?.tracks.some((t) => t.fileId === m.fileId)))
+      .filter((m) => !q || m.name.toLowerCase().includes(q) || m.tags.some((t) => t.includes(q)))
       .sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite) || a.name.localeCompare(b.name));
-  }, [items, query, filter]);
+  }, [items, query, filter, lists]);
 
   if (!items.length) return null;
 
-  const setCategory = (item: LibraryItem, cat: string | undefined) => {
-    void update(item.id, { category: cat?.trim() || undefined });
-    setMenuFor(null);
-    setNewCat('');
-  };
 
   return (
     <div className="space-y-2" data-testid="library-music">
@@ -93,9 +85,9 @@ export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
           className="w-full rounded-lg bg-black/30 py-1.5 pl-8 pr-2 text-xs text-text ring-1 ring-white/10 placeholder:text-text-dim focus:outline-none focus:ring-white/30"
         />
       </div>
-      {(favCount > 0 || categories.length > 0) && (
+      {(favCount > 0 || lists.length > 0) && (
         <div className="flex flex-wrap gap-1">
-          {[{ id: 'all', label: 'All' }, ...(favCount ? [{ id: 'fav', label: `★ Favourites (${favCount})` }] : []), ...categories.map((c) => ({ id: c, label: c }))].map((c) => (
+          {[{ id: 'all', label: 'All' }, ...(favCount ? [{ id: 'fav', label: `★ Favourites (${favCount})` }] : []), ...lists.map((p) => ({ id: p.id, label: p.name }))].map((c) => (
             <button key={c.id} type="button" onClick={() => setFilter(c.id)}
               className={cn('rounded-full px-2.5 py-0.5 text-[11px] ring-1', filter === c.id ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
               {c.label}
@@ -119,11 +111,6 @@ export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
                   <Star className={cn('h-3.5 w-3.5', m.favorite ? 'fill-accent text-accent' : 'text-text-dim')} />
                 </button>
                 <span className="min-w-0 flex-1 truncate text-text" title={m.name}>{m.name}</span>
-                <button type="button" onClick={() => { setMenuFor(menuFor === m.id ? null : m.id); setNewCat(''); }}
-                  aria-label={`Category for ${m.name}`} title="Category"
-                  className={cn('flex max-w-[6rem] items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-white/10', m.category ? 'text-text-muted' : 'text-text-dim')}>
-                  <Tag className="h-3 w-3 shrink-0" />{m.category && <span className="truncate">{m.category}</span>}
-                </button>
                 {replacing
                   ? m.fileId === current
                     ? <span className="px-1.5 text-[11px] text-text-dim">Playing now</span>
@@ -132,28 +119,6 @@ export function LibraryMusicList({ items, inUse, onUse, replacing, current }: {
                   ? <span className="flex items-center gap-0.5 px-1.5 text-[11px] text-success"><Check className="h-3 w-3" />Added</span>
                   : <button type="button" onClick={() => onUse(m)} className="rounded px-1.5 py-0.5 text-[11px] font-medium text-text-muted hover:bg-white/10 hover:text-text">Use</button>}
               </div>
-              {menuFor === m.id && (
-                <div className="mt-1 space-y-1 rounded-lg bg-[#16181d] p-2 ring-1 ring-white/15" role="menu">
-                  <div className="flex flex-wrap gap-1">
-                    {categories.map((c) => (
-                      <button key={c} type="button" onClick={() => setCategory(m, c)}
-                        className={cn('rounded-full px-2 py-0.5 text-[11px] ring-1', m.category === c ? 'bg-accent text-black ring-accent' : 'text-text-muted ring-white/10 hover:text-text')}>
-                        {c}
-                      </button>
-                    ))}
-                    {m.category && (
-                      <button type="button" onClick={() => setCategory(m, undefined)} className="flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] text-text-dim ring-1 ring-white/10 hover:text-text">
-                        <X className="h-3 w-3" />No category
-                      </button>
-                    )}
-                  </div>
-                  <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (newCat.trim()) setCategory(m, newCat); }}>
-                    <input autoFocus value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category, e.g. Phonk" aria-label="New category name"
-                      className="min-w-0 flex-1 rounded bg-black/30 px-2 py-1 text-[11px] text-text ring-1 ring-white/10 focus:outline-none focus:ring-white/30" />
-                    <button type="submit" disabled={!newCat.trim()} className="rounded bg-white/10 px-2 text-[11px] text-text disabled:opacity-40">Add</button>
-                  </form>
-                </div>
-              )}
             </div>
           );
         })}

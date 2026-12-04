@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PlaylistMembership, PlaylistsManager } from '@/components/music/Playlists';
+import { SfxPacksManager } from '@/components/sfx/SoundPacks';
 import { createPortal } from 'react-dom';
 import { Plus, Music, AudioLines, Film, ImageIcon, Loader2, Search, Tag, Trash2, Upload, X, Bot, Check, HardDrive, FolderOpen, RefreshCw, Play, Unlink } from 'lucide-react';
 import { GoogleG } from '@/components/ui/GoogleG';
@@ -285,6 +287,9 @@ ${n} of them are used in this project's clips or music, which will lose them.` :
                 <span className="max-w-[46ch] text-[13px] leading-5 text-text-muted">Or click to choose files. People, places, products, your own footage: with a free AI model connected, each one is described and tagged for you.</span>
               </button>
             ) : (
+              <>
+              {kind === 'music' && <div className="mb-6 border-b border-white/[0.06] pb-6"><PlaylistsManager /></div>}
+              {kind === 'sfx' && <div className="mb-6 border-b border-white/[0.06] pb-6"><SfxPacksManager /></div>}
               <div className="columns-[140px] gap-2.5">
                 {!shown.length && <p className="text-sm text-text-dim">Nothing matches these filters.</p>}
                 {shown.map((it) => (
@@ -297,6 +302,7 @@ ${n} of them are used in this project's clips or music, which will lose them.` :
                   </button>
                 ))}
               </div>
+              </>
             )}
           </div>
           {sel && <ItemPanel key={sel.id} item={sel} ai={ai} onRetag={() => void retag([sel.id])} onClose={() => setSelected(null)}
@@ -362,7 +368,7 @@ function ItemPanel({ item, ai, onRetag, onDelete, onClose, onAdd }: { item: Libr
       <div className="flex items-center justify-between gap-2">
         {onAdd ? <button type="button" onClick={onAdd} className="flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-black">
           <Plus className="h-3.5 w-3.5" /> {item.kind === 'audio' ? 'Add sound at playhead' : 'Add to timeline at playhead'}</button>
-          : <span className="text-[11px] text-text-dim">{item.kind === 'audio' && item.role === 'music' ? 'Use music in Brand → Music.' : 'Open a clip in Edit to add this to its timeline.'}</span>}
+          : <span className="text-[11px] text-text-dim">{item.kind === 'audio' && item.role === 'music' ? 'Put it in a playlist; a brand kit plays a playlist.' : 'Open a clip in Edit to add this to its timeline.'}</span>}
         <button type="button" onClick={onClose} aria-label="Close preview" title="Close preview" className="rounded-lg p-1.5 text-text-muted hover:bg-white/5 hover:text-text"><X className="h-4 w-4" /></button>
       </div>
       <Viewer item={item} />
@@ -381,6 +387,7 @@ function ItemPanel({ item, ai, onRetag, onDelete, onClose, onAdd }: { item: Libr
           ))}
         </div>
       )}
+      {item.kind === 'audio' && item.role === 'music' && <PlaylistMembership item={item} />}
       <label className="block text-xs text-text-muted">
         <span className="flex items-center gap-1"><Tag className="h-3 w-3" /> Tags (comma separated)</span>
         <textarea value={tags} onChange={(e) => { setTags(e.target.value); setSaved(false); }} rows={4}
