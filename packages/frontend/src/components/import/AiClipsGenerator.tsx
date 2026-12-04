@@ -182,7 +182,10 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   // chatbots can read every word. Replies from all parts are combined.
   const usedWords = useMemo(() => usedTranscript.split(/\s+/).filter(Boolean).length, [usedTranscript]);
   const parts = useMemo(() => (usedWords > LONG_TRANSCRIPT_WORDS ? splitTranscript(usedTranscript) : []), [usedTranscript, usedWords]);
+  /** Which part the prompt is for; -1 = the whole video in one prompt (for chatbots that read long text). */
   const [partIdx, setPartIdx] = useState(0);
+  const inParts = parts.length > 0 && partIdx >= 0;
+  const totalMin = parts.length ? Math.ceil(parts[parts.length - 1].end / 60) : 0;
   const partReplies = useRef<Record<number, unknown[]>>({});
   useEffect(() => { partReplies.current = {}; setPartIdx(0); }, [parts.length, srtId]);
   const partPrompt = (i: number, tid = typeId) => {
@@ -314,7 +317,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
   };
 
   const copyPrompt = async () => {
-    const text = parts.length ? partPrompt(partIdx) : prompt;
+    const text = inParts ? partPrompt(partIdx) : prompt;
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -333,7 +336,7 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
     setError(null); setSuccess(null);
     setBusy(true);
     try {
-      if (parts.length) {
+      if (inParts) {
         const parsed = sanitizeAndParseClipsJson(pasted);
         if (!parsed.ok || !Array.isArray(parsed.data)) setError(parsed.error ?? 'The reply wasn’t valid clip JSON.');
         else {
@@ -479,6 +482,10 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
               <span className={label + ' flex items-center gap-2'}><span className={stepNo}>1</span> Copy the prompt into a chatbot</span>
               {parts.length > 0 && (
                 <div className="clip-choice-row" role="radiogroup" aria-label="Transcript part">
+                  <button type="button" role="radio" aria-checked={partIdx === -1} onClick={() => setPartIdx(-1)}
+                    className={'clip-choice' + (partIdx === -1 ? ' clip-choice--on' : '')}>
+                    Full prompt · 0–{totalMin} min
+                  </button>
                   {parts.map((p, i) => (
                     <button key={i} type="button" role="radio" aria-checked={partIdx === i} onClick={() => setPartIdx(i)}
                       className={'clip-choice' + (partIdx === i ? ' clip-choice--on' : '')}>
@@ -501,7 +508,8 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
               </div>
               {!typeId && <p className="text-[13px] text-warning">Pick what kind of video it is above (under Clipping) first: the prompt is written for that kind of video.</p>}
               <p className="text-xs leading-5 text-text-dim">
-                {parts.length ? `Long video: ${parts.length} parts. Copy each part, paste its reply, then the next. ` : ''}
+                {inParts ? `Long video: ${parts.length} parts. Copy each part, paste its reply, then the next. Or pick Full prompt for a chatbot that reads long text (Claude, Gemini). `
+                  : parts.length ? 'Full prompt: the whole video at once. Best in chatbots that read long text (Claude, Gemini); free ones may cut it short, then use the parts. ' : ''}
                 The prompt includes your transcript, so pasting it shares that text with the chatbot you pick.
               </p>
               {tooLong && <p className="flex items-start gap-1.5 text-[13px] text-warning"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> Long transcript (~{words.toLocaleString()} words). Some free chatbots cut it short; if the clips look thin, try another chatbot.</p>}
@@ -644,9 +652,13 @@ export function AiClipsGenerator({ onContinue, continueLabel = 'Edit Clips', onB
 
       {(!auto || manual) && <>
       {/* ── Step 2 · Get the JSON ──────────────────────────────────── */}
-      <Step n={1} title="Copy the prompt into a chatbot" subtitle={parts.length ? `Long video: ${parts.length} parts. Copy each part, paste its reply in step 3, then the next.` : 'Copy the prompt, paste it into any of these.'}>
+      <Step n={1} title="Copy the prompt into a chatbot" subtitle={inParts ? `Long video: ${parts.length} parts. Copy each part, paste its reply in step 3, then the next. Or pick Full prompt.` : parts.length ? 'Full prompt: the whole video at once, for chatbots that read long text (Claude, Gemini).' : 'Copy the prompt, paste it into any of these.'}>
         {parts.length > 0 && (
           <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Transcript part">
+            <button type="button" role="radio" aria-checked={partIdx === -1} onClick={() => setPartIdx(-1)}
+              className={'rounded-lg px-2.5 py-1.5 text-xs ring-1 ' + (partIdx === -1 ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text')}>
+              Full prompt <span className="opacity-70">0–{totalMin} min</span>
+            </button>
             {parts.map((p, i) => (
               <button key={i} type="button" role="radio" aria-checked={partIdx === i} onClick={() => setPartIdx(i)}
                 className={'rounded-lg px-2.5 py-1.5 text-xs ring-1 ' + (partIdx === i ? 'bg-white text-black ring-white' : 'text-text-muted ring-white/10 hover:text-text')}>
