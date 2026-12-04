@@ -69,6 +69,30 @@ export async function transcribeProject(project: Project, opts: {
  * Use a video's own subtitles (from YouTube etc., via OpenClip Helper) as the project's transcript, so
  * transcription is skipped. There are no word times: features that need them spread each line over its words.
  */
+type Cue = { start: number; end: number; text: string };
+
+/** Keep the video's own subtitles with the project (not used yet: setup offers them instead of transcribing). */
+export async function keepVideoSubtitles(projectId: string, cues: Cue[], info: { lang: string; automatic: boolean }): Promise<Partial<Project>> {
+  const lines = cues.filter((c) => c.text.trim());
+  if (!lines.length) return {};
+  const bytes = new TextEncoder().encode(JSON.stringify(lines));
+  const { opfsWriteBytes } = await import('./opfs');
+  const { dbRegisterFile, dbUpdateProject } = await import('./db');
+  const id = `${projectId}_video_subs`;
+  await opfsWriteBytes(id, bytes);
+  await dbRegisterFile({ file_id: id, filename: `Video subtitles (${info.lang}).json`, file_type: 'words', size_bytes: bytes.length, opfs_id: id, project_id: projectId });
+  const updates: Partial<Project> = { video_subs: { file_id: id, lang: info.lang, automatic: info.automatic, lines: lines.length } };
+  await dbUpdateProject(projectId, updates);
+  return updates;
+}
+
+/** Make the kept subtitles the transcript. */
+export async function applyVideoSubtitles(projectId: string, kept: NonNullable<Project['video_subs']>): Promise<Partial<Project>> {
+  const { opfsReadBytes } = await import('./opfs');
+  const cues = JSON.parse(new TextDecoder().decode(await opfsReadBytes(kept.file_id))) as Cue[];
+  return attachSubtitleTranscript(projectId, cues, kept);
+}
+
 export async function attachSubtitleTranscript(projectId: string, cues: Array<{ start: number; end: number; text: string }>, info: { lang: string; automatic: boolean }): Promise<Partial<Project>> {
   const two = (n: number, w = 2) => String(n).padStart(w, '0');
   const time = (sec: number) => {

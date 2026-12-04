@@ -134,10 +134,7 @@ function SetupPage({ onShowClips }: { onShowClips?: () => void }) {
           {/* Step 1: the transcript. Everything else opens once it's ready. */}
           <Section id="setup-transcript" title="Transcript"
             hint={hasSrt ? undefined : 'Clips are found and captions written from it. Already have subtitles? Use Upload SRT above.'}>
-            {hasSrt ? <TranscriptDone t={t} /> : <>
-              <TranscriptOptions t={t} />
-              <div className="mt-5 max-w-[360px]"><RunPanel t={t} /></div>
-            </>}
+            {hasSrt ? <TranscriptDone t={t} /> : <TranscriptSource t={t} />}
           </Section>
 
           {hasSrt && (
@@ -377,6 +374,61 @@ function GetClipsPanel({ blocked }: { blocked?: string }) {
 }
 
 /** How the transcript is made: on this computer (model, language) or AssemblyAI. */
+/** Transcribe, or (after a link import that brought subtitles) use the video's own subtitles, with what that gives up. */
+function TranscriptSource({ t }: { t: Transcription }) {
+  const project = useProjectStore((s) => s.currentProject);
+  const updateCurrentProject = useProjectStore((s) => s.updateCurrentProject);
+  const kept = project?.video_subs;
+  const [useSubs, setUseSubs] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const transcribe = <><TranscriptOptions t={t} /><div className="mt-5 max-w-[360px]"><RunPanel t={t} /></div></>;
+  if (!kept || !project) return transcribe;
+  const name = (() => { try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(kept.lang) ?? kept.lang; } catch { return kept.lang; } })();
+  const apply = async () => {
+    setBusy(true); setErr('');
+    try {
+      const { applyVideoSubtitles } = await import('@/services/transcribeProject');
+      await updateCurrentProject(await applyVideoSubtitles(project.project_id, kept));
+    } catch (e) { setErr((e as Error)?.message || 'The subtitles couldn’t be used.'); }
+    setBusy(false);
+  };
+  return (
+    <div>
+      <div role="radiogroup" aria-label="Make the transcript from" className="mb-5 grid gap-2 sm:grid-cols-2">
+        {([false, true] as const).map((v) => (
+          <label key={String(v)} className={cn('flex cursor-pointer gap-2.5 rounded-lg p-3 ring-1 transition-colors', useSubs === v ? 'bg-white/[0.04] ring-accent/70' : 'ring-white/10 hover:ring-white/20')}>
+            <input type="radio" name="transcript-source" checked={useSubs === v} disabled={t.running || busy} onChange={() => setUseSubs(v)} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-accent)]" />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-text">{v ? 'Use the video’s subtitles' : 'Transcribe the speech'}</span>
+              <span className="mt-0.5 block text-xs leading-5 text-text-dim">
+                {v ? `Instant, nothing to process. ${name}${kept.automatic ? ' (automatic)' : ''}, ${kept.lines} lines.` : 'Best for captions: exact word timing and punctuation. Takes a while on this computer.'}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {!useSubs ? transcribe : (
+        <div>
+          <ul className="list-disc space-y-0.5 pl-5 text-[13px] leading-6 text-text-muted">
+            <li>Timing is per line, not per word, so word-by-word captions are less exact.</li>
+            <li>Filler words like “um” are usually left out of subtitles, so they can’t be cut.</li>
+            {kept.automatic
+              ? <li>These are automatic captions: often no punctuation, and some wrong words.</li>
+              : <li>Written subtitles can be shortened or differ a little from what is said.</li>}
+            <li>Finding clips works the same, and you can still transcribe later with Redo.</li>
+          </ul>
+          <button type="button" onClick={() => void apply()} disabled={busy}
+            className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-[#1a1408] hover:bg-accent-hover disabled:opacity-60">
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Use these subtitles
+          </button>
+          {err && <p role="alert" className="mt-2 text-[13px] text-red-300">{err}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TranscriptOptions({ t }: { t: Transcription }) {
   return (
     <div>

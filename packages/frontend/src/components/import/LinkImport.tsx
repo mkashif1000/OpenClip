@@ -164,12 +164,13 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
     setStatus('Starting the download…');
     try {
       const sub = subsList.find((x) => x.code === opts.lang);
-      const useSubs = opts.transcript && opts.useSubs && !!sub;
+      // Fetched to offer on the setup page as the transcript (not saved in the folder unless asked).
+      const keepSubs = opts.transcript && !!sub;
       const section = opts.section && opts.part ? readPart(opts, choice?.info.duration ?? 0) : null;
       if (section && 'error' in section) { setError(section.error); setStatus(null); return; }
       id = await startLinkDownload(link, height, opts.v2 ? {
         save: opts.save,
-        subs: (opts.subs || useSubs) && sub ? { lang: sub.code, auto: opts.autoSubs || sub.auto, save: opts.subs } : null,
+        subs: (opts.subs || keepSubs) && sub ? { lang: sub.code, auto: opts.autoSubs || sub.auto, save: opts.subs } : null,
         section: section as import('@/services/linkHelper').LinkSection | null,
       } : {});
       const stop = () => { void cancelLinkDownload(id); };
@@ -205,19 +206,19 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
       await saveAndImport(res, `${shortName(title, 80)}.mp4`, 'video/mp4', 'Bringing it in', (pct, mb, total) => {
         setProgress((p) => p && { ...p, pct, detail: JSON.stringify({ size: total ? `${mb.toFixed(0)} of ${total.toFixed(0)} MB` : `${mb.toFixed(0)} MB` }) });
       });
-      // The video's own subtitles become the transcript (no transcription needed).
-      if (opts.transcript && opts.useSubs) {
-        const { linkSubs } = await import('@/services/linkHelper');
-        const subs = await linkSubs(id);
-        const { useProjectStore } = await import('@/stores/projectStore');
-        const pid = useProjectStore.getState().currentProjectId;
-        if (subs?.cues.length && pid) {
-          const { attachSubtitleTranscript } = await import('@/services/transcribeProject');
-          const updates = await attachSubtitleTranscript(pid, subs.cues, subs);
-          await useProjectStore.getState().updateCurrentProject(updates);
-        } else {
-          setSaved({ id, text: 'This video had no subtitles to use, so make the transcript as usual.' });
-        }
+      // Keep the video's own subtitles: setup offers them instead of transcribing.
+      if (keepSubs) {
+        try {
+          const { linkSubs } = await import('@/services/linkHelper');
+          const subs = await linkSubs(id);
+          const { useProjectStore } = await import('@/stores/projectStore');
+          const pid = useProjectStore.getState().currentProjectId;
+          if (subs?.cues.length && pid) {
+            const { keepVideoSubtitles } = await import('@/services/transcribeProject');
+            const updates = await keepVideoSubtitles(pid, subs.cues, subs);
+            await useProjectStore.getState().updateCurrentProject(updates);
+          }
+        } catch (e) { console.warn('Keeping the video subtitles failed:', e); }
       }
       setChoice(null);
     } catch (err) {
@@ -399,39 +400,6 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
                 </div>
               )}
             </div>
-          )}
-
-          {/* Transcript: speech recognition, or the video's own subtitles */}
-          {opts.transcript && (choice.info.subs?.length ?? 0) > 0 && (
-            <fieldset>
-              <legend className="mb-1.5 text-xs font-medium text-text-muted">Transcript</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {([false, true] as const).map((v) => {
-                  const lang = choice.info.subs!.find((x) => x.code === opts.lang);
-                  return (
-                    <label key={String(v)} className={'flex cursor-pointer gap-2.5 rounded-lg p-3 ring-1 transition-colors ' + (opts.useSubs === v ? 'bg-white/[0.04] ring-accent/70' : 'ring-white/10 hover:ring-white/20')}>
-                      <input type="radio" name="link-transcript" checked={opts.useSubs === v} onChange={() => setOpts({ ...opts, useSubs: v })} className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--color-accent)]" />
-                      <span className="min-w-0">
-                        <span className="block text-[13px] font-medium text-text">{v ? 'Use the video’s subtitles' : 'Transcribe the speech'}</span>
-                        <span className="mt-0.5 block text-xs leading-5 text-text-dim">
-                          {v ? `Instant, nothing to process. ${lang ? `Uses ${lang.name}.` : ''}` : 'Best for captions: exact word timing and punctuation. Takes a while on this computer.'}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-              {opts.useSubs && (
-                <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs leading-5 text-text-muted">
-                  <li>Timing is per line, not per word, so word-by-word captions are less exact.</li>
-                  <li>Filler words like “um” are usually left out of subtitles, so they can’t be cut.</li>
-                  {choice.info.subs!.find((x) => x.code === opts.lang)?.auto
-                    ? <li>These are automatic captions: often no punctuation, and some wrong words.</li>
-                    : <li>Written subtitles can be shortened or differ a little from what is said.</li>}
-                  <li>Finding clips works the same; you can still transcribe later in the editor.</li>
-                </ul>
-              )}
-            </fieldset>
           )}
 
           {/* Go */}

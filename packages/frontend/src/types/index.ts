@@ -634,6 +634,8 @@ export interface Project {
   logo_config?: LogoConfig;
   /** OPFS id of the word-level timestamp JSON produced by Whisper (enables silence/filler removal). */
   whisper_words?: string | null;
+  /** The video's own subtitles, kept from a link import (OPFS JSON of timed lines). Offered on setup as the transcript. */
+  video_subs?: { file_id: string; lang: string; automatic: boolean; lines: number } | null;
   /** Only this part of the video is transcribed and clipped (seconds). Unset = the whole video. */
   clip_range?: { start: number; end: number } | null;
   /** What's on screen at sampled times (optional visual understanding). */
