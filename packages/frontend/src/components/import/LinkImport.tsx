@@ -50,6 +50,7 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
   /** What was saved in the folder by the last download (shown with "Show in folder"). */
   const [saved, setSaved] = useState<{ id: string; text: string } | null>(null);
   const [waking, setWaking] = useState(false);
+  const [wakeError, setWakeError] = useState('');
   /** The download in progress: a bar with Pause (helper 4+) and Stop. pct null = a step without a percentage. */
   const [progress, setProgress] = useState<{ id: string; title: string; thumb: string; step: string; pct: number | null; detail: string; paused: boolean; canPause: boolean } | null>(null);
   const [pausing, setPausing] = useState(false);
@@ -294,13 +295,18 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
         </p>
       )}
       {helper === 'missing' && (
-        <HelperPrompt waking={waking} onClose={() => setHelper(null)} onStart={() => {
+        <HelperPrompt waking={waking} error={wakeError} onClose={() => { setHelper(null); setWakeError(''); }} onStart={() => {
           const link = url.trim();
           setWaking(true);
-          void import('@/services/linkHelper').then(({ wakeHelper }) => wakeHelper()).then((st) => {
+          setWakeError('');
+          void import('@/services/linkHelper').then(async (m) => {
+            const st = await m.wakeHelper();
             setWaking(false);
-            if (st) { setHelper(null); void viaHelper(link); }
-            else setError('OpenClip Helper didn’t answer. Is it installed? Open it from the Start menu, then press Import again.');
+            if (st) { setHelper(null); void viaHelper(link); return; }
+            // Shown in this box (an error under it would be hidden behind it).
+            setWakeError(m.helperRefused
+              ? 'OpenClip Helper is running but is an older version that doesn’t work with this site yet. Open it from its icon in the tray by the clock, go to Settings, press Check for updates, then Restart to update. Then press “It’s installed: start it”.'
+              : 'OpenClip Helper didn’t answer. If it isn’t installed, press Download. If it is, open it from the Start menu, then press “It’s installed: start it”.');
           });
         }} />
       )}
@@ -445,7 +451,7 @@ export function LinkImport({ onFile, disabled, alwaysOpen = false, extra, leadin
 }
 
 /** "Get OpenClip Helper": shown when a platform link needs the helper and it isn't running. */
-function HelperPrompt({ waking, onStart, onClose }: { waking: boolean; onStart: () => void; onClose: () => void }) {
+function HelperPrompt({ waking, error, onStart, onClose }: { waking: boolean; error?: string; onStart: () => void; onClose: () => void }) {
   const [got, setGot] = useState(false);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -473,6 +479,7 @@ function HelperPrompt({ waking, onStart, onClose }: { waking: boolean; onStart: 
             {waking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />} {waking ? 'Starting…' : 'It’s installed: start it'}
           </button>
         </div>
+        {error && <p role="alert" className="mt-3 rounded-lg bg-red-500/10 px-3 py-2 text-[13px] leading-5 text-red-200 ring-1 ring-red-400/25">{error}</p>}
         <p className="mt-3 text-xs leading-5 text-text-dim" aria-live="polite">
           {got
             ? <>Open the downloaded file to install. Windows may ask once: press <b>More info</b>, then <b>Run anyway</b>. When it’s set up, press <b>It’s installed: start it</b>.</>

@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './styles/globals.css'
 import App from './App.tsx'
 import { startUndoHistory } from './lib/undoHistory'
+import { clearReloadMark } from './lib/chunkReload'
+
+clearReloadMark()
 
 // Ctrl/Cmd+Z undoes any clip or style change, anywhere in the app.
 startUndoHistory()

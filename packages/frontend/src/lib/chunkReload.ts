@@ -14,12 +14,14 @@
 export function isChunkLoadError(err: unknown): boolean {
   if (!err) return false;
   const msg = (err as { message?: string })?.message ?? String(err);
+  // Not a plain "Failed to fetch": that is also what any network call says when it fails
+  // (OpenClip Helper not running, offline), and it made the "newer version" banner show by mistake.
   return (
     /dynamically imported module/i.test(msg) ||
-    /failed to fetch/i.test(msg) ||
     /loading chunk/i.test(msg) ||
     /loading css chunk/i.test(msg) ||
-    /import.*failed/i.test(msg)
+    /importing a module script failed/i.test(msg) ||
+    /module script.*(failed|mime type)/i.test(msg)
   );
 }
 
@@ -44,8 +46,16 @@ let reloading = false;
 export function reloadForUpdate(): void {
   if (reloading) return;
   reloading = true;
-  // Strip cache by appending a buster — most browsers honor this.
+  // Strip cache by appending a buster — most browsers honor this. clearReloadMark() takes it off the address again.
   const url = new URL(window.location.href);
   url.searchParams.set('_v', String(Date.now()));
   window.location.replace(url.toString());
+}
+
+/** After a reload for an update, take "?_v=…" off the address so the link stays clean. */
+export function clearReloadMark(): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('_v')) return;
+  url.searchParams.delete('_v');
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
 }

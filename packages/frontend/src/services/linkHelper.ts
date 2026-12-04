@@ -17,13 +17,17 @@ export interface HelperStatus {
   setup?: { running: boolean; step: string; pct: number; error: string } | null;
 }
 
-/** null = the helper isn't running. */
+/** True when the last check reached a helper that turned this site away (an older version that doesn't know this address). */
+export let helperRefused = false;
+
+/** null = the helper isn't running (or refused this site: see helperRefused). */
 export async function helperStatus(): Promise<HelperStatus | null> {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 1500);
     const res = await fetch(`${BASE}/status`, { signal: ctrl.signal, cache: 'no-store' });
     clearTimeout(t);
+    helperRefused = res.status === 403;
     if (!res.ok) return null;
     return (await res.json()) as HelperStatus;
   } catch { return null; }
@@ -37,7 +41,7 @@ export async function wakeHelper(): Promise<HelperStatus | null> {
   for (let i = 0; i < 16; i++) {
     await new Promise((r) => setTimeout(r, 750));
     const st = await helperStatus();
-    if (st) return st;
+    if (st || helperRefused) return st;
   }
   return null;
 }
