@@ -1547,7 +1547,7 @@ export function OpusEditorPage() {
                   width={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).width}
                   height={computeOutputDims(exportStyles, project.video_file.width, project.video_file.height).height}
                   musicSrc={clip.edits?.lanesOff?.music ? null : musicBlobUrl ?? (resolvedMusic.kind === 'builtin' ? resolvedMusic.url : null)}
-                  musicVolume={resolvedMusic.kind === 'none' ? undefined : resolvedMusic.volume}
+                  musicVolume={resolvedMusic.kind === 'none' ? undefined : clip.edits?.music?.volume ?? resolvedMusic.volume}
                   logoSrc={logoBlobUrl}
                   logo={project.logo_config}
                   brollUrls={brollUrls}

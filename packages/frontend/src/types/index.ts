@@ -88,6 +88,8 @@ export interface MusicClipSettings {
   fadeOut?: number;
   /** Lower the music while someone talks. Unset = the template's setting. */
   duck?: MusicDuck;
+  /** The music's volume in this clip (0–1). Unset = the brand kit's volume. */
+  volume?: number;
 }
 
 export interface ClipEdits {

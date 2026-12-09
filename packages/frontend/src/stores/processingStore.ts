@@ -542,7 +542,7 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
             logoOpfsId: project.logo_config?.file_id ?? null,
             logoConfig: project.logo_config ?? null,
             musicOpfsId,
-            musicVolume: music.kind === 'none' ? 0.1 : music.volume,
+            musicVolume: music.kind === 'none' ? 0.1 : clip.edits?.music?.volume ?? music.volume,
             normalizeAudio: !!styleConfig.export.normalize_audio || styleConfig.export.loudness === 'shorts',
             loudness: styleConfig.export.loudness ?? 'standard',
             musicUrl: music.kind === 'builtin' ? music.url : null,
