@@ -364,6 +364,61 @@ export interface BrollEncodeOpts extends ClipEncodeSpec {
 /** Budget for pre-decoded boxed B-roll frames (they're held as bitmaps). */
 const BOX_FRAME_BUDGET_BYTES = 160 * 1024 * 1024;
 
+type DecodeJob = Parameters<typeof import('./mp4Decoder').decodeClipFrames>[0];
+
+/**
+ * Frames of a file at the asked times. MP4s go through the fast decoder; files
+ * it can't open (MKV, WebM, MOV and AVI screen recordings, WebM B-roll) are
+ * read by seeking a <video> element to each time, so B-roll still renders.
+ */
+async function clipFrames(job: DecodeJob): Promise<void> {
+  const { decodeClipFrames } = await import('./mp4Decoder');
+  let produced = 0;
+  const onFrame = job.onFrame;
+  try {
+    await decodeClipFrames({ ...job, onFrame: (f, k) => { produced++; onFrame(f, k); } });
+    return;
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || produced > 0 || typeof document === 'undefined') throw err;
+    console.warn('Reading this video by seeking (not an MP4 the fast reader opens):', (err as Error)?.message ?? err);
+  }
+  const total = job.frameTimes?.total ?? Math.ceil(job.durationSec * job.fps);
+  const at = job.frameTimes ? (k: number) => job.frameTimes!.at(k) : (k: number) => job.startSec + k / job.fps;
+  const url = URL.createObjectURL(job.file);
+  const v = document.createElement('video');
+  v.muted = true;
+  v.preload = 'auto';
+  v.playsInline = true;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      v.onloadeddata = () => resolve();
+      v.onerror = () => reject(new Error('This video can’t be read by the browser'));
+      v.src = url;
+    });
+    const end = Math.max(0, (Number.isFinite(v.duration) ? v.duration : Infinity) - 0.001);
+    for (let k = 0; k < total; k++) {
+      job.signal.throwIfAborted();
+      while (job.paused?.()) { await new Promise((r) => setTimeout(r, 2)); job.signal.throwIfAborted(); }
+      const t = Math.max(0, Math.min(at(k), end));
+      if (Math.abs(v.currentTime - t) > 1e-4 || v.readyState < 2) {
+        await new Promise<void>((resolve, reject) => {
+          const done = () => { v.removeEventListener('seeked', done); v.removeEventListener('error', fail); resolve(); };
+          const fail = () => { v.removeEventListener('seeked', done); v.removeEventListener('error', fail); reject(new Error('Seeking the video failed')); };
+          v.addEventListener('seeked', done);
+          v.addEventListener('error', fail);
+          v.currentTime = t;
+        });
+      }
+      const frame = new VideoFrame(v, { timestamp: Math.round(t * 1_000_000) });
+      try { onFrame(frame, k); } finally { try { frame.close(); } catch { /* already closed */ } }
+    }
+  } finally {
+    v.removeAttribute('src');
+    try { v.load(); } catch { /* ignore */ }
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * Encode a clip with B-roll, matching the preview (shared brollFx):
  *
@@ -385,7 +440,6 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
   }
   const { sourceFile, logoImg, brolls, fps, totalFrames, signal, onProgress } = opts;
   const W = opts.outputWidth, H = opts.outputHeight;
-  const { decodeClipFrames } = await import('./mp4Decoder');
   const { renderFrame } = await import('./canvasRenderer');
   const fxLib = await import('@viral-clipper/shared/rendering/brollFx');
   const T = fxLib.BROLL_TRANSITION_SEC;
@@ -463,7 +517,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       const tctx = tmp.getContext('2d')!;
       const frames: ImageBitmap[] = [];
       try {
-        await decodeClipFrames({
+        await clipFrames({
           file: s.file, startSec: Math.min(s.mediaOffsetSec ?? 0, Math.max(0, dur - 1 / fpsB)), durationSec: Math.min(spanSec + 1 / fpsB, Math.max(dur - (s.mediaOffsetSec ?? 0), 1 / fpsB)), fps: fpsB, signal,
           frameTimes: { at: (j: number) => Math.min((s.mediaOffsetSec ?? 0) + j / fpsB, Math.max(dur - 1 / fpsB, 0)), total: count },
           onFrame: (frame) => {
@@ -583,7 +637,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       signal.throwIfAborted();
       const runA = a + run.startIdx;
       const runCount = run.endIdx - run.startIdx;
-      await decodeClipFrames({
+      await clipFrames({
         file: sourceFile,
         startSec: run.minSrc,
         durationSec: Math.max(run.maxSrc - run.minSrc + 1 / fps, 1 / fps),
@@ -688,7 +742,7 @@ export async function encodeWithBrollToH264(opts: BrollEncodeOpts): Promise<Uint
       const dur = Math.max(broll.clipDurationSec, 0.2);
       const before = framesDone;
       try {
-        await decodeClipFrames({
+        await clipFrames({
           file: broll.file,
           startSec: Math.min(broll.mediaOffsetSec ?? 0, Math.max(0, dur - 1 / fps)),
           durationSec: Math.min(count / fps + 1 / fps, Math.max(dur - (broll.mediaOffsetSec ?? 0), 1 / fps)),

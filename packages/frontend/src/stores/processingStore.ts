@@ -423,7 +423,8 @@ export const useProcessingStore = create<ProcessingState>((set, get) => ({
       // keywords from the transcript. Results are saved onto the clip so the
       // Edit tab shows them and the next export reuses them.
       // (generateAutoBroll throws when there's neither a stock key nor a library.)
-      if (!clip.edits?.brolls?.length && styleConfig.export.broll && layoutType !== 'pip') {
+      // Every layout gets it (Screen + face included), the same as the editor's brand kit step.
+      if (!clip.edits?.brolls?.length && styleConfig.export.broll) {
         try {
           set((s) => ({
             clipProgress: { ...s.clipProgress, [clip.clip_id]: { percent: 2, eta: 0, currentFps: 0, phase: 'finding b-roll' } },
